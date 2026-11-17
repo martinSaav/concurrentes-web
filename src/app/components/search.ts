@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { SECTIONS } from '../data/content';
 
@@ -22,7 +22,7 @@ interface Entry {
 
 /** quita tildes y pasa a minúsculas, para que "exclusion" encuentre "exclusión" */
 function norm(s: string): string {
-  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 function stripHtml(html: string): string {
@@ -72,6 +72,8 @@ interface Hit extends Entry {
 @Component({
   selector: 'app-search',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // atajo global Ctrl/Cmd + K (Angular saca el listener solo al destruir el componente)
+  host: { '(document:keydown)': 'onGlobalKey($event)' },
   template: `
     <button class="opener" (click)="open()" aria-label="Buscar">
       <span class="oi">🔍</span>
@@ -233,6 +235,7 @@ interface Hit extends Entry {
   `,
 })
 export class Search {
+  private readonly router = inject(Router);
   private readonly boxRef = viewChild<ElementRef<HTMLInputElement>>('box');
 
   readonly isOpen = signal(false);
@@ -242,19 +245,18 @@ export class Search {
   readonly topicCount = TOPIC_COUNT;
   readonly examples = ['deadlock', 'Arbiter', 'wait-die', 'work stealing', 'inhibidor', 'Lamport', 'locked point', 'Pin'];
 
-  constructor(private readonly router: Router) {
-    // atajo global Ctrl/Cmd + K
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        this.isOpen() ? this.close() : this.open();
-      }
-    });
-
+  constructor() {
     // al abrir, enfocar el input
     effect(() => {
       if (this.isOpen()) queueMicrotask(() => this.focusBox());
     });
+  }
+
+  onGlobalKey(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      this.isOpen() ? this.close() : this.open();
+    }
   }
 
   readonly hits = computed<Hit[]>(() => {
