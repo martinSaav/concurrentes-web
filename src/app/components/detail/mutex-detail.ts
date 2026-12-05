@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type TState = 'think' | 'wait' | 'cs';
 
@@ -11,7 +12,6 @@ interface Th {
   waited: number; // ms acumulados esperando (para métricas)
 }
 
-const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
 
 /**
  * Simulación de exclusión mutua: 4 hilos compiten por una sección crítica
@@ -21,22 +21,25 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
 @Component({
   selector: 'app-mutex-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🔒 Mutex en acción: 4 hilos, una sección crítica</div>
+          <div class="title">Mutex en acción: 4 hilos, una sección crítica</div>
           <div class="caption">
-            Click en un hilo pensando para mandarlo YA a pedir el lock. Cambiá a "sin mutex" y mirá el contador.
+            Click en un hilo que está pensando para mandarlo ya a pedir el lock. Cambiá a "Sin mutex" y mirá el contador.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="withMutex()" (click)="setMutex(true)">con Mutex</button>
-            <button class="mode danger" [class.on]="!withMutex()" (click)="setMutex(false)">sin Mutex</button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <div class="seg" role="group" aria-label="Exclusión mutua">
+            <button type="button" [class.on]="withMutex()" [attr.aria-pressed]="withMutex()" (click)="setMutex(true)">Con mutex</button>
+            <button type="button" [class.on]="!withMutex()" [attr.aria-pressed]="!withMutex()" (click)="setMutex(false)">Sin mutex</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
@@ -46,21 +49,18 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
           <div class="threads">
             @for (th of threads(); track th.id) {
               <button
+                type="button"
                 class="thr"
-                [style.--tc]="colors[th.id]"
-                [class.waiting]="th.state === 'wait'"
-                [class.incs]="th.state === 'cs'"
+                [attr.data-st]="th.state"
                 (click)="poke(th.id)"
               >
                 <div class="thr-top">
-                  <span class="thr-name">🧵 H{{ th.id + 1 }}</span>
-                  <span class="thr-state">
-                    @switch (th.state) {
-                      @case ('think') { 💭 pensando }
-                      @case ('wait') { ⛔ bloqueado }
-                      @case ('cs') { 🔓 en la CS }
-                    }
-                  </span>
+                  <span class="thr-name">H{{ th.id + 1 }}</span>
+                  @switch (th.state) {
+                    @case ('think') { <span class="chip">PENSANDO</span> }
+                    @case ('wait') { <span class="chip want">BLOQUEADO</span> }
+                    @case ('cs') { <span class="chip act">EN LA CS</span> }
+                  }
                 </div>
                 <div class="bar-track">
                   <div
@@ -82,11 +82,11 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
                 <span class="cs-free">— libre —</span>
               }
               @for (th of inCs(); track th.id) {
-                <span class="occ" [style.background]="colors[th.id]">H{{ th.id + 1 }}</span>
+                <span class="chip" [class.act]="inCs().length === 1" [class.dead]="inCs().length > 1">H{{ th.id + 1 }}</span>
               }
             </div>
             @if (inCs().length > 1) {
-              <div class="cs-alert">⚠️ {{ inCs().length }} hilos adentro: exclusión mutua VIOLADA</div>
+              <div class="cs-alert">{{ inCs().length }} hilos adentro: exclusión mutua VIOLADA</div>
             }
             @if (withMutex()) {
               <div class="queue">
@@ -95,7 +95,7 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
                   <span class="q-empty">vacía</span>
                 }
                 @for (id of queue(); track id) {
-                  <span class="occ small" [style.background]="colors[id]">H{{ id + 1 }}</span>
+                  <span class="chip want">H{{ id + 1 }}</span>
                 }
               </div>
             }
@@ -134,7 +134,7 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
-          Presioná ▶ Correr. Los hilos piensan un rato aleatorio y después quieren entrar a la sección crítica.
+          Tocá Reproducir. Los hilos piensan un rato aleatorio y después quieren entrar a la sección crítica.
         }
         @for (e of lastEvents(); track $index) {
           <div class="ev" [innerHTML]="e"></div>
@@ -143,60 +143,45 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .mode.on { background: #2ea043; color: #fff; }
-    .mode.danger.on { background: #c73e3a; }
-
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { flex: 1; display: flex; gap: 12px; background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .arena { flex: 1; display: flex; gap: 12px; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 14px; }
     .threads { display: flex; flex-direction: column; gap: 8px; width: 46%; }
-    .thr { text-align: left; background: #10151f; border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 9px; padding: 8px 10px; cursor: pointer; color: var(--text); transition: border-color 0.2s, opacity 0.2s; }
-    .thr:hover { border-color: var(--tc); }
-    .thr.waiting { opacity: 0.75; }
-    .thr.incs { box-shadow: 0 0 12px color-mix(in srgb, var(--tc) 45%, transparent); border-color: var(--tc); }
-    .thr-top { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px; }
-    .thr-name { font-weight: 800; color: var(--tc); }
-    .thr-state { color: var(--text-dim); font-size: 0.72rem; }
-    .bar-track { height: 6px; background: #0b0f19; border-radius: 4px; overflow: hidden; }
-    .bar { height: 100%; background: var(--tc); transition: none; }
-    .bar.waitbar { background: repeating-linear-gradient(45deg, #3a2224, #3a2224 6px, #55282b 6px, #55282b 12px); }
+    .thr { text-align: left; font: inherit; background: var(--w-card); border: 1px solid var(--st-idle-line); border-left: 4px solid var(--st-idle-line); border-radius: 9px; padding: 8px 10px; cursor: pointer; color: var(--text); transition: border-color 0.2s; }
+    .thr:hover { border-color: #4a5878; }
+    .thr[data-st='wait'] { border-color: var(--st-wait); border-style: dashed; border-left-style: solid; background: var(--st-wait-bg); }
+    .thr[data-st='cs'] { border-color: var(--st-act); background: var(--st-act-bg); }
+    .thr-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; margin-bottom: 6px; }
+    .thr-name { font-weight: 800; }
+    .bar-track { height: 6px; background: var(--w-stage); border-radius: 4px; overflow: hidden; }
+    .bar { height: 100%; background: var(--st-idle); transition: none; }
+    .thr[data-st='cs'] .bar { background: var(--st-act); }
+    .bar.waitbar { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 6px, #5a4416 6px, #5a4416 12px); }
 
-    .cs { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed #39445f; border-radius: 10px; padding: 12px; transition: border-color 0.2s, background 0.2s; }
-    .cs.busy { border-color: #2ea043; background: rgba(46, 160, 67, 0.05); }
-    .cs.violated { border-color: #ef5350; background: rgba(239, 83, 80, 0.09); }
-    .cs-label { font-size: 0.66rem; letter-spacing: 2px; color: #5c6a8e; font-weight: 800; }
+    .cs { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--st-idle-line); border-radius: 10px; padding: 12px; transition: border-color 0.2s, background 0.2s; }
+    .cs.busy { border-style: solid; border-color: var(--st-act); background: var(--st-act-bg); }
+    .cs.violated { border-style: solid; border-color: var(--st-dead); background: var(--st-dead-bg); }
+    .cs-label { font-size: 0.66rem; letter-spacing: 2px; color: var(--st-idle); font-weight: 800; }
     .cs-code { font-family: Consolas, monospace; font-size: 0.68rem; color: var(--text-dim); }
     .cs-occupants { display: flex; gap: 6px; min-height: 30px; align-items: center; flex-wrap: wrap; justify-content: center; }
-    .cs-free { color: #5c6a8e; font-style: italic; font-size: 0.82rem; }
+    .cs-free { color: var(--st-idle); font-style: italic; font-size: 0.82rem; }
     .occ { color: #0d1117; font-weight: 800; font-size: 0.8rem; border-radius: 7px; padding: 3px 10px; }
     .occ.small { font-size: 0.68rem; padding: 1px 7px; }
-    .cs-alert { color: #ef9a9a; font-size: 0.78rem; font-weight: 700; text-align: center; }
+    .cs-alert { color: var(--st-dead-fg); font-size: 0.78rem; font-weight: 700; text-align: center; }
     .queue { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-    .q-label { font-size: 0.68rem; color: #5c6a8e; }
-    .q-empty { font-size: 0.7rem; color: #5c6a8e; font-style: italic; }
+    .q-label { font-size: 0.68rem; color: var(--st-idle); }
+    .q-empty { font-size: 0.7rem; color: var(--st-idle); font-style: italic; }
 
     .side { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .metric { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-    .metric.big .m-val { font-size: 1.5rem; color: #7ee787; }
-    .metric.alert { border-color: #ef535088; }
-    .metric.alert .m-val { color: #ef9a9a; }
+    .metric { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .metric.big .m-val { font-size: 1.5rem; }
+    .metric.alert { border-color: var(--st-dead); }
+    .metric.alert .m-val { color: var(--st-dead-fg); }
     .m-label { font-size: 0.7rem; color: var(--text-dim); }
     .m-val { font-family: Consolas, monospace; font-weight: 800; font-size: 1.05rem; color: var(--text); }
-    .m-val.bad-v { color: #ef9a9a; }
+    .m-val.bad-v { color: var(--st-dead-fg); }
     .side-note { font-size: 0.74rem; color: var(--text-dim); line-height: 1.5; padding: 4px 2px; }
     .side-note strong { color: var(--text); }
 
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
     .ev { color: var(--text); }
 
     @media (max-width: 720px) {
@@ -209,7 +194,6 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f'];
   `,
 })
 export class MutexDetail implements OnDestroy {
-  readonly colors = COLORS;
 
   readonly running = signal(false);
   readonly withMutex = signal(true);
@@ -256,8 +240,8 @@ export class MutexDetail implements OnDestroy {
     this.withMutex.set(v);
     this.logEv(
       v
-        ? '🔒 Modo <strong>con mutex</strong>: para entrar a la CS hay que adquirir el lock; el resto espera en la cola.'
-        : '🔓 Modo <strong>sin mutex</strong>: los hilos entran directo. Observá qué pasa cuando se superponen.',
+        ? 'Modo <strong>con mutex</strong>: para entrar a la CS hay que adquirir el lock; el resto espera en la cola.'
+        : 'Modo <strong>sin mutex</strong>: los hilos entran directo. Observá qué pasa cuando se superponen.',
     );
     // los que esperaban entran directo si sacamos el mutex
     if (!v) {
@@ -329,7 +313,7 @@ export class MutexDetail implements OnDestroy {
         if (write <= before) {
           this.logEv(
             `H${th.id + 1} escribe <strong>${write}</strong>… pero el contador ya valía ${before}: ` +
-              `<strong>update perdido</strong> 💥`,
+              `<strong>update perdido</strong>`,
           );
         } else {
           this.logEv(`H${th.id + 1} escribe contador = <strong>${write}</strong> y sale.`);

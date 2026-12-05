@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type RState = 'idle' | 'waitR' | 'waitW' | 'read' | 'write';
 
@@ -11,7 +12,6 @@ interface Th {
 }
 
 const NT = 6;
-const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'];
 
 /**
  * RwLock lectores-escritores: N lectores simultáneos XOR un escritor.
@@ -21,32 +21,31 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
 @Component({
   selector: 'app-rwlock-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">📖 RwLock: muchos lectores O un escritor</div>
+          <div class="title">RwLock: muchos lectores O un escritor</div>
           <div class="caption">
             Subí el % de lecturas con prioridad a lectores y mirá lo que le pasa al escritor.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="policy() === 'readers'" (click)="setPolicy('readers')">
-              prioridad lectores
-            </button>
-            <button class="mode" [class.on]="policy() === 'writers'" (click)="setPolicy('writers')">
-              prioridad escritores
-            </button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <div class="seg" role="group" aria-label="Política">
+            <button type="button" [class.on]="policy() === 'readers'" [attr.aria-pressed]="policy() === 'readers'" (click)="setPolicy('readers')">Prioridad lectores</button>
+            <button type="button" [class.on]="policy() === 'writers'" [attr.aria-pressed]="policy() === 'writers'" (click)="setPolicy('writers')">Prioridad escritores</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="sliders">
         <label>
-          📖 % de accesos que son lecturas: <strong>{{ pctReaders() }}%</strong>
+          % de accesos que son lecturas: <strong>{{ pctReaders() }}%</strong>
           <input type="range" min="10" max="95" step="5" [value]="pctReaders()" (input)="setPct($event)" />
         </label>
       </div>
@@ -55,19 +54,15 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
         <!-- hilos -->
         <div class="threads">
           @for (th of threads(); track th.id) {
-            <div class="thr" [style.--tc]="colors[th.id]"
-                 [class.reading]="th.state === 'read'" [class.writing]="th.state === 'write'"
-                 [class.waiting]="th.state === 'waitR' || th.state === 'waitW'">
+            <div class="thr" [attr.data-st]="th.state">
               <span class="thr-name">H{{ th.id + 1 }}</span>
-              <span class="thr-state">
-                @switch (th.state) {
-                  @case ('idle') { 💭 }
-                  @case ('waitR') { ⛔📖 }
-                  @case ('waitW') { ⛔✍ }
-                  @case ('read') { 📖 leyendo }
-                  @case ('write') { ✍ escribiendo }
-                }
-              </span>
+              @switch (th.state) {
+                @case ('idle') { <span class="chip">PENSANDO</span> }
+                @case ('waitR') { <span class="chip want">ESPERA LEER</span> }
+                @case ('waitW') { <span class="chip want">ESPERA ESCRIBIR</span> }
+                @case ('read') { <span class="chip act">LEYENDO</span> }
+                @case ('write') { <span class="chip act">ESCRIBIENDO</span> }
+              }
               @if (th.state === 'waitR' || th.state === 'waitW') {
                 <span class="wait-ms">{{ (th.wait / 1000).toFixed(1) }}s</span>
               }
@@ -80,10 +75,10 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
           <div class="res-label">RwLock&lt;T&gt;</div>
           <div class="res-body">
             @if (writer(); as w) {
-              <span class="occ" [style.background]="colors[w]">✍ H{{ w + 1 }} (exclusivo)</span>
+              <span class="chip act big">H{{ w + 1 }} escribe (exclusivo)</span>
             } @else if (readers().length > 0) {
               @for (r of readers(); track r) {
-                <span class="occ" [style.background]="colors[r]">📖 H{{ r + 1 }}</span>
+                <span class="chip act big">H{{ r + 1 }} lee</span>
               }
             } @else {
               <span class="free">— libre —</span>
@@ -91,16 +86,16 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
           </div>
           <div class="queues">
             <div class="q">
-              <span class="q-label">📖 esperan leer:</span>
+              <span class="q-label">esperan leer:</span>
               @for (id of waitRIds(); track id) {
-                <span class="mini" [style.background]="colors[id]">H{{ id + 1 }}</span>
+                <span class="chip want">H{{ id + 1 }}</span>
               }
               @if (waitRIds().length === 0) { <span class="q-empty">—</span> }
             </div>
             <div class="q">
-              <span class="q-label">✍ esperan escribir:</span>
+              <span class="q-label">esperan escribir:</span>
               @for (id of waitWIds(); track id) {
-                <span class="mini" [style.background]="colors[id]">H{{ id + 1 }}</span>
+                <span class="chip want">H{{ id + 1 }}</span>
               }
               @if (waitWIds().length === 0) { <span class="q-empty">—</span> }
             </div>
@@ -121,7 +116,7 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
 
       @if (starving()) {
         <div class="starve">
-          ⚠️ <strong>Writer starvation</strong>: con prioridad a lectores y lecturas constantes, siempre
+          <strong>Writer starvation</strong>: con prioridad a lectores y lecturas constantes, siempre
           hay ALGÚN lector adentro → el escritor nunca consigue exclusividad. El sistema progresa
           (safety y progreso globales OK) pero ese hilo espera sin cota: se viola la espera acotada.
           Probá cambiar a "prioridad escritores".
@@ -130,7 +125,7 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
-          Presioná ▶. Regla: los lectores comparten (varios 📖 a la vez); el escritor exige el recurso vacío.
+          Tocá Reproducir. Regla: los lectores comparten (varios a la vez); el escritor exige el recurso vacío.
         }
         @for (e of lastEvents(); track $index) {
           <div [innerHTML]="e"></div>
@@ -139,57 +134,38 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; color: #fff; }
-
     .sliders { margin-bottom: 12px; }
     .sliders label { display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--text-dim); flex-wrap: wrap; }
     .sliders strong { color: var(--text); font-family: Consolas, monospace; }
-    .sliders input { accent-color: var(--accent); width: 200px; }
+    .sliders input { accent-color: var(--st-act); width: 200px; }
 
-    .board { display: grid; grid-template-columns: 150px 1fr 210px; gap: 12px; align-items: stretch; }
+    .board { display: grid; grid-template-columns: 200px 1fr 210px; gap: 12px; align-items: stretch; }
     .threads { display: flex; flex-direction: column; gap: 6px; }
-    .thr { display: flex; align-items: center; gap: 6px; background: #10151f; border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 8px; padding: 6px 9px; font-size: 0.76rem; }
-    .thr.waiting { opacity: 0.75; border-color: #ef535066; }
-    .thr.reading { border-color: #58a6ff88; }
-    .thr.writing { border-color: #ffd54f; box-shadow: 0 0 10px rgba(255, 213, 79, 0.2); }
-    .thr-name { font-weight: 800; color: var(--tc); }
-    .thr-state { color: var(--text-dim); font-size: 0.72rem; }
-    .wait-ms { margin-left: auto; font-family: Consolas, monospace; font-size: 0.68rem; color: #ef9a9a; }
+    .thr { display: flex; align-items: center; gap: 6px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 8px; padding: 6px 9px; font-size: 0.76rem; }
+    .thr[data-st='waitR'], .thr[data-st='waitW'] { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .thr[data-st='read'], .thr[data-st='write'] { border-color: var(--st-act); background: var(--st-act-bg); }
+    .thr-name { font-weight: 800; color: var(--text); }
+    .wait-ms { margin-left: auto; font-family: Consolas, monospace; font-size: 0.68rem; color: var(--st-wait-fg); }
 
-    .res { display: flex; flex-direction: column; gap: 10px; background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 2px dashed #39445f; border-radius: 10px; padding: 14px; transition: border-color 0.25s; }
-    .res.reading { border-color: #58a6ff; }
-    .res.writing { border-color: #ffd54f; }
-    .res-label { font-family: Consolas, monospace; font-size: 0.72rem; color: #5c6a8e; font-weight: 700; text-align: center; }
+    .res { display: flex; flex-direction: column; gap: 10px; background: var(--w-stage); border: 2px dashed var(--st-idle-line); border-radius: 10px; padding: 14px; transition: border-color 0.25s; }
+    .res.reading, .res.writing { border-style: solid; border-color: var(--st-act); background: var(--st-act-bg); }
+    .res-label { font-family: Consolas, monospace; font-size: 0.72rem; color: var(--st-idle); font-weight: 700; text-align: center; }
     .res-body { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; min-height: 34px; align-items: center; }
-    .free { color: #5c6a8e; font-style: italic; font-size: 0.85rem; }
-    .occ { color: #0d1117; font-weight: 800; font-size: 0.78rem; border-radius: 7px; padding: 4px 10px; }
+    .free { color: var(--st-idle); font-style: italic; font-size: 0.85rem; }
+    .chip.big { font-size: 0.74rem; padding: 3px 10px; }
     .queues { display: flex; flex-direction: column; gap: 5px; margin-top: auto; }
-    .q { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; background: #10151f; border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; min-height: 30px; }
-    .q-label { font-size: 0.68rem; color: #5c6a8e; }
-    .q-empty { color: #5c6a8e; font-size: 0.7rem; font-style: italic; }
-    .mini { color: #0d1117; font-weight: 800; font-size: 0.66rem; border-radius: 5px; padding: 1px 6px; }
+    .q { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; background: var(--w-card); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; min-height: 30px; }
+    .q-label { font-size: 0.68rem; color: var(--st-idle); }
+    .q-empty { color: var(--st-idle); font-size: 0.7rem; font-style: italic; }
 
     .side { display: flex; flex-direction: column; gap: 8px; }
-    .metric { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-    .metric.alert { border-color: #ef535088; }
-    .metric.alert .m-val { color: #ef9a9a; }
+    .metric { background: var(--w-card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .metric.alert { border-color: var(--st-dead); }
+    .metric.alert .m-val { color: var(--st-dead-fg); }
     .m-label { font-size: 0.7rem; color: var(--text-dim); }
     .m-val { font-family: Consolas, monospace; font-weight: 800; font-size: 1rem; color: var(--text); }
 
-    .starve { margin-top: 12px; background: rgba(239, 83, 80, 0.12); border: 1px solid #ef5350; border-radius: 10px; padding: 12px 14px; font-size: 0.88rem; line-height: 1.55; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
+    .starve { margin-top: 12px; background: var(--st-dead-bg); border: 1px solid var(--st-dead); border-radius: 10px; padding: 12px 14px; font-size: 0.88rem; line-height: 1.55; }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -200,7 +176,6 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa', '#4dd0e1'
   `,
 })
 export class RwlockDetail implements OnDestroy {
-  readonly colors = COLORS;
 
   readonly running = signal(false);
   readonly policy = signal<'readers' | 'writers'>('readers');
@@ -254,8 +229,8 @@ export class RwlockDetail implements OnDestroy {
     this.policy.set(p);
     this.logEv(
       p === 'readers'
-        ? '📖 Prioridad lectores: un lector nuevo entra siempre que no haya escritor ADENTRO (aunque haya escritores esperando).'
-        : '✍ Prioridad escritores: apenas un escritor se encola, los lectores nuevos esperan. Se drena a los lectores y el escritor pasa.',
+        ? 'Prioridad lectores: un lector nuevo entra siempre que no haya escritor ADENTRO (aunque haya escritores esperando).'
+        : 'Prioridad escritores: apenas un escritor se encola, los lectores nuevos esperan. Se drena a los lectores y el escritor pasa.',
     );
   }
 
