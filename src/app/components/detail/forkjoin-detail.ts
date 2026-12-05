@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed } from '@angula
 import { SteppedAnim } from './stepped';
 import { StepControls } from '../kit/step-controls';
 import { StepFooter } from '../kit/step-footer';
+import { injectText } from '../../i18n';
 
 interface NodeSpec {
   id: string;
@@ -48,7 +49,6 @@ const NODES: NodeSpec[] = [
 ];
 
 interface FjStep {
-  msg: string;
   threads: number;
   phase: 'fork' | 'work' | 'join' | 'done';
 }
@@ -56,33 +56,72 @@ interface FjStep {
 const STEPS: FjStep[] = [
   {
     phase: 'fork', threads: 1,
-    msg: '<code>mergesort(v)</code> recibe el array completo. Es demasiado grande para ordenarlo directo → <strong>FORK</strong>: lo vamos a partir.',
   },
   {
     phase: 'fork', threads: 2,
-    msg: '<strong>FORK</strong>: se divide en dos mitades y se hace <code>thread::spawn</code> para cada una. Las mitades son <strong>independientes</strong>: no comparten nada mutable → no hay carreras posibles.',
   },
   {
     phase: 'fork', threads: 4,
-    msg: 'Cada mitad vuelve a dividirse (recursión) → <strong>4 tareas hoja</strong>. En la práctica se corta por un umbral: crear hilos infinitos cuesta más que ordenar (por eso existe rayon con su pool).',
   },
   {
     phase: 'work', threads: 4,
-    msg: 'El caso base: las 4 hojas se ordenan <strong>EN PARALELO</strong>, cada una en su hilo. Este es el momento de máximo paralelismo: 4 cores trabajando a la vez.',
   },
   {
     phase: 'join', threads: 2,
-    msg: '<strong>JOIN</strong>: cada padre hace <code>handle.join()</code> — se <strong>bloquea</strong> hasta que sus hijos terminan — y <strong>mergea</strong> las dos mitades ordenadas. El join es el punto de sincronización: acá se espera y se combina.',
   },
   {
     phase: 'join', threads: 1,
-    msg: 'JOIN final: el hilo original mergea las dos mitades. Notá la forma del paralelismo: mucho al fondo del árbol, poco arriba — el merge final es <strong>secuencial</strong>, y esa parte no se acelera por más hilos que agregues.',
   },
   {
     phase: 'done', threads: 1,
-    msg: '<strong>Array ordenado.</strong> Fork-join en una frase: dividir en subproblemas independientes (fork), resolver en paralelo, esperar y combinar (join). Sin locks: la única sincronización es el join.',
   },
 ];
+
+const ES = {
+  title: 'Fork-Join: mergesort en paralelo',
+  caption: 'spawn al bajar, join al subir. El paralelismo vive en las hojas.',
+  threads: 'Hilos activos:',
+  maxPar: '· máximo paralelismo',
+  parallel: 'EN PARALELO',
+  sorted: 'ORDENADO',
+  unsorted: 'SIN PROCESAR',
+  working: 'UN HILO TRABAJANDO',
+  intro: 'Tocá Reproducir. Vamos a ordenar [7 3 9 1 8 2 6 4] con mergesort paralelo, como en <code>mergesort.rs</code>.',
+  outro:
+    '<strong>Para fijar:</strong> ¿dónde está la sincronización en fork-join? SOLO en el join. ¿Por qué no hay carreras? Porque los subproblemas no comparten estado mutable. ¿Qué limita el speedup? La parte secuencial (el merge final) + el costo de crear/coordinar hilos.',
+  steps: [
+    '<code>mergesort(v)</code> recibe el array completo. Es demasiado grande para ordenarlo directo → <strong>FORK</strong>: lo vamos a partir.',
+    '<strong>FORK</strong>: se divide en dos mitades y se hace <code>thread::spawn</code> para cada una. Las mitades son <strong>independientes</strong>: no comparten nada mutable → no hay carreras posibles.',
+    'Cada mitad vuelve a dividirse (recursión) → <strong>4 tareas hoja</strong>. En la práctica se corta por un umbral: crear hilos infinitos cuesta más que ordenar (por eso existe rayon con su pool).',
+    'El caso base: las 4 hojas se ordenan <strong>EN PARALELO</strong>, cada una en su hilo. Este es el momento de máximo paralelismo: 4 cores trabajando a la vez.',
+    '<strong>JOIN</strong>: cada padre hace <code>handle.join()</code> — se <strong>bloquea</strong> hasta que sus hijos terminan — y <strong>mergea</strong> las dos mitades ordenadas. El join es el punto de sincronización: acá se espera y se combina.',
+    'JOIN final: el hilo original mergea las dos mitades. Notá la forma del paralelismo: mucho al fondo del árbol, poco arriba — el merge final es <strong>secuencial</strong>, y esa parte no se acelera por más hilos que agregues.',
+    '<strong>Array ordenado.</strong> Fork-join en una frase: dividir en subproblemas independientes (fork), resolver en paralelo, esperar y combinar (join). Sin locks: la única sincronización es el join.',
+  ],
+};
+
+const EN: typeof ES = {
+  title: 'Fork-Join: parallel mergesort',
+  caption: 'spawn on the way down, join on the way up. The parallelism lives in the leaves.',
+  threads: 'Active threads:',
+  maxPar: '· maximum parallelism',
+  parallel: 'IN PARALLEL',
+  sorted: 'SORTED',
+  unsorted: 'UNPROCESSED',
+  working: 'ONE THREAD WORKING',
+  intro: "Press Play. We're going to sort [7 3 9 1 8 2 6 4] with parallel mergesort, as in <code>mergesort.rs</code>.",
+  outro:
+    "<strong>To remember:</strong> where is the synchronization in fork-join? ONLY in the join. Why are there no races? Because the subproblems don't share mutable state. What limits the speedup? The sequential part (the final merge) + the cost of creating/coordinating threads.",
+  steps: [
+    "<code>mergesort(v)</code> receives the whole array. It's too big to sort directly → <strong>FORK</strong>: we're going to split it.",
+    "<strong>FORK</strong>: it's split into two halves and <code>thread::spawn</code> is called for each one. The halves are <strong>independent</strong>: they share nothing mutable → no races are possible.",
+    "Each half is split again (recursion) → <strong>4 leaf tasks</strong>. In practice you stop at a threshold: creating endless threads costs more than sorting (that's why rayon exists, with its pool).",
+    'The base case: the 4 leaves are sorted <strong>IN PARALLEL</strong>, each on its own thread. This is the moment of maximum parallelism: 4 cores working at once.',
+    '<strong>JOIN</strong>: each parent calls <code>handle.join()</code> — it <strong>blocks</strong> until its children finish — and <strong>merges</strong> the two sorted halves. The join is the synchronization point: this is where you wait and combine.',
+    "Final JOIN: the original thread merges the two halves. Notice the shape of the parallelism: lots at the bottom of the tree, little at the top — the final merge is <strong>sequential</strong>, and that part doesn't speed up no matter how many threads you add.",
+    '<strong>Array sorted.</strong> Fork-join in one sentence: split into independent subproblems (fork), solve in parallel, wait and combine (join). No locks: the only synchronization is the join.',
+  ],
+};
 
 /**
  * Fork-join paso a paso con mergesort (el ejemplo de la materia):
@@ -96,8 +135,8 @@ const STEPS: FjStep[] = [
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Fork-Join: mergesort en paralelo</div>
-          <div class="caption">spawn al bajar, join al subir. El paralelismo vive en las hojas.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <app-step-controls [anim]="this" />
       </div>
@@ -128,22 +167,22 @@ const STEPS: FjStep[] = [
         }
 
         <div class="badge" [class.max]="curThreads() === 4">
-          Hilos activos: <strong>{{ curThreads() }}</strong>
-          @if (curThreads() === 4) { · máximo paralelismo }
+          {{ t().threads }} <strong>{{ curThreads() }}</strong>
+          @if (curThreads() === 4) { {{ t().maxPar }} }
         </div>
         <div class="phase">
           @switch (curPhase()) {
             @case ('fork') { <span class="chip">FORK ↓</span> }
-            @case ('work') { <span class="chip act">EN PARALELO</span> }
+            @case ('work') { <span class="chip act">{{ t().parallel }}</span> }
             @case ('join') { <span class="chip">JOIN ↑</span> }
-            @case ('done') { <span class="chip ok">ORDENADO</span> }
+            @case ('done') { <span class="chip ok">{{ t().sorted }}</span> }
           }
         </div>
       </div>
       <div class="legend under">
-        <span class="chip">SIN PROCESAR</span>
-        <span class="chip act">UN HILO TRABAJANDO</span>
-        <span class="chip ok">ORDENADO</span>
+        <span class="chip">{{ t().unsorted }}</span>
+        <span class="chip act">{{ t().working }}</span>
+        <span class="chip ok">{{ t().sorted }}</span>
       </div>
 
       <app-step-footer [anim]="this" [total]="steps.length" [msg]="statusMsg()" />
@@ -176,6 +215,7 @@ const STEPS: FjStep[] = [
 export class ForkjoinDetail extends SteppedAnim implements OnDestroy {
   readonly steps = STEPS;
   readonly nodes = NODES;
+  readonly t = injectText(ES, EN);
 
   protected stepCount(): number {
     return STEPS.length;
@@ -235,12 +275,10 @@ export class ForkjoinDetail extends SteppedAnim implements OnDestroy {
   }
 
   readonly statusMsg = computed(() => {
-    if (this.finished()) {
-      return '<strong>Para fijar:</strong> ¿dónde está la sincronización en fork-join? SOLO en el join. ¿Por qué no hay carreras? Porque los subproblemas no comparten estado mutable. ¿Qué limita el speedup? La parte secuencial (el merge final) + el costo de crear/coordinar hilos.';
-    }
+    const t = this.t();
+    if (this.finished()) return t.outro;
     const i = this.index();
-    if (i < 0) return 'Tocá Reproducir. Vamos a ordenar [7 3 9 1 8 2 6 4] con mergesort paralelo, como en <code>mergesort.rs</code>.';
-    return STEPS[i].msg;
+    return i < 0 ? t.intro : t.steps[i];
   });
 
   ngOnDestroy(): void {

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 const IMG_W = 16;
 const IMG_H = 8;
@@ -23,6 +25,50 @@ const gray = (c: [number, number, number]) => Math.round(c[0] * 0.299 + c[1] * 0
 
 type Mode = 'gpu' | 'cpu';
 
+const ES = {
+  ...COMMON_ES,
+  title: 'GPU: grid → workgroups → threads',
+  caption: 'Un thread por píxel. Click en un píxel para ver sus índices; Ejecutar corre el kernel.',
+  run: 'Ejecutar',
+  where: 'Dónde corre',
+  cpu: 'CPU (1 hilo)',
+  picked: 'el thread del píxel elegido',
+  linear: 'lineal',
+  time: 'tiempo',
+  runBoth: 'Corré los dos modos para comparar.',
+  startGpu: `La GPU lanza los workgroups. Puede ejecutar <strong>${SLOTS} a la vez</strong>; dentro de cada uno, los ${WG * WG} threads corren <strong>en paralelo, en lockstep</strong> (como los lanes de un registro SIMD).`,
+  startCpu: 'Un solo hilo de CPU recorre la imagen <strong>píxel por píxel</strong>, como el doble <code>for</code> de <code>base.rs</code>.',
+  doneGpu: (s: string) =>
+    `Listo en <strong>${s} s</strong>: ${WG_X * WG_Y} workgroups en ${Math.ceil((WG_X * WG_Y) / SLOTS)} tandas. Cada thread hizo el cálculo de <strong>un</strong> píxel. Ojo: en la realidad hay que sumar el costo de <strong>copiar la imagen a la GPU y traerla de vuelta</strong>, que muchas veces domina.`,
+  doneCpu: (s: string, total: number) =>
+    `Listo en <strong>${s} s</strong>: ${total} píxeles, uno detrás del otro. Cada uno es independiente: es exactamente el tipo de trabajo que se paraleliza sin sincronizar nada.`,
+  idle: (f: { lx: number; ly: number; wgx: number; wgy: number; gx: number; gy: number }) =>
+    `El programa se divide en un <strong>grid</strong> de ${WG_X}×${WG_Y} <strong>workgroups</strong> independientes (bordes amarillos), cada uno con ${WG}×${WG} <strong>threads</strong>. El píxel elegido lo procesa el thread <strong>local (${f.lx}, ${f.ly})</strong> del workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: su id global es (${f.gx}, ${f.gy}), y con eso sabe <strong>qué píxel le toca</strong>.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'GPU: grid → workgroups → threads',
+  caption: 'One thread per pixel. Click a pixel to see its indices; Run launches the kernel.',
+  run: 'Run',
+  where: 'Where it runs',
+  cpu: 'CPU (1 thread)',
+  picked: "the chosen pixel's thread",
+  linear: 'linear',
+  time: 'time',
+  runBoth: 'Run both modes to compare.',
+  startGpu: `The GPU launches the workgroups. It can run <strong>${SLOTS} at a time</strong>; inside each one, the ${WG * WG} threads run <strong>in parallel, in lockstep</strong> (like the lanes of a SIMD register).`,
+  startCpu: 'A single CPU thread walks the image <strong>pixel by pixel</strong>, like the double <code>for</code> in <code>base.rs</code>.',
+  doneGpu: (s) =>
+    `Done in <strong>${s} s</strong>: ${WG_X * WG_Y} workgroups in ${Math.ceil((WG_X * WG_Y) / SLOTS)} waves. Each thread computed <strong>one</strong> pixel. Careful: in reality you have to add the cost of <strong>copying the image to the GPU and back</strong>, which often dominates.`,
+  doneCpu: (s, total) =>
+    `Done in <strong>${s} s</strong>: ${total} pixels, one after another. Each one is independent: it's exactly the kind of work that parallelizes without synchronizing anything.`,
+  idle: (f) =>
+    `The program is split into a <strong>grid</strong> of ${WG_X}×${WG_Y} independent <strong>workgroups</strong> (yellow borders), each with ${WG}×${WG} <strong>threads</strong>. The chosen pixel is processed by thread <strong>local (${f.lx}, ${f.ly})</strong> of workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: its global id is (${f.gx}, ${f.gy}), and that's how it knows <strong>which pixel is its own</strong>.`,
+};
+
+type Text = typeof ES;
+
 /**
  * GPU: jerarquía grid → workgroup → thread sobre una imagen chica.
  * Click en un píxel: sus ids como en threadindexing.wgsl. "Ejecutar"
@@ -37,16 +83,16 @@ type Mode = 'gpu' | 'cpu';
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">GPU: grid → workgroups → threads</div>
-          <div class="caption">Un thread por píxel. Click en un píxel para ver sus índices; Ejecutar corre el kernel.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
-          <button type="button" class="btn primary" (click)="run()" [disabled]="running()"><app-icon name="play" /> Ejecutar</button>
-          <div class="seg" role="group" aria-label="Dónde corre">
+          <button type="button" class="btn primary" (click)="run()" [disabled]="running()"><app-icon name="play" /> {{ t().run }}</button>
+          <div class="seg" role="group" [attr.aria-label]="t().where">
             <button type="button" [class.on]="mode() === 'gpu'" [attr.aria-pressed]="mode() === 'gpu'" (click)="setMode('gpu')">GPU</button>
-            <button type="button" [class.on]="mode() === 'cpu'" [attr.aria-pressed]="mode() === 'cpu'" (click)="setMode('cpu')">CPU (1 hilo)</button>
+            <button type="button" [class.on]="mode() === 'cpu'" [attr.aria-pressed]="mode() === 'cpu'" (click)="setMode('cpu')">{{ t().cpu }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
@@ -73,7 +119,7 @@ type Mode = 'gpu' | 'cpu';
         </div>
 
         <div class="side">
-          <div class="p-title">el thread del píxel elegido</div>
+          <div class="p-title">{{ t().picked }}</div>
           <div class="ids">
             <div class="id"><span>workgroup_id</span><b class="c-wg">({{ info().wgx }}, {{ info().wgy }}, 0)</b></div>
             <div class="id"><span>local_invocation_id</span><b class="c-lo">({{ info().lx }}, {{ info().ly }}, 0)</b></div>
@@ -84,15 +130,15 @@ type Mode = 'gpu' | 'cpu';
             x: {{ info().wgx }}×{{ wg }} + {{ info().lx }} = <b>{{ info().gx }}</b> ·
             y: {{ info().wgy }}×{{ wg }} + {{ info().ly }} = <b>{{ info().gy }}</b>
             <br />
-            <code>lineal = x + y × {{ imgW }}</code> = <b>{{ info().lin }}</b>
+            <code>{{ t().linear }} = x + y × {{ imgW }}</code> = <b>{{ info().lin }}</b>
           </div>
-          <div class="p-title t2">tiempo</div>
+          <div class="p-title t2">{{ t().time }}</div>
           <div class="time">{{ (elapsed() / 1000).toFixed(2) }} s</div>
           <div class="p-note">
             @if (lastGpu() !== null && lastCpu() !== null) {
               GPU <b>{{ (lastGpu()! / 1000).toFixed(2) }} s</b> vs CPU <b>{{ (lastCpu()! / 1000).toFixed(2) }} s</b>
             } @else {
-              Corré los dos modos para comparar.
+              {{ t().runBoth }}
             }
           </div>
         </div>
@@ -156,7 +202,9 @@ export class GpuDetail implements OnDestroy {
   readonly elapsed = signal(0);
   readonly lastGpu = signal<number | null>(null);
   readonly lastCpu = signal<number | null>(null);
-  readonly msg = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
 
   private rafId = 0;
   private lastTs = 0;
@@ -191,11 +239,8 @@ export class GpuDetail implements OnDestroy {
   run(): void {
     this.resetRun();
     this.running.set(true);
-    this.msg.set(
-      this.mode() === 'gpu'
-        ? `La GPU lanza los workgroups. Puede ejecutar <strong>${SLOTS} a la vez</strong>; dentro de cada uno, los ${WG * WG} threads corren <strong>en paralelo, en lockstep</strong> (como los lanes de un registro SIMD).`
-        : 'Un solo hilo de CPU recorre la imagen <strong>píxel por píxel</strong>, como el doble <code>for</code> de <code>base.rs</code>.',
-    );
+    const gpu = this.mode() === 'gpu';
+    this.msg.set((t) => (gpu ? t.startGpu : t.startCpu));
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
@@ -235,14 +280,12 @@ export class GpuDetail implements OnDestroy {
       this.running.set(false);
       this.busyWg.set([]);
       this.busyPx.set(-1);
-      const t = this.elapsed();
-      if (this.mode() === 'gpu') this.lastGpu.set(t);
-      else this.lastCpu.set(t);
-      this.msg.set(
-        this.mode() === 'gpu'
-          ? `Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${WG_X * WG_Y} workgroups en ${Math.ceil((WG_X * WG_Y) / SLOTS)} tandas. Cada thread hizo el cálculo de <strong>un</strong> píxel. Ojo: en la realidad hay que sumar el costo de <strong>copiar la imagen a la GPU y traerla de vuelta</strong>, que muchas veces domina.`
-          : `Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${total} píxeles, uno detrás del otro. Cada uno es independiente: es exactamente el tipo de trabajo que se paraleliza sin sincronizar nada.`,
-      );
+      const ms = this.elapsed();
+      const s = (ms / 1000).toFixed(2);
+      const gpu = this.mode() === 'gpu';
+      if (gpu) this.lastGpu.set(ms);
+      else this.lastCpu.set(ms);
+      this.msg.set((t) => (gpu ? t.doneGpu(s) : t.doneCpu(s, total)));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
@@ -266,10 +309,9 @@ export class GpuDetail implements OnDestroy {
   }
 
   readonly statusMsg = computed(() => {
+    const t = this.t();
     const m = this.msg();
-    if (m) return m;
-    const f = this.info();
-    return `El programa se divide en un <strong>grid</strong> de ${WG_X}×${WG_Y} <strong>workgroups</strong> independientes (bordes amarillos), cada uno con ${WG}×${WG} <strong>threads</strong>. El píxel elegido lo procesa el thread <strong>local (${f.lx}, ${f.ly})</strong> del workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: su id global es (${f.gx}, ${f.gy}), y con eso sabe <strong>qué píxel le toca</strong>.`;
+    return m ? m(t) : t.idle(this.info());
   });
 
   ngOnDestroy(): void {

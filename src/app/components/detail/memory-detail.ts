@@ -1,6 +1,33 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { injectText } from '../../i18n';
 
 const N = 3; // hilos del proceso multithreaded
+
+const ES = {
+  title: 'Mapa de memoria: un hilo vs muchos hilos',
+  caption: 'Qué comparten y qué NO comparten los hilos de un mismo proceso.',
+  shared: `<strong>Compartido por todos los hilos</strong>: el <code>code</code> (las instrucciones),
+    la <code>data</code> (variables globales), los <code>files</code> abiertos y el
+    <strong>heap</strong>. Todos ven la misma memoria → si uno escribe mientras otro lee, hay
+    <strong>race condition</strong>. Acá hacen falta mutex, semáforos y monitores.`,
+  private: `<strong>Privado de cada hilo</strong>: sus <code>registers</code> (contexto de ejecución) y
+    su <code>stack</code> (variables locales, dirección de retorno, temporales). Por eso cada
+    hilo puede ejecutar algo distinto, y por eso el <strong>context switch</strong> tiene que
+    guardar y restaurar todo esto.`,
+};
+
+const EN: typeof ES = {
+  title: 'Memory map: one thread vs many threads',
+  caption: 'What the threads of the same process share and what they do NOT share.',
+  shared: `<strong>Shared by every thread</strong>: the <code>code</code> (the instructions),
+    the <code>data</code> (global variables), the open <code>files</code> and the
+    <strong>heap</strong>. They all see the same memory → if one writes while another reads, there's a
+    <strong>race condition</strong>. This is where mutexes, semaphores and monitors are needed.`,
+  private: `<strong>Private to each thread</strong>: its <code>registers</code> (execution context) and
+    its <code>stack</code> (local variables, return address, temporaries). That's why each
+    thread can run something different, and why a <strong>context switch</strong> has to
+    save and restore all of this.`,
+};
 
 /**
  * Mapa de memoria: proceso single-threaded vs multithreaded.
@@ -15,8 +42,8 @@ const N = 3; // hilos del proceso multithreaded
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Mapa de memoria: un hilo vs muchos hilos</div>
-          <div class="caption">Qué comparten y qué NO comparten los hilos de un mismo proceso.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
       </div>
 
@@ -59,21 +86,11 @@ const N = 3; // hilos del proceso multithreaded
       <div class="keys">
         <div class="key shared-k">
           <span class="sw"></span>
-          <div>
-            <strong>Compartido por todos los hilos</strong>: el <code>code</code> (las instrucciones),
-            la <code>data</code> (variables globales), los <code>files</code> abiertos y el
-            <strong>heap</strong>. Todos ven la misma memoria → si uno escribe mientras otro lee, hay
-            <strong>race condition</strong>. Acá hacen falta mutex, semáforos y monitores.
-          </div>
+          <div [innerHTML]="t().shared"></div>
         </div>
         <div class="key private-k">
           <span class="sw"></span>
-          <div>
-            <strong>Privado de cada hilo</strong>: sus <code>registers</code> (contexto de ejecución) y
-            su <code>stack</code> (variables locales, dirección de retorno, temporales). Por eso cada
-            hilo puede ejecutar algo distinto, y por eso el <strong>context switch</strong> tiene que
-            guardar y restaurar todo esto.
-          </div>
+          <div [innerHTML]="t().private"></div>
         </div>
       </div>
     </div>
@@ -106,6 +123,7 @@ const N = 3; // hilos del proceso multithreaded
   `,
 })
 export class MemoryDetail {
+  readonly t = injectText(ES, EN);
   readonly segs = ['code', 'data', 'files'];
   readonly threads = Array.from({ length: N }, (_, i) => i);
 

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Task {
   id: number;
@@ -26,6 +28,86 @@ interface Flying {
 
 const NW = 4;
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Work stealing: cómo se reparten las tareas',
+  caption: 'El dueño saca del <strong>fondo</strong>; el ladrón roba del <strong>tope</strong>. Nunca se pisan.',
+  whereTasks: 'Dónde viven las tareas',
+  perWorker: 'Deque por worker',
+  shared: 'Cola compartida',
+  sharedQueue: 'cola compartida',
+  lockFree: 'LOCK LIBRE',
+  empty: 'vacía',
+  waitsLock: 'ESPERA EL LOCK',
+  runs: 'EJECUTA',
+  noWork: 'SIN TRABAJO',
+  stealHere: '↑ roban de acá',
+  ownerHere: '↓ el dueño saca de acá',
+  dequeEmpty: 'deque vacío',
+  taskSize: 'tarea size',
+  done: 'hechas',
+  steals: 'robos',
+  waited: (s: string) => `esperó ${s}s`,
+  steal: 'robo',
+  tasksDone: 'tareas completadas',
+  contention: 'tiempo perdido en contención',
+  notePer:
+    'Cada worker usa <strong>su propio deque</strong>: saca del fondo, y los ladrones roban del tope. Como uno saca por delante y otro por atrás, <strong>no compiten</strong> → casi no hace falta sincronizar.',
+  noteShared:
+    'Con una <strong>única cola compartida</strong>, cada worker que quiere agregar o tomar una tarea <strong>debe lockearla</strong>: los demás esperan su turno. Mirá crecer el tiempo de contención.',
+  idle: 'Arranca con <strong>todo el trabajo en W1</strong> (como un fork-join recién lanzado). Los demás están ociosos: mirá cómo se lo reparten solos.',
+  setPer: 'Deque por worker: cada uno trabaja en el suyo y roba solo cuando se queda sin nada.',
+  setShared: 'Cola compartida: una sola cola para los 4, protegida por un lock. Funciona… pero todos hacen fila.',
+  stole: (w: number, v: number) =>
+    `<strong>W${w}</strong> se quedó sin trabajo y le roba una tarea del <strong>tope</strong> del deque de W${v}. ` +
+    `El dueño sigue sacando del fondo, así que <strong>no se pisan</strong>.`,
+  finishedPer: (n: number, steals: number) =>
+    `Terminaron las <strong>${n}</strong> tareas hoja. Se hicieron <strong>${steals} robos</strong> para balancear la carga, y la sincronización fue mínima.`,
+  finishedShared: (n: number, s: string) =>
+    `Terminaron las <strong>${n}</strong> tareas hoja. Se perdieron <strong>${s}s</strong> esperando el lock de la cola compartida.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Work stealing: how tasks get shared out',
+  caption: 'The owner takes from the <strong>bottom</strong>; the thief steals from the <strong>top</strong>. They never collide.',
+  whereTasks: 'Where tasks live',
+  perWorker: 'Deque per worker',
+  shared: 'Shared queue',
+  sharedQueue: 'shared queue',
+  lockFree: 'LOCK FREE',
+  empty: 'empty',
+  waitsLock: 'WAITS FOR THE LOCK',
+  runs: 'RUNNING',
+  noWork: 'NO WORK',
+  stealHere: '↑ thieves steal here',
+  ownerHere: '↓ the owner takes here',
+  dequeEmpty: 'empty deque',
+  taskSize: 'task size',
+  done: 'done',
+  steals: 'steals',
+  waited: (s) => `waited ${s}s`,
+  steal: 'steal',
+  tasksDone: 'tasks completed',
+  contention: 'time lost to contention',
+  notePer:
+    'Each worker uses <strong>its own deque</strong>: it takes from the bottom, and thieves steal from the top. Since one takes from the front and the other from the back, <strong>they don\'t compete</strong> → almost no synchronization is needed.',
+  noteShared:
+    'With a <strong>single shared queue</strong>, every worker that wants to add or take a task <strong>has to lock it</strong>: the others wait their turn. Watch the contention time grow.',
+  idle: 'It starts with <strong>all the work in W1</strong> (like a freshly launched fork-join). The others are idle: watch them share it out on their own.',
+  setPer: 'Deque per worker: each one works on its own and only steals when it runs out.',
+  setShared: 'Shared queue: a single queue for all 4, protected by a lock. It works… but everyone stands in line.',
+  stole: (w, v) =>
+    `<strong>W${w}</strong> ran out of work and steals a task from the <strong>top</strong> of W${v}'s deque. ` +
+    `The owner keeps taking from the bottom, so <strong>they don't collide</strong>.`,
+  finishedPer: (n, steals) =>
+    `All <strong>${n}</strong> leaf tasks are done. It took <strong>${steals} steals</strong> to balance the load, and synchronization was minimal.`,
+  finishedShared: (n, s) =>
+    `All <strong>${n}</strong> leaf tasks are done. <strong>${s}s</strong> were lost waiting for the shared queue's lock.`,
+};
+
+type Text = typeof ES;
+
 /**
  * Work stealing: cada worker tiene su deque; saca del FONDO y roba del
  * TOPE de otro (por eso no hay conflicto con el dueño). Toggle a "cola
@@ -39,20 +121,18 @@ const NW = 4;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Work stealing: cómo se reparten las tareas</div>
-          <div class="caption">
-            El dueño saca del <strong>fondo</strong>; el ladrón roba del <strong>tope</strong>. Nunca se pisan.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Dónde viven las tareas">
-            <button type="button" [class.on]="perWorker()" [attr.aria-pressed]="perWorker()" (click)="setMode(true)">Deque por worker</button>
-            <button type="button" [class.on]="!perWorker()" [attr.aria-pressed]="!perWorker()" (click)="setMode(false)">Cola compartida</button>
+          <div class="seg" role="group" [attr.aria-label]="t().whereTasks">
+            <button type="button" [class.on]="perWorker()" [attr.aria-pressed]="perWorker()" (click)="setMode(true)">{{ t().perWorker }}</button>
+            <button type="button" [class.on]="!perWorker()" [attr.aria-pressed]="!perWorker()" (click)="setMode(false)">{{ t().shared }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
@@ -61,19 +141,19 @@ const NW = 4;
         @if (!perWorker()) {
           <div class="shared">
             <div class="sh-head">
-              cola compartida ({{ shared().length }})
+              {{ t().sharedQueue }} ({{ shared().length }})
               @if (lockOwner() !== null) {
                 <span class="chip act">LOCK: W{{ lockOwner()! + 1 }}</span>
               } @else {
-                <span class="chip">LOCK LIBRE</span>
+                <span class="chip">{{ t().lockFree }}</span>
               }
             </div>
             <div class="sh-body">
-              @for (t of shared().slice(0, 14); track t.id) {
-                <span class="task sm">{{ t.size }}</span>
+              @for (tk of shared().slice(0, 14); track tk.id) {
+                <span class="task sm">{{ tk.size }}</span>
               }
               @if (shared().length > 14) { <span class="more">+{{ shared().length - 14 }}</span> }
-              @if (shared().length === 0) { <span class="empty">vacía</span> }
+              @if (shared().length === 0) { <span class="empty">{{ t().empty }}</span> }
             </div>
           </div>
         }
@@ -83,27 +163,27 @@ const NW = 4;
             <div class="worker" [attr.data-st]="isBlocked(w) ? 'want' : w.current ? 'act' : 'idle'">
               <div class="w-head">
                 <span class="wn">W{{ w.id + 1 }}</span>
-                @if (isBlocked(w)) { <span class="chip want">ESPERA EL LOCK</span> }
-                @else if (w.current) { <span class="chip act">EJECUTA</span> }
-                @else { <span class="chip">SIN TRABAJO</span> }
+                @if (isBlocked(w)) { <span class="chip want">{{ t().waitsLock }}</span> }
+                @else if (w.current) { <span class="chip act">{{ t().runs }}</span> }
+                @else { <span class="chip">{{ t().noWork }}</span> }
               </div>
 
               @if (perWorker()) {
                 <div class="deque">
-                  <div class="dq-label top">↑ roban de acá</div>
+                  <div class="dq-label top">{{ t().stealHere }}</div>
                   <div class="dq-body">
-                    @for (t of w.deque; track t.id; let i = $index) {
-                      <span class="task" [class.tp]="i === 0" [class.bt]="i === w.deque.length - 1">{{ t.size }}</span>
+                    @for (tk of w.deque; track tk.id; let i = $index) {
+                      <span class="task" [class.tp]="i === 0" [class.bt]="i === w.deque.length - 1">{{ tk.size }}</span>
                     }
-                    @if (w.deque.length === 0) { <span class="empty">deque vacío</span> }
+                    @if (w.deque.length === 0) { <span class="empty">{{ t().dequeEmpty }}</span> }
                   </div>
-                  <div class="dq-label bot">↓ el dueño saca de acá</div>
+                  <div class="dq-label bot">{{ t().ownerHere }}</div>
                 </div>
               }
 
               <div class="exec">
                 @if (w.current) {
-                  <div class="ex-task">tarea size {{ w.current.size }}</div>
+                  <div class="ex-task">{{ t().taskSize }} {{ w.current.size }}</div>
                   <div class="bar-track"><div class="bar" [style.width.%]="(w.t / w.dur) * 100"></div></div>
                 } @else {
                   <div class="ex-idle">—</div>
@@ -111,9 +191,9 @@ const NW = 4;
               </div>
 
               <div class="w-stats">
-                <span>hechas {{ w.done }}</span>
-                @if (perWorker()) { <span>robos {{ w.steals }}</span> }
-                @if (!perWorker() && w.blocked > 0) { <span class="wait-t">esperó {{ (w.blocked / 1000).toFixed(1) }}s</span> }
+                <span>{{ t().done }} {{ w.done }}</span>
+                @if (perWorker()) { <span>{{ t().steals }} {{ w.steals }}</span> }
+                @if (!perWorker() && w.blocked > 0) { <span class="wait-t">{{ t().waited((w.blocked / 1000).toFixed(1)) }}</span> }
               </div>
             </div>
           }
@@ -121,27 +201,22 @@ const NW = 4;
 
         <!-- tarea robada en vuelo -->
         @if (flying(); as f) {
-          <div class="fly" [style.left.%]="flyX(f)" [style.top.%]="flyY(f)">robo · {{ f.task.size }}</div>
+          <div class="fly" [style.left.%]="flyX(f)" [style.top.%]="flyY(f)">{{ t().steal }} · {{ f.task.size }}</div>
         }
       </div>
 
       <div class="mets">
-        <div class="met"><span class="m-label">tareas completadas</span><span class="m-val">{{ totalDone() }}</span></div>
-        <div class="met"><span class="m-label">robos</span><span class="m-val">{{ totalSteals() }}</span></div>
+        <div class="met"><span class="m-label">{{ t().tasksDone }}</span><span class="m-val">{{ totalDone() }}</span></div>
+        <div class="met"><span class="m-label">{{ t().steals }}</span><span class="m-val">{{ totalSteals() }}</span></div>
         <div class="met" [class.bad]="totalBlocked() > 0">
-          <span class="m-label">tiempo perdido en contención</span>
+          <span class="m-label">{{ t().contention }}</span>
           <span class="m-val">{{ (totalBlocked() / 1000).toFixed(1) }}s</span>
         </div>
         <div class="met-note" [innerHTML]="note()"></div>
       </div>
 
       <div class="status" [class.idle]="!msg()">
-        @if (msg(); as m) {
-          <span [innerHTML]="m"></span>
-        } @else {
-          Arranca con <strong>todo el trabajo en W1</strong> (como un fork-join recién lanzado). Los
-          demás están ociosos: mirá cómo se lo reparten solos.
-        }
+        <span [innerHTML]="statusMsg()"></span>
       </div>
     </div>
   `,
@@ -200,7 +275,15 @@ export class WorkstealingDetail implements OnDestroy {
   readonly shared = signal<Task[]>([]);
   readonly lockOwner = signal<number | null>(null);
   readonly flying = signal<Flying | null>(null);
-  readonly msg = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    const m = this.msg();
+    return m ? m(t) : t.idle;
+  });
 
   readonly totalDone = computed(() => this.workers().reduce((a, w) => a + w.done, 0));
   readonly totalSteals = computed(() => this.workers().reduce((a, w) => a + w.steals, 0));
@@ -233,20 +316,14 @@ export class WorkstealingDetail implements OnDestroy {
   }
 
   note(): string {
-    return this.perWorker()
-      ? 'Cada worker usa <strong>su propio deque</strong>: saca del fondo, y los ladrones roban del tope. Como uno saca por delante y otro por atrás, <strong>no compiten</strong> → casi no hace falta sincronizar.'
-      : 'Con una <strong>única cola compartida</strong>, cada worker que quiere agregar o tomar una tarea <strong>debe lockearla</strong>: los demás esperan su turno. Mirá crecer el tiempo de contención.';
+    return this.perWorker() ? this.t().notePer : this.t().noteShared;
   }
 
   setMode(v: boolean): void {
     if (this.perWorker() === v) return;
     this.perWorker.set(v);
     this.reset();
-    this.msg.set(
-      v
-        ? 'Deque por worker: cada uno trabaja en el suyo y roba solo cuando se queda sin nada.'
-        : 'Cola compartida: una sola cola para los 4, protegida por un lock. Funciona… pero todos hacen fila.',
-    );
+    this.msg.set((t) => (v ? t.setPer : t.setShared));
   }
 
   toggleRun(): void {
@@ -335,10 +412,9 @@ export class WorkstealingDetail implements OnDestroy {
             const task = victim.deque.shift()!;
             w.steals++;
             this.flying.set({ task, from: victim.id, to: w.id, t: 0 });
-            this.msg.set(
-              `<strong>W${w.id + 1}</strong> se quedó sin trabajo y le roba una tarea del <strong>tope</strong> del deque de W${victim.id + 1}. ` +
-                `El dueño sigue sacando del fondo, así que <strong>no se pisan</strong>.`,
-            );
+            const thief = w.id + 1;
+            const from = victim.id + 1;
+            this.msg.set((t) => t.stole(thief, from));
           }
         }
       } else {
@@ -368,12 +444,11 @@ export class WorkstealingDetail implements OnDestroy {
       !this.flying();
     if (idle && this.totalDone() > 0) {
       this.running.set(false);
-      this.msg.set(
-        `Terminaron las <strong>${this.totalDone()}</strong> tareas hoja. ` +
-          (this.perWorker()
-            ? `Se hicieron <strong>${this.totalSteals()} robos</strong> para balancear la carga, y la sincronización fue mínima.`
-            : `Se perdieron <strong>${(this.totalBlocked() / 1000).toFixed(1)}s</strong> esperando el lock de la cola compartida.`),
-      );
+      const n = this.totalDone();
+      const steals = this.totalSteals();
+      const s = (this.totalBlocked() / 1000).toFixed(1);
+      const per = this.perWorker();
+      this.msg.set((t) => (per ? t.finishedPer(n, steals) : t.finishedShared(n, s)));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
