@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Edge {
   from: string;
@@ -46,33 +47,36 @@ const PRESETS: Record<string, Edge[]> = {
  */
 @Component({
   selector: 'app-waitgraph-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🕸 Grafo de espera: buscar el ciclo</div>
+          <div class="title">Grafo de espera: buscar el ciclo</div>
           <div class="caption">
             Click en un <strong>proceso</strong> y luego en un <strong>recurso</strong> (o al revés) para crear o borrar una arista.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl" (click)="preset('deadlock')">💀 deadlock clásico</button>
-          <button class="ctl" (click)="preset('ok')">✅ sin deadlock</button>
-          <button class="ctl" (click)="preset('big')">🔄 ciclo de 4</button>
-          <button class="ctl" (click)="clear()">↺ limpiar</button>
+          <div class="seg" role="group" aria-label="Grafo de ejemplo">
+            <button type="button" [class.on]="presetId() === 'deadlock'" (click)="preset('deadlock')">Deadlock clásico</button>
+            <button type="button" [class.on]="presetId() === 'ok'" (click)="preset('ok')">Sin deadlock</button>
+            <button type="button" [class.on]="presetId() === 'big'" (click)="preset('big')">Ciclo de 4</button>
+          </div>
+          <button type="button" class="btn" (click)="clear()"><app-icon name="reset" /> Limpiar</button>
         </div>
       </div>
 
       <div class="board">
-        <div class="arena" [class.dead]="cycle().length > 0">
+        <div class="stage" [class.dead]="cycle().length > 0">
           <svg viewBox="0 0 100 100">
             <defs>
-              <marker id="warrow" markerWidth="6" markerHeight="6" refX="5.2" refY="3" orient="auto">
-                <path d="M0,0 L6,3 L0,6 z" fill="#5c6a8e" />
+              <marker id="warrow" viewBox="0 0 8 8" markerWidth="4" markerHeight="4" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" fill="#8b97a6" />
               </marker>
-              <marker id="wcyc" markerWidth="6" markerHeight="6" refX="5.2" refY="3" orient="auto">
-                <path d="M0,0 L6,3 L0,6 z" fill="#ef5350" />
+              <marker id="wcyc" viewBox="0 0 8 8" markerWidth="4" markerHeight="4" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" fill="#ef5350" />
               </marker>
             </defs>
 
@@ -88,9 +92,9 @@ const PRESETS: Record<string, Edge[]> = {
 
             <!-- probe en vuelo -->
             @if (probe(); as p) {
-              <circle [attr.cx]="probeX(p)" [attr.cy]="probeY(p)" r="2.4" fill="#ffd54f" />
+              <circle [attr.cx]="probeX(p)" [attr.cy]="probeY(p)" r="2.2" fill="#4c8dff" stroke="#121820" stroke-width="0.6" />
               <text [attr.x]="probeX(p)" [attr.y]="probeY(p) - 3.4" text-anchor="middle"
-                    font-size="3" fill="#ffd54f" font-weight="700">probe</text>
+                    font-size="3" fill="#9cc0ff" font-weight="700" class="halo">probe</text>
             }
 
             <!-- nodos -->
@@ -98,10 +102,11 @@ const PRESETS: Record<string, Edge[]> = {
               <g class="node" (click)="clickNode(n)">
                 @if (isProc(n)) {
                   <circle [attr.cx]="nx(i)" [attr.cy]="ny(i)" r="6.5"
-                          [attr.fill]="fill(n)" [attr.stroke]="stroke(n)" stroke-width="0.8" />
+                          [attr.fill]="fill(n)" [attr.stroke]="stroke(n)" [attr.stroke-width]="selected() === n ? 1.2 : 0.7"
+                          [attr.stroke-dasharray]="dash(n)" />
                 } @else {
                   <rect [attr.x]="nx(i) - 5.6" [attr.y]="ny(i) - 5.6" width="11.2" height="11.2" rx="1.4"
-                        [attr.fill]="fill(n)" [attr.stroke]="stroke(n)" stroke-width="0.8" />
+                        [attr.fill]="fill(n)" [attr.stroke]="stroke(n)" [attr.stroke-width]="selected() === n ? 1.2 : 0.7" />
                 }
                 <text [attr.x]="nx(i)" [attr.y]="ny(i) + 1.5" text-anchor="middle" class="nl">{{ n }}</text>
               </g>
@@ -114,6 +119,8 @@ const PRESETS: Record<string, Edge[]> = {
             <div class="p-title">leyenda</div>
             <div class="lg"><span class="k circle"></span> proceso</div>
             <div class="lg"><span class="k square"></span> recurso</div>
+            <div class="lg"><span class="k circle wait"></span> proceso <em>bloqueado</em> (espera)</div>
+            <div class="lg"><span class="k circle cyc"></span> en el <em>ciclo</em>: deadlock</div>
             <div class="lg"><span class="k line wait"></span> P→R: <em>espera</em> el recurso</div>
             <div class="lg"><span class="k line"></span> R→P: <em>asignado</em> al proceso</div>
           </div>
@@ -125,8 +132,8 @@ const PRESETS: Record<string, Edge[]> = {
               bloqueado manda un <strong>probe</strong> al que tiene el recurso, y este lo
               reenvía. <strong>Si el probe vuelve al que lo lanzó, hay ciclo.</strong>
             </div>
-            <button class="ctl probe" (click)="launchProbe()" [disabled]="running() || blockedProcs().length === 0">
-              🛰 lanzar probe
+            <button type="button" class="btn primary probe" (click)="launchProbe()" [disabled]="running() || blockedProcs().length === 0">
+              <app-icon name="play" /> Lanzar probe
             </button>
           </div>
 
@@ -145,7 +152,7 @@ const PRESETS: Record<string, Edge[]> = {
       </div>
 
       @if (cycle().length > 0) {
-        <div class="banner">💀 CICLO: {{ cycleLabel() }} — <strong>deadlock</strong></div>
+        <div class="alert"><span class="chip dead">DEADLOCK</span> ciclo: {{ cycleLabel() }}</div>
       }
 
       <div class="status" [class.idle]="!msg()">
@@ -159,46 +166,34 @@ const PRESETS: Record<string, Edge[]> = {
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.82rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.4; cursor: default; }
-    .ctl.probe { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; width: 100%; margin-top: 8px; }
+    .probe { width: 100%; margin-top: 8px; }
 
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 380px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
-    .arena.dead { border-color: #ef5350; box-shadow: 0 0 18px rgba(239, 83, 80, 0.2); }
-    .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .stage { flex: 1; justify-content: center; transition: border-color 0.3s; }
+    .stage.dead { border-color: var(--st-dead); }
+    .stage svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
     .node { cursor: pointer; }
     .nl { fill: #e6e9f0; font-size: 3.4px; font-weight: 800; font-family: Consolas, monospace; }
-    .edge { stroke: #5c6a8e; stroke-width: 0.45; }
+    .halo { paint-order: stroke; stroke: #121820; stroke-width: 0.8px; }
+    .edge { stroke: var(--st-idle); stroke-width: 0.45; }
     .edge.wait { stroke-dasharray: 1.6 1.2; }
-    .edge.incyc { stroke: #ef5350; stroke-width: 0.75; }
-    .banner { margin-top: 12px; background: rgba(239, 83, 80, 0.1); border: 1px solid #ef5350; color: #ef9a9a; border-radius: 10px; padding: 9px 14px; font-size: 0.86rem; font-weight: 700; text-align: center; }
+    .edge.incyc { stroke: var(--st-dead); stroke-width: 0.75; }
+    .alert { justify-content: center; margin-top: 12px; font-family: Consolas, monospace; }
 
-    .side { width: 236px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 6px; }
-    .p-note { font-size: 0.7rem; color: var(--text-dim); line-height: 1.5; }
-    .p-note strong { color: var(--text); }
+    .side { width: 236px; flex-shrink: 0; gap: 8px; }
     .lg { display: flex; align-items: center; gap: 8px; font-size: 0.72rem; color: var(--text-dim); margin-bottom: 4px; }
     .lg em { color: var(--text); font-style: normal; }
     .k { display: inline-block; flex-shrink: 0; }
-    .k.circle { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #58a6ff; background: #1a2132; }
-    .k.square { width: 12px; height: 12px; border-radius: 2px; border: 1.5px solid #f0883e; background: #1a2132; }
-    .k.line { width: 16px; height: 0; border-top: 2px solid #5c6a8e; }
+    .k.circle { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--st-idle); background: var(--w-card); }
+    .k.circle.wait { border: 1.5px dashed var(--st-wait); background: var(--st-wait-bg); }
+    .k.circle.cyc { border-color: var(--st-dead); background: var(--st-dead-bg); }
+    .k.square { width: 12px; height: 12px; border-radius: 2px; border: 1.5px solid var(--st-idle); background: var(--w-card); }
+    .k.line { width: 16px; height: 0; border-top: 2px solid var(--st-idle); }
     .k.line.wait { border-top-style: dashed; }
     .cmp { display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--text-dim); padding: 2px 0; }
     .cmp strong { font-family: Consolas, monospace; color: var(--text); }
-    .bad-t { color: #ef9a9a !important; }
-    .ok-t { color: #7ee787 !important; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); }
+    .bad-t { color: var(--st-dead-fg) !important; }
+    .ok-t { color: var(--st-ok-fg) !important; }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -214,6 +209,8 @@ export class WaitgraphDetail implements OnDestroy {
   readonly msg = signal<string | null>(null);
   readonly probe = signal<Probe | null>(null);
   readonly running = signal(false);
+  /** preset cargado (se apaga en cuanto editás el grafo) */
+  readonly presetId = signal<string | null>('deadlock');
 
   isProc(id: string): boolean {
     return id.startsWith('P');
@@ -301,15 +298,21 @@ export class WaitgraphDetail implements OnDestroy {
     return start ? f.y + ((t.y - f.y) / d) * r : t.y - ((t.y - f.y) / d) * r;
   }
 
+  /* color = estado: en el ciclo (rojo), proceso bloqueado esperando (ámbar), libre (gris);
+     el nodo seleccionado se marca con borde blanco grueso */
   fill(n: string): string {
-    if (this.selected() === n) return '#2a2a1a';
-    if (this.cycle().includes(n)) return '#3a2224';
-    return '#1a2132';
+    if (this.cycle().includes(n)) return '#2a1518';
+    if (this.blockedProcs().includes(n)) return '#241c0c';
+    return '#161c24';
   }
   stroke(n: string): string {
-    if (this.selected() === n) return '#ffd54f';
+    if (this.selected() === n) return '#e6edf3';
     if (this.cycle().includes(n)) return '#ef5350';
-    return this.isProc(n) ? '#58a6ff' : '#f0883e';
+    if (this.blockedProcs().includes(n)) return '#e0a43a';
+    return '#8b97a6';
+  }
+  dash(n: string): string | null {
+    return this.blockedProcs().includes(n) && !this.cycle().includes(n) && this.selected() !== n ? '1.6 1' : null;
   }
 
   clickNode(n: string): void {
@@ -333,6 +336,7 @@ export class WaitgraphDetail implements OnDestroy {
     }
     // crear o borrar la arista sel → n
     const exists = this.edges().some((e) => e.from === sel && e.to === n);
+    this.presetId.set(null);
     if (exists) {
       this.edges.update((es) => es.filter((e) => !(e.from === sel && e.to === n)));
       this.msg.set(`Borrada la arista ${sel} → ${n}.`);
@@ -352,25 +356,27 @@ export class WaitgraphDetail implements OnDestroy {
     const c = this.cycle();
     if (c.length > 0) {
       this.msg.set(
-        `💀 <strong>Deadlock</strong>: hay un ciclo <code>${[...c, c[0]].join(' → ')}</code>. Cada uno retiene algo que el siguiente necesita — la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
+        `<strong>Deadlock</strong>: hay un ciclo <code>${[...c, c[0]].join(' → ')}</code>. Cada uno retiene algo que el siguiente necesita — la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
       );
     }
   }
 
   preset(k: string): void {
     this.stopProbe();
+    this.presetId.set(k);
     this.edges.set([...PRESETS[k]]);
     this.selected.set(null);
     const c = this.cycle();
     this.msg.set(
       c.length > 0
-        ? `💀 Ciclo <code>${[...c, c[0]].join(' → ')}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`
-        : '✅ Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
+        ? `Ciclo <code>${[...c, c[0]].join(' → ')}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`
+        : 'Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
     );
   }
 
   clear(): void {
     this.stopProbe();
+    this.presetId.set(null);
     this.edges.set([]);
     this.selected.set(null);
     this.msg.set('Grafo vacío. Armá el tuyo: click en un proceso y después en un recurso.');
@@ -400,7 +406,7 @@ export class WaitgraphDetail implements OnDestroy {
     this.probe.set({ path, idx: 0, t: 0, origin });
     this.running.set(true);
     this.lastTs = performance.now();
-    this.msg.set(`🛰 <strong>${origin}</strong> lanza un probe siguiendo su cadena de espera…`);
+    this.msg.set(`<strong>${origin}</strong> lanza un probe siguiendo su cadena de espera…`);
     this.rafId = requestAnimationFrame(this.tick);
   }
 
@@ -420,11 +426,11 @@ export class WaitgraphDetail implements OnDestroy {
         this.running.set(false);
         if (arrived === p.origin) {
           this.msg.set(
-            `🛰💀 El probe <strong>volvió a ${p.origin}</strong>, que fue quien lo lanzó → hay un <strong>ciclo</strong>: deadlock confirmado. Así se detecta sin que nadie conozca el grafo completo.`,
+            `El probe <strong>volvió a ${p.origin}</strong>, que fue quien lo lanzó → hay un <strong>ciclo</strong>: deadlock confirmado. Así se detecta sin que nadie conozca el grafo completo.`,
           );
         } else {
           this.msg.set(
-            `🛰✅ El probe llegó a <strong>${arrived}</strong> y ahí se corta la cadena (nadie más está esperando). <strong>No hay ciclo</strong> → no hay deadlock.`,
+            `El probe llegó a <strong>${arrived}</strong> y ahí se corta la cadena (nadie más está esperando). <strong>No hay ciclo</strong> → no hay deadlock.`,
           );
         }
         setTimeout(() => this.probe.set(null), 1200);

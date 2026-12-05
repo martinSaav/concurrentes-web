@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { SteppedAnim } from './stepped';
+import { StepControls } from '../kit/step-controls';
+import { StepFooter } from '../kit/step-footer';
 
 interface Op {
   label: string;
@@ -18,7 +20,7 @@ const PLAIN: Op[] = [
   { label: 'write C', locks: 3, phase: 'peak', msg: 'Escribe C con los 3 locks en la mano.' },
   { label: 'unlock(C)', locks: 2, phase: 'shrink', msg: '<strong>Fase de contracción</strong>: empieza a liberar. A partir de acá <strong>NO puede tomar ningún lock nuevo</strong> — si lo hiciera, se rompería la serializabilidad.' },
   { label: 'unlock(B)', locks: 1, phase: 'shrink', msg: 'Libera B. Otra transacción ya puede tomarlo… <strong>aunque esta todavía no commiteó</strong>.' },
-  { label: 'commit', locks: 1, phase: 'commit', msg: '⚠️ Commit con locks ya liberados: si ahora la transacción abortara, otra pudo haber leído datos que se van a deshacer (<strong>dirty read</strong> → aborto en cascada).' },
+  { label: 'commit', locks: 1, phase: 'commit', msg: 'Commit con locks ya liberados: si ahora la transacción abortara, otra pudo haber leído datos que se van a deshacer (<strong>dirty read</strong> → aborto en cascada).' },
   { label: 'unlock(A)', locks: 0, phase: 'shrink', msg: 'Libera el último lock. Transacción terminada.' },
 ];
 
@@ -41,22 +43,19 @@ const STRICT: Op[] = [
 @Component({
   selector: 'app-twopl-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [StepControls, StepFooter],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">📈 Two-Phase Locking: expansión y contracción</div>
+          <div class="title">Two-Phase Locking: expansión y contracción</div>
           <div class="caption">Primero se toman TODOS los locks; después se liberan. Nunca al revés.</div>
         </div>
         <div class="controls">
-          <button class="ctl" (click)="prev()" [disabled]="index() < 0">⏮</button>
-          <button class="ctl play" (click)="toggle()">
-            {{ playing() ? '⏸ Pausa' : finished() ? '↺ Repetir' : '▶ Play' }}
-          </button>
-          <button class="ctl" (click)="next()" [disabled]="finished()">⏭</button>
-          <div class="modes">
-            <button class="mode" [class.on]="!strict()" (click)="setStrict(false)">2PL</button>
-            <button class="mode" [class.on]="strict()" (click)="setStrict(true)">strict 2PL</button>
+          <app-step-controls [anim]="this" />
+          <div class="seg" role="group" aria-label="Variante">
+            <button type="button" [class.on]="!strict()" [attr.aria-pressed]="!strict()" (click)="setStrict(false)">2PL</button>
+            <button type="button" [class.on]="strict()" [attr.aria-pressed]="strict()" (click)="setStrict(true)">strict 2PL</button>
           </div>
         </div>
       </div>
@@ -90,70 +89,42 @@ const STRICT: Op[] = [
         <!-- etiquetas de operaciones -->
         <div class="oplabels">
           @for (o of ops(); track $index; let i = $index) {
-            <button class="op" [class.now]="cur() === i" [class.past]="cur() > i"
+            <button type="button" class="op" [class.now]="cur() === i" [class.past]="cur() > i"
                     [class.commit]="o.phase === 'commit'" (click)="jump(i)">{{ o.label }}</button>
           }
         </div>
       </div>
 
-      <div class="phases">
-        <span class="ph grow" [class.on]="phase() === 'grow'">↗ expansión (solo adquirir)</span>
-        <span class="ph peak" [class.on]="phase() === 'peak'">⬤ locked point</span>
-        <span class="ph shrink" [class.on]="phase() === 'shrink'">↘ contracción (solo liberar)</span>
+      <div class="phases legend">
+        <span class="chip" [class.act]="phase() === 'grow'">1 · EXPANSIÓN: SOLO ADQUIRIR</span>
+        <span class="chip" [class.act]="phase() === 'peak'">LOCKED POINT</span>
+        <span class="chip" [class.act]="phase() === 'shrink'">2 · CONTRACCIÓN: SOLO LIBERAR</span>
       </div>
 
-      <div class="status" [class.done]="finished()" [class.idle]="index() < 0">
-        @if (index() >= 0 && !finished()) {
-          <span class="stepno">{{ index() + 1 }}/{{ ops().length }}</span>
-        }
-        @if (finished()) { <span class="stepno ok">✔</span> }
-        <span [innerHTML]="statusMsg()"></span>
-      </div>
+      <app-step-footer [anim]="this" [total]="ops().length" [msg]="statusMsg()" />
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.9rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.35; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; margin-left: 6px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; color: #fff; }
-
-    .chart { background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .chart { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px; }
     .plot { position: relative; height: 190px; }
     svg { width: 100%; height: 100%; display: block; }
-    .pt { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #ffd54f; transform: translate(-50%, -50%); box-shadow: 0 0 8px rgba(255, 213, 79, 0.6); }
-    .peak-t { position: absolute; transform: translate(-50%, -100%); color: #ffab70; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
-    .ax { position: absolute; left: 2%; transform: translateY(-50%); color: #5c6a8e; font-size: 0.66rem; font-family: Consolas, monospace; }
-    .ax-title { position: absolute; left: 0; top: 0; color: #5c6a8e; font-size: 0.6rem; text-transform: uppercase; letter-spacing: 1px; }
+    .pt { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--st-act); border: 2px solid var(--w-stage); transform: translate(-50%, -50%); }
+    .peak-t { position: absolute; transform: translate(-50%, -100%); color: #e6edf3; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+    .ax { position: absolute; left: 2%; transform: translateY(-50%); color: var(--st-idle); font-size: 0.66rem; font-family: Consolas, monospace; }
+    .ax-title { position: absolute; left: 0; top: 0; color: var(--st-idle); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 1px; }
     .grid { stroke: #232b3e; stroke-width: 0.3; vector-effect: non-scaling-stroke; }
-    .area { fill: rgba(88, 166, 255, 0.14); }
-    .line { fill: none; stroke: #58a6ff; stroke-width: 2; vector-effect: non-scaling-stroke; }
-    .cursor { stroke: #ffd54f; stroke-width: 1.4; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+    .area { fill: rgba(195, 204, 214, 0.08); }
+    .line { fill: none; stroke: #c3ccd6; stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .cursor { stroke: var(--st-act); stroke-width: 1.4; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
 
     .oplabels { display: flex; gap: 3px; margin-top: 8px; flex-wrap: wrap; }
-    .op { flex: 1; min-width: 52px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 5px; padding: 4px 3px; font-size: 0.62rem; font-family: Consolas, monospace; cursor: pointer; }
-    .op.past { color: var(--text); border-color: #3d4a6b; }
-    .op.now { background: #2a2a1a; border-color: #ffd54f; color: #fff; font-weight: 700; }
-    .op.commit { border-color: #2ea04388; color: #7ee787; }
+    .op { flex: 1; min-width: 52px; background: var(--w-card); border: 1px solid var(--w-line); color: var(--text-dim); border-radius: 5px; padding: 4px 3px; font-size: 0.62rem; font-family: Consolas, monospace; cursor: pointer; }
+    .op.past { color: var(--text); }
+    .op.commit { color: var(--st-ok-fg); }
+    .op.now { background: var(--st-act-bg); border-color: var(--st-act); color: #fff; font-weight: 700; }
 
-    .phases { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-    .ph { font-size: 0.72rem; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--border); color: #5c6a8e; }
-    .ph.on.grow { border-color: #58a6ff; color: #79c0ff; background: rgba(88, 166, 255, 0.1); }
-    .ph.on.peak { border-color: #f0883e; color: #ffab70; background: rgba(240, 136, 62, 0.1); }
-    .ph.on.shrink { border-color: #a78bfa; color: #d2b9ff; background: rgba(167, 139, 250, 0.1); }
+    .phases { gap: 8px; margin-top: 10px; }
 
-    .status { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; min-height: 50px; font-size: 0.9rem; line-height: 1.5; }
-    .status.done { border-color: #2ea04366; background: rgba(46, 160, 67, 0.1); }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-    .stepno { flex-shrink: 0; background: #1f6feb; color: #fff; border-radius: 6px; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; }
-    .stepno.ok { background: #2ea043; }
   `,
 })
 export class TwoplDetail extends SteppedAnim implements OnDestroy {
@@ -226,7 +197,7 @@ export class TwoplDetail extends SteppedAnim implements OnDestroy {
     }
     const i = this.index();
     if (i < 0) {
-      return 'Presioná ▶ Play. Mirá la curva: sube mientras adquiere locks, y una vez que empieza a bajar <strong>ya no puede volver a subir</strong>.';
+      return 'Tocá Reproducir. Mirá la curva: sube mientras adquiere locks, y una vez que empieza a bajar <strong>ya no puede volver a subir</strong>.';
     }
     return this.ops()[i].msg;
   });

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed } from '@angular/core';
 import { SteppedAnim } from './stepped';
+import { StepControls } from '../kit/step-controls';
+import { StepFooter } from '../kit/step-footer';
 
 interface Box {
   id: string;
@@ -17,7 +19,7 @@ interface Arrow {
 
 interface SockStep {
   active: string[]; // ids de cajas resaltadas
-  done?: string[]; // ids ya completados en pasos previos (se acumulan solos)
+  wait?: string[]; // llamadas bloqueadas en este paso (esperando, todavía no retornaron)
   arrows: Arrow[];
   established?: boolean;
   msg: string;
@@ -55,15 +57,15 @@ const STEPS: SockStep[] = [
     msg: '<code>listen(fd, backlog)</code> convierte el socket en <strong>PASIVO</strong>: empieza a escuchar solicitudes y las va <strong>encolando</strong>. Cada una queda en distintas etapas del handshake hasta quedar establecida.',
   },
   {
-    active: ['s_accept'], arrows: [],
+    active: ['s_accept'], wait: ['s_accept'], arrows: [],
     msg: '<code>accept()</code> extrae de la cola una conexión <strong>ya establecida</strong>. Es una <strong>operación BLOQUEANTE</strong>: si no hay ninguna, el programa queda a la espera de que se conecte algún cliente. El servidor es <strong>pasivo</strong>: espera.',
   },
   {
-    active: ['c_socket'], arrows: [],
+    active: ['c_socket'], wait: ['s_accept'], arrows: [],
     msg: 'El <strong>cliente</strong> crea su socket. Notá que <strong>no hace bind</strong>: no es necesario, porque nadie tiene que buscarlo a él — el SO le asigna un puerto efímero cuando se conecte.',
   },
   {
-    active: ['c_connect'], arrows: [{ dir: 'c2s', y: 45, label: 'SYN', kind: 'hs' }],
+    active: ['c_connect'], wait: ['c_connect', 's_accept'], arrows: [{ dir: 'c2s', y: 45, label: 'SYN', kind: 'hs' }],
     msg: '<code>connect()</code> lanza la conexión TCP hacia el servidor: arranca el <strong>handshake</strong>. También es <strong>bloqueante</strong>. El cliente es <strong>activo</strong>: él inicia la interacción.',
   },
   {
@@ -83,11 +85,11 @@ const STEPS: SockStep[] = [
     msg: 'Con la conexión abierta se usan <code>read()</code> / <code>write()</code> (o <code>send()</code> / <code>recv()</code>, que es lo mismo con una "distinción" de que son para sockets). El cliente envía su pedido.',
   },
   {
-    active: ['s_read'], arrows: [], established: true,
+    active: ['s_read'], wait: ['c_read'], arrows: [], established: true,
     msg: 'El servidor lee del socket. <code>read()</code> <strong>bloquea</strong> hasta que haya datos disponibles. <em>(En Rust, <code>write</code> se acompaña de <code>flush()</code>: previene que el programa continúe sin haber escrito todos los bytes en la conexión.)</em>',
   },
   {
-    active: ['s_write'], arrows: [{ dir: 's2c', y: 72, label: 'response', kind: 'data' }], established: true,
+    active: ['s_write'], wait: ['c_read'], arrows: [{ dir: 's2c', y: 72, label: 'response', kind: 'data' }], established: true,
     msg: 'El servidor procesa y responde por el mismo socket. La comunicación es <strong>bidireccional</strong> (full-duplex): ambos extremos pueden leer y escribir.',
   },
   {
@@ -113,40 +115,35 @@ const STEPS: SockStep[] = [
 @Component({
   selector: 'app-sockets-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [StepControls, StepFooter],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🔌 Sockets TCP: la secuencia cliente-servidor</div>
+          <div class="title">Sockets TCP: la secuencia cliente-servidor</div>
           <div class="caption">
-            El borde punteado rojo marca las llamadas <strong>bloqueantes</strong>.
+            Borde punteado = llamada <strong>bloqueante</strong>. <span class="chip act">EJECUTA</span> <span class="chip want">BLOQUEADA ESPERANDO</span> <span class="chip ok">RETORNÓ</span>
           </div>
         </div>
         <div class="controls">
-          <button class="ctl" (click)="prev()" [disabled]="index() < 0">⏮</button>
-          <button class="ctl play" (click)="toggle()">
-            {{ playing() ? '⏸ Pausa' : finished() ? '↺ Repetir' : '▶ Play' }}
-          </button>
-          <button class="ctl" (click)="next()" [disabled]="finished()">⏭</button>
-          <div class="speeds">
-            @for (s of speedOptions; track s) {
-              <button class="spd" [class.on]="speed() === s" (click)="setSpeed(s)">{{ s }}×</button>
-            }
-          </div>
+          <app-step-controls [anim]="this" />
         </div>
       </div>
 
       <div class="canvas">
         <svg viewBox="0 0 160 100">
           <defs>
-            <marker id="sarrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-              <path d="M0,0 L6,3 L0,6 z" fill="#8b95b5" />
+            <marker id="sarrow" viewBox="0 0 8 8" markerWidth="4" markerHeight="4" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="#8b97a6" />
+            </marker>
+            <marker id="sarrow-data" viewBox="0 0 8 8" markerWidth="4" markerHeight="4" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="#4c8dff" />
             </marker>
           </defs>
 
           <!-- encabezados -->
-          <text x="36" y="3.4" text-anchor="middle" class="colhead cli">💻 CLIENTE (activo)</text>
-          <text x="124" y="3.4" text-anchor="middle" class="colhead srv">🖥 SERVIDOR (pasivo)</text>
+          <text x="36" y="3.4" text-anchor="middle" class="colhead">CLIENTE (activo)</text>
+          <text x="124" y="3.4" text-anchor="middle" class="colhead">SERVIDOR (pasivo)</text>
 
           <!-- líneas de vida -->
           <line x1="36" y1="5" x2="36" y2="98" class="life" />
@@ -162,10 +159,10 @@ const STEPS: SockStep[] = [
           @for (b of server; track b.id) {
             <g>
               <rect x="108" [attr.y]="b.y" width="32" height="7" rx="1.2"
-                    class="box" [class.on]="isActive(b.id)" [class.past]="isDone(b.id)"
-                    [class.blk]="b.blocking" />
+                    class="box" [class.on]="isActive(b.id)" [class.past]="isDone(b.id) && !isWaiting(b.id)"
+                    [class.blk]="b.blocking" [class.wait]="isWaiting(b.id)" />
               <text x="124" [attr.y]="b.y + 4.6" text-anchor="middle" class="bl"
-                    [class.on-t]="isActive(b.id)">{{ b.label }}</text>
+                    [class.on-t]="isActive(b.id) || isWaiting(b.id)">{{ b.label }}</text>
             </g>
           }
 
@@ -173,10 +170,10 @@ const STEPS: SockStep[] = [
           @for (b of client; track b.id) {
             <g>
               <rect x="20" [attr.y]="b.y" width="32" height="7" rx="1.2"
-                    class="box" [class.on]="isActive(b.id)" [class.past]="isDone(b.id)"
-                    [class.blk]="b.blocking" />
+                    class="box" [class.on]="isActive(b.id)" [class.past]="isDone(b.id) && !isWaiting(b.id)"
+                    [class.blk]="b.blocking" [class.wait]="isWaiting(b.id)" />
               <text x="36" [attr.y]="b.y + 4.6" text-anchor="middle" class="bl"
-                    [class.on-t]="isActive(b.id)">{{ b.label }}</text>
+                    [class.on-t]="isActive(b.id) || isWaiting(b.id)">{{ b.label }}</text>
             </g>
           }
 
@@ -187,83 +184,45 @@ const STEPS: SockStep[] = [
                 [attr.x1]="a.dir === 'c2s' ? 53 : 107" [attr.y1]="a.y"
                 [attr.x2]="a.dir === 'c2s' ? 107 : 53" [attr.y2]="a.y"
                 class="msg" [class.hs]="a.kind === 'hs'" [class.data]="a.kind === 'data'"
-                [class.close]="a.kind === 'close'" marker-end="url(#sarrow)" />
+                [class.close]="a.kind === 'close'" [attr.marker-end]="a.kind === 'data' ? 'url(#sarrow-data)' : 'url(#sarrow)'" />
               <text x="80" [attr.y]="a.y - 1.4" text-anchor="middle" class="msgl">{{ a.label }}</text>
             </g>
           }
         </svg>
       </div>
 
-      <div class="status" [class.done]="finished()" [class.idle]="index() < 0">
-        @if (index() >= 0 && !finished()) {
-          <span class="stepno">{{ index() + 1 }}/{{ steps.length }}</span>
-        }
-        @if (finished()) {
-          <span class="stepno ok">✔</span>
-        }
-        <span [innerHTML]="statusMsg()"></span>
-      </div>
-
-      <div class="dots">
-        @for (st of steps; track $index; let i = $index) {
-          <button class="dot" [class.past]="i < index() || finished()" [class.now]="i === index() && !finished()" (click)="jump(i)"></button>
-        }
-      </div>
+      <app-step-footer [anim]="this" [total]="steps.length" [msg]="statusMsg()" />
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.9rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.35; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .speeds { display: flex; gap: 2px; margin-left: 6px; background: var(--panel-2); border-radius: 8px; padding: 2px; border: 1px solid var(--border); }
-    .spd { background: transparent; color: var(--text-dim); border: none; border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 0.78rem; }
-    .spd.on { background: #1f6feb; color: #fff; font-weight: 700; }
-
-    .canvas { background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
-    svg { width: 100%; height: auto; display: block; max-height: 600px; }
+    .caption .chip { margin-left: 4px; vertical-align: 1px; }
+    .canvas { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 8px; }
+    svg { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; }
     @media (max-width: 720px) {
       /* en móvil conserva un ancho legible y se scrollea dentro del canvas */
       .canvas { overflow-x: auto; }
       svg { min-width: 560px; }
     }
 
-    .colhead { font-size: 2.7px; font-weight: 800; }
-    .colhead.cli { fill: #58a6ff; }
-    .colhead.srv { fill: #f0883e; }
-    .life { stroke: #39445f; stroke-width: 0.3; stroke-dasharray: 1 1.4; }
+    .colhead { font-size: 2.7px; font-weight: 800; fill: #e6edf3; letter-spacing: 0.1px; }
+    .life { stroke: var(--st-idle-line); stroke-width: 0.3; stroke-dasharray: 1 1.4; }
 
-    .box { fill: #10151f; stroke: #39445f; stroke-width: 0.4; transition: fill 0.25s, stroke 0.25s; }
-    .box.blk { stroke-dasharray: 1.4 1; stroke: #6b4348; }
-    .box.past { fill: #16281c; stroke: #2ea04366; }
-    .box.on { fill: #2a2a1a; stroke: #ffd54f; stroke-width: 0.7; stroke-dasharray: none; }
+    .box { fill: var(--w-card); stroke: var(--st-idle-line); stroke-width: 0.4; transition: fill 0.25s, stroke 0.25s; }
+    .box.blk { stroke-dasharray: 1.2 0.8; stroke: var(--st-idle); }
+    .box.past { fill: var(--st-ok-bg); stroke: var(--st-ok); }
+    .box.on { fill: var(--st-act-bg); stroke: var(--st-act); stroke-width: 0.6; }
+    .box.wait { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-width: 0.6; }
     .bl { fill: #9aa4bf; font-size: 2.9px; font-family: Consolas, monospace; }
     .bl.on-t { fill: #fff; font-weight: 700; }
 
-    .estab { fill: rgba(46, 160, 67, 0.07); stroke: #2ea04355; stroke-width: 0.3; stroke-dasharray: 1 1; }
-    .estab-t { fill: #7ee787; font-size: 2.4px; }
+    .estab { fill: rgba(63, 185, 80, 0.06); stroke: var(--st-ok); stroke-width: 0.3; stroke-dasharray: 1 1; }
+    .estab-t { fill: var(--st-ok-fg); font-size: 2.4px; }
 
-    .msg { stroke: #8b95b5; stroke-width: 0.45; }
-    .msg.hs { stroke: #a78bfa; }
-    .msg.data { stroke: #7ee787; }
-    .msg.close { stroke: #ef9a9a; }
+    .msg { stroke: var(--st-idle); stroke-width: 0.45; }
+    .msg.data { stroke: var(--st-act); }
+    .msg.close { stroke-dasharray: 1.2 0.8; }
     .msgl { fill: #c8d0e4; font-size: 2.5px; font-family: Consolas, monospace; }
 
-    .status { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; min-height: 50px; font-size: 0.95rem; line-height: 1.45; }
-    .status.done { border-color: #2ea04366; background: rgba(46, 160, 67, 0.1); }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-    .stepno { flex-shrink: 0; background: #1f6feb; color: #fff; border-radius: 6px; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; }
-    .stepno.ok { background: #2ea043; }
-    .dots { display: flex; gap: 6px; margin-top: 10px; justify-content: center; flex-wrap: wrap; }
-    .dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; padding: 0; transition: transform 0.15s; }
-    .dot:hover { transform: scale(1.3); }
-    .dot.past { background: #1f6feb; border-color: #1f6feb; }
-    .dot.now { background: #ffd54f; border-color: #ffd54f; }
   `,
 })
 export class SocketsDetail extends SteppedAnim implements OnDestroy {
@@ -291,12 +250,16 @@ export class SocketsDetail extends SteppedAnim implements OnDestroy {
     return !!this.cur()?.active.includes(id);
   }
 
+  isWaiting(id: string): boolean {
+    return !!this.cur()?.wait?.includes(id);
+  }
+
   /** una caja está "hecha" si se activó en algún paso anterior al actual */
   isDone(id: string): boolean {
     const i = this.finished() ? STEPS.length - 1 : this.index();
     if (i < 0) return false;
     for (let k = 0; k < i; k++) {
-      if (STEPS[k].active.includes(id)) return true;
+      if (STEPS[k].active.includes(id) && !STEPS[i].active.includes(id)) return true;
     }
     return false;
   }
@@ -310,7 +273,7 @@ export class SocketsDetail extends SteppedAnim implements OnDestroy {
     }
     const i = this.index();
     if (i < 0) {
-      return 'Presioná ▶ Play. Vamos a seguir la secuencia completa de una conexión TCP, desde que el servidor abre el socket hasta el cierre.';
+      return 'Tocá Reproducir. Vamos a seguir la secuencia completa de una conexión TCP, desde que el servidor abre el socket hasta el cierre.';
     }
     return STEPS[i].msg;
   });
