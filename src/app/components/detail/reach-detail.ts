@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, input, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface RNet {
   id: string;
@@ -134,25 +135,26 @@ interface GEdge {
  */
 @Component({
   selector: 'app-reach-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🗺 Grafo de alcance: verificar SIN ejecutar</div>
+          <div class="title">Grafo de alcance: verificar SIN ejecutar</div>
           <div class="caption">
             Cada nodo es un marcado; cada arista, un disparo. Disparar acá es moverse en el grafo.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl bfs" (click)="explore()">🔍 explorar todo (BFS)</button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button class="btn primary" (click)="explore()"><app-icon name="play" />Explorar todo (BFS)</button>
+          <button class="btn icon" (click)="reset()" aria-label="Reiniciar" title="Reiniciar"><app-icon name="reset" /></button>
         </div>
       </div>
 
-      <div class="nets">
+      <div class="seg nets">
         @for (n of nets; track n.id) {
-          <button class="netbtn" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
+          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
         }
       </div>
       <div class="netdesc">{{ net().desc }}</div>
@@ -177,16 +179,16 @@ interface GEdge {
                     [attr.marker-end]="a.inhib ? 'url(#rinhib)' : 'url(#rarrow)'" />
               @if (a.w && a.w > 1) {
                 <text [attr.x]="(ax(a, true) + ax(a, false)) / 2" [attr.y]="(ay(a, true) + ay(a, false)) / 2 - 1.4"
-                      font-size="3.6" fill="#ffd54f" font-weight="800" text-anchor="middle">{{ a.w }}</text>
+                      font-size="3.6" fill="#c8d0e4" font-weight="800" text-anchor="middle">{{ a.w }}</text>
               }
             }
             @for (p of net().places; track $index; let i = $index) {
               <g>
                 <circle [attr.cx]="p.x" [attr.cy]="p.y" r="5.6" fill="#1a2132"
-                        [attr.stroke]="marking()[i] > 0 ? '#e8b4b8' : '#39445f'" stroke-width="0.8" />
+                        [attr.stroke]="marking()[i] > 0 ? '#e6edf3' : '#39445f'" stroke-width="0.8" />
                 @if (marking()[i] > 0) {
                   <text [attr.x]="p.x" [attr.y]="p.y + 1.7" text-anchor="middle" font-size="4.4"
-                        fill="#e8b4b8" font-weight="800">{{ marking()[i] }}</text>
+                        fill="#e6edf3" font-weight="800">{{ marking()[i] }}</text>
                 }
                 <text [attr.x]="p.x" [attr.y]="p.y - 7.6" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
                   {{ net().placeIds[i] }}
@@ -196,7 +198,7 @@ interface GEdge {
             @for (t of net().trans; track t.id) {
               <g class="tr" (click)="fire(t.id)">
                 <rect [attr.x]="t.x - 1.5" [attr.y]="t.y - 4.6" width="3" height="9.2" rx="0.6"
-                      [attr.fill]="enabled().includes(t.id) ? '#2ea043' : '#39445f'"
+                      [attr.fill]="enabled().includes(t.id) ? '#3fb950' : '#39445f'"
                       [attr.stroke]="enabled().includes(t.id) ? '#7ee787' : 'none'" stroke-width="0.6" />
                 <text [attr.x]="t.x + 3" [attr.y]="t.y + 1.2" text-anchor="start" font-size="3.2"
                       [attr.fill]="enabled().includes(t.id) ? '#7ee787' : '#5c6a8e'">{{ t.id }}</text>
@@ -219,18 +221,18 @@ interface GEdge {
                 <path [attr.d]="edgeGeom(e).d" class="gedge" [class.back]="edgeGeom(e).back"
                       marker-end="url(#garrow)" />
                 <text [attr.x]="edgeGeom(e).lx" [attr.y]="edgeGeom(e).ly"
-                      font-size="2.8" fill="#ffd54f">{{ e.label }}</text>
+                      font-size="2.8" fill="#9aa4bf">{{ e.label }}</text>
               </g>
             }
             @for (n of nodes(); track n.key) {
               <g>
                 <rect [attr.x]="pos(n.key).x - boxW() / 2" [attr.y]="pos(n.key).y - 3.4"
                       [attr.width]="boxW()" height="6.8" rx="2"
-                      [attr.fill]="n.key === curKey() ? '#2a2a1a' : '#10151f'"
-                      [attr.stroke]="n.key === curKey() ? '#ffd54f' : '#39445f'" stroke-width="0.7" />
+                      [attr.fill]="n.key === curKey() ? '#13254a' : '#10151f'"
+                      [attr.stroke]="n.key === curKey() ? '#4c8dff' : '#39445f'" stroke-width="0.7" />
                 <text [attr.x]="pos(n.key).x" [attr.y]="pos(n.key).y + 1.2" text-anchor="middle"
                       [attr.font-size]="boxW() < 17 || n.key.length > 9 ? 2.7 : 3.2"
-                      [attr.fill]="n.key === curKey() ? '#ffd54f' : '#c8d0e4'" font-weight="700">
+                      [attr.fill]="n.key === curKey() ? '#9cc0ff' : '#c8d0e4'" font-weight="700">
                   ({{ n.key }})
                 </text>
               </g>
@@ -262,39 +264,25 @@ interface GEdge {
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.bfs { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; }
-
-    .nets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
-    .netbtn { background: var(--panel-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .netbtn.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    .nets { flex-wrap: wrap; margin-bottom: 8px; }
     .netdesc { color: var(--text-dim); font-size: 0.78rem; margin-bottom: 10px; line-height: 1.5; }
 
     .board { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; }
     .board.stack { grid-template-columns: 1fr; }
     .board.stack .reach { min-height: 600px; }
-    .arena { position: relative; min-height: 420px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; }
+    .arena { position: relative; min-height: 420px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; }
     .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     /* halo oscuro: aristas y arcos no tachan el texto */
     .arena svg text { paint-order: stroke; stroke: #1b2336; stroke-width: 0.8px; stroke-linejoin: round; }
-    .a-label { position: absolute; top: 6px; left: 10px; z-index: 2; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; }
-    .arc { stroke: #5c6a8e; stroke-width: 0.35; }
-    .arc.inh { stroke: #ef9a9a; stroke-dasharray: 1.2 1.2; }
+    .a-label { position: absolute; top: 6px; left: 10px; z-index: 2; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: var(--st-idle); font-weight: 700; }
+    .arc { stroke: var(--st-idle); stroke-width: 0.35; }
+    .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
     .tr { cursor: pointer; }
     .gedge { fill: none; stroke: #8b95b5; stroke-width: 0.35; }
     .gedge.back { stroke-dasharray: 1.2 0.9; }
 
-    .verdict { margin-top: 12px; background: rgba(46, 160, 67, 0.1); border: 1px solid #2ea043; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; line-height: 1.55; }
-    .verdict.bad { background: rgba(239, 83, 80, 0.1); border-color: #ef5350; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); }
+    .verdict { margin-top: 12px; background: rgba(46, 160, 67, 0.1); border: 1px solid var(--st-ok); border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; line-height: 1.55; }
+    .verdict.bad { background: rgba(239, 83, 80, 0.1); border-color: var(--st-dead); }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -480,7 +468,7 @@ export class ReachDetail implements OnInit {
 
   fire(tid: string): void {
     if (!this.enabled().includes(tid)) {
-      this.statusMsg.set(`⛔ <strong>${tid}</strong> no está habilitada con el marcado actual (${this.curKey()}).`);
+      this.statusMsg.set(`<strong>${tid}</strong> no está habilitada con el marcado actual (${this.curKey()}).`);
       return;
     }
     const t = this.net().trans.find((x) => x.id === tid)!;
@@ -491,13 +479,13 @@ export class ReachDetail implements OnInit {
     const node = this.addNode(m, fromNode.depth + 1);
     this.addEdge(from, node.key, tid);
     this.statusMsg.set(
-      `⚡ <strong>${tid}</strong>: (${from}) → (${node.key}). ${this.gNode(node.key) ? 'El grafo suma este marcado si es nuevo.' : ''}`,
+      `<strong>${tid}</strong>: (${from}) → (${node.key}). ${this.gNode(node.key) ? 'El grafo suma este marcado si es nuevo.' : ''}`,
     );
     if (m.some((v) => v > UNBOUND_LIMIT)) {
       this.truncated.set(true);
       this.verdict.set({
         bounded: false,
-        html: '🚨 Un lugar superó los ' + UNBOUND_LIMIT + ' tokens y puede seguir creciendo: la red <strong>NO es acotada</strong> — su grafo de alcance es infinito.',
+        html: 'Un lugar superó los ' + UNBOUND_LIMIT + ' tokens y puede seguir creciendo: la red <strong>NO es acotada</strong> — su grafo de alcance es infinito.',
       });
     }
   }
@@ -544,14 +532,14 @@ export class ReachDetail implements OnInit {
     if (unbounded) {
       this.verdict.set({
         bounded: false,
-        html: `🚨 El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
+        html: `El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
       });
     } else {
       this.verdict.set({
         bounded: true,
-        html: `✅ Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${deadlocks} deadlock${deadlocks === 1 ? '' : 's'}</strong> (nodos sin salida)${deadlocks === 0 ? ' — la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
+        html: `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${deadlocks} deadlock${deadlocks === 1 ? '' : 's'}</strong> (nodos sin salida)${deadlocks === 0 ? ' — la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
       });
     }
-    this.statusMsg.set(`🔍 BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`);
+    this.statusMsg.set(`BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`);
   }
 }

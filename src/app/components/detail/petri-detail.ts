@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface PPlace {
   id: string;
@@ -41,7 +42,7 @@ interface PNet {
 /** mutex de la práctica: dos procesos y un lugar-lock (P2) */
 const NET_MUTEX: PNet = {
   id: 'mutex',
-  name: '🔒 Mutex',
+  name: 'Mutex',
   desc: 'P2 es el lock: un solo token. T0/T1 lo consumen para entrar a la CS (P3/P4); T2/T3 lo devuelven. Es la red mutex.xml de la práctica.',
   places: [
     { id: 'P0', label: 'P0 · A afuera', x: 22, y: 16, tokens: 1 },
@@ -75,7 +76,7 @@ const NET_MUTEX: PNet = {
 /** productor-consumidor con buffer acotado (N=3), layout de la teórica */
 const NET_PRODCONS: PNet = {
   id: 'prodcons',
-  name: '📦 Prod-Cons acotado',
+  name: 'Prod-Cons acotado',
   desc: 'El de la teórica: p5 = ítems en el buffer, p6 = lugares libres (N=3). Buffer lleno → p6=0 → t2 muere (productor bloqueado). Vacío → p5=0 → t3 muere. p5+p6 = N siempre.',
   places: [
     { id: 'p1', label: 'p1 · prod. listo', x: 16, y: 14, tokens: 1 },
@@ -110,7 +111,7 @@ const NET_PRODCONS: PNet = {
 /** cliente-servidor de la teórica: pedidos por p4, respuestas por p5 */
 const NET_CLISERV: PNet = {
   id: 'cliserv',
-  name: '🖥 Cliente-Servidor',
+  name: 'Cliente-Servidor',
   desc: 'El de la teórica: el cliente manda pedidos por p4 y espera respuestas por p5; el servidor los procesa. t3 solo se habilita cuando llegó la respuesta: la ESPERA es un lugar vacío.',
   places: [
     { id: 'p1', label: 'p1 · cli. listo', x: 22, y: 12, tokens: 1 },
@@ -153,7 +154,7 @@ const NET_CLISERV: PNet = {
 /** demo del arco inhibidor (práctica): T1 dispara solo si P2 está VACÍO */
 const NET_INHIB: PNet = {
   id: 'inhib',
-  name: '🚫 Arco inhibidor',
+  name: 'Arco inhibidor',
   desc: 'La lámina de la práctica. El arco con circulito (P2 ─○ T1) INVIERTE la condición: T1 se habilita solo si P2 está VACÍO. Click en los lugares para poner/sacar tokens y probalo.',
   editable: true,
   places: [
@@ -172,7 +173,7 @@ const NET_INHIB: PNet = {
 /** lector-escritor con arcos inhibidores (práctica) */
 const NET_RW: PNet = {
   id: 'rw',
-  name: '📖 Lector-Escritor',
+  name: 'Lector-Escritor',
   desc: 'El lector-escritor de la práctica: T0 (entra lector) está inhibida por P4 (hay escritor); T2 (entra escritor) está inhibida por P1 (hay lectores) y por P4 (ya hay escritor). Varios lectores O un escritor.',
   places: [
     { id: 'P0', label: 'P0 · lectores', x: 30, y: 12, tokens: 3 },
@@ -204,7 +205,7 @@ const NET_RW: PNet = {
 /** barbero dormilón (práctica) */
 const NET_BARBERO: PNet = {
   id: 'barbero',
-  name: '💈 Barbero',
+  name: 'Barbero',
   desc: 'El barbero de la práctica: duerme hasta que hay un cliente esperando (T0 necesita ambos tokens). Al terminar (T2), vuelve a dormir y el cliente vuelve a la calle.',
   places: [
     { id: 'D', label: 'duermiendo', x: 16, y: 22, tokens: 1 },
@@ -232,7 +233,7 @@ const NET_BARBERO: PNet = {
 /** banquero (versión legible): recursos limitados prestados con pesos */
 const NET_BANQUERO: PNet = {
   id: 'banquero',
-  name: '🏦 Banquero',
+  name: 'Banquero',
   desc: 'La idea del banquero de la práctica, legible: el banco tiene 4 unidades; C1 necesita 3 y C2 necesita 2 (pesos). Nunca pueden tener crédito A LA VEZ: pedir todo junto = estado siempre seguro, sin deadlock.',
   places: [
     { id: 'B', label: 'banco (4)', x: 50, y: 14, tokens: 4 },
@@ -266,7 +267,7 @@ const NET_BANQUERO: PNet = {
 /** red general con pesos, como el ejemplo de la teórica */
 const NET_PESOS: PNet = {
   id: 'pesos',
-  name: '⚖ Red con pesos',
+  name: 'Red con pesos',
   desc: 'Red GENERAL: t1 necesita 2 tokens de p1 y 1 de p2, y produce 2 en p3. Habilitada sii M(p) ≥ W(p,t) en TODAS sus entradas. t0 repone materia prima.',
   places: [
     { id: 'p1', label: 'p1', x: 30, y: 24, tokens: 2 },
@@ -289,7 +290,7 @@ const NET_PESOS: PNet = {
 /** final 3/2/2026: estación de carga (2 surtidores, mantenimiento cada 4 cargas) */
 const NET_CARGA: PNet = {
   id: 'carga',
-  name: '⚡ Estación de carga',
+  name: 'Estación de carga',
   desc: 'Ejercicio de final: 2 surtidores, mantenimiento cada 4 cargas y solo con la estación vacía. t3 necesita 4 cargas finalizadas (peso 4) y está inhibida por "cargando". Invariantes: libres + cargando = 2 y cupo + cargando + finalizadas = 4.',
   places: [
     { id: 'Pe', label: 'vehículos esperando', x: 50, y: 9, tokens: 3 },
@@ -328,28 +329,29 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
  */
 @Component({
   selector: 'app-petri-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">⚪ Simulador: disparo de transiciones</div>
+          <div class="title">Simulador: disparo de transiciones</div>
           <div class="caption">
             Click en una transición <span class="hab">verde</span> (habilitada) para dispararla.
             El arco con circulito ─○ es <strong>inhibidor</strong>: exige el lugar VACÍO.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl" [class.on]="auto()" (click)="toggleAuto()">
-            {{ auto() ? '🎲 auto ON' : '🎲 disparo auto' }}
+          <button class="btn" [class.primary]="!auto()" (click)="toggleAuto()">
+            <app-icon [name]="auto() ? 'pause' : 'play'" />{{ auto() ? 'Pausar' : 'Disparo automático' }}
           </button>
-          <button class="ctl" (click)="resetNet()">↺ Reset</button>
+          <button class="btn icon" (click)="resetNet()" aria-label="Reiniciar la red" title="Reiniciar"><app-icon name="reset" /></button>
         </div>
       </div>
 
-      <div class="nets">
+      <div class="seg nets">
         @for (n of nets; track n.id) {
-          <button class="netbtn" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
+          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
         }
       </div>
       <div class="netdesc">{{ net().desc }}</div>
@@ -375,7 +377,7 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
               />
               @if (a.w > 1) {
                 <text [attr.x]="arcLabelX(a)" [attr.y]="arcLabelY(a)"
-                      font-size="3.6" fill="#ffd54f" font-weight="800" text-anchor="middle">{{ a.w }}</text>
+                      font-size="3.6" fill="#c8d0e4" font-weight="800" text-anchor="middle">{{ a.w }}</text>
               }
             }
 
@@ -383,15 +385,15 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
             @for (p of places(); track p.id) {
               <g [class.editable]="net().editable" (click)="clickPlace(p.id)">
                 <circle [attr.cx]="p.x" [attr.cy]="p.y" r="4.8" fill="#1a2132"
-                        [attr.stroke]="p.tokens > 0 ? '#e8b4b8' : '#39445f'" stroke-width="0.7" />
+                        [attr.stroke]="p.tokens > 0 ? '#e6edf3' : '#39445f'" stroke-width="0.7" />
                 @if (p.tokens >= 1 && p.tokens <= 4) {
                   @for (d of dots(p.tokens); track $index; let i = $index) {
                     <circle [attr.cx]="p.x + tokDx(p.tokens, i)" [attr.cy]="p.y + tokDy(p.tokens, i)"
-                            r="1.05" fill="#e8b4b8" />
+                            r="1.05" fill="#e6edf3" />
                   }
                 } @else if (p.tokens > 4) {
                   <text [attr.x]="p.x" [attr.y]="p.y + 1.5" text-anchor="middle" font-size="3.9"
-                        fill="#e8b4b8" font-weight="800">{{ p.tokens }}</text>
+                        fill="#e6edf3" font-weight="800">{{ p.tokens }}</text>
                 }
                 <text [attr.x]="p.x" [attr.y]="p.y - 6.6" text-anchor="middle" font-size="2.9" fill="#9aa4bf">
                   {{ p.label }}
@@ -403,7 +405,7 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
             @for (t of net().trans; track t.id) {
               <g class="tr" (click)="fire(t.id)">
                 <rect [attr.x]="t.x - 1.3" [attr.y]="t.y - 4" width="2.6" height="8" rx="0.5"
-                      [attr.fill]="enabledIds().includes(t.id) ? '#2ea043' : '#39445f'"
+                      [attr.fill]="enabledIds().includes(t.id) ? '#3fb950' : '#39445f'"
                       [attr.stroke]="flash() === t.id ? '#fff' : (enabledIds().includes(t.id) ? '#7ee787' : 'none')"
                       stroke-width="0.6" />
                 <text [attr.x]="tlx(t)" [attr.y]="tly(t)" [attr.text-anchor]="tanchor(t)" font-size="2.9"
@@ -414,7 +416,7 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
             }
           </svg>
           @if (deadlocked()) {
-            <div class="dead-banner">💀 marcado muerto: ninguna transición habilitada (deadlock)</div>
+            <div class="dead-banner">marcado muerto: ninguna transición habilitada (deadlock)</div>
           }
         </div>
 
@@ -438,7 +440,7 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
           </div>
           @if (net().editable) {
             <div class="panel edit-hint">
-              ✏️ Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).
+              Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).
             </div>
           }
         </div>
@@ -455,46 +457,33 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .hab { color: #7ee787; font-weight: 700; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.on { background: #f68c1f; border-color: #f68c1f; color: #0d1117; font-weight: 700; }
+    .hab { color: var(--st-ok-fg); font-weight: 700; }
 
-    .nets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
-    .netbtn { background: var(--panel-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .netbtn.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    .nets { flex-wrap: wrap; margin-bottom: 8px; }
     .netdesc { color: var(--text-dim); font-size: 0.78rem; margin-bottom: 10px; line-height: 1.5; min-height: 34px; }
 
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 560px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
-    .arena.dead { border-color: #ef5350; }
+    .arena { position: relative; flex: 1; min-height: 560px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
+    .arena.dead { border-color: var(--st-dead); }
     .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     /* halo oscuro: los arcos que pasan por detrás no tachan las etiquetas */
     .arena svg text { paint-order: stroke; stroke: #1b2336; stroke-width: 0.9px; stroke-linejoin: round; }
-    .arc { fill: none; stroke: #5c6a8e; stroke-width: 0.35; }
-    .arc.inh { stroke: #ef9a9a; stroke-dasharray: 1.2 1.2; }
+    .arc { fill: none; stroke: var(--st-idle); stroke-width: 0.35; }
+    .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
     .tr { cursor: pointer; }
     .editable { cursor: pointer; }
-    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid #ef5350; color: #ef9a9a; border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 
     .side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 5px; }
-    .marking { font-family: Consolas, monospace; font-weight: 800; font-size: 1rem; color: #e8b4b8; }
+    .panel { background: var(--w-card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
+    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: var(--st-idle); font-weight: 700; margin-bottom: 5px; }
+    .marking { font-family: Consolas, monospace; font-weight: 800; font-size: 1rem; color: var(--text); }
     .p-note { font-size: 0.68rem; color: var(--text-dim); line-height: 1.5; margin-top: 5px; }
     .hist { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow: hidden; }
-    .h-empty { color: #5c6a8e; font-style: italic; font-size: 0.72rem; }
+    .h-empty { color: var(--st-idle); font-style: italic; font-size: 0.72rem; }
     .h-row { font-family: Consolas, monospace; font-size: 0.68rem; color: var(--text); }
-    .edit-hint { border-color: #ffd54f66; font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; }
-    .edit-hint strong { color: #ffd54f; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); }
+    .edit-hint { border-style: dashed; font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; }
+    .edit-hint strong { color: var(--st-wait-fg); }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -556,7 +545,7 @@ export class PetriDetail implements OnDestroy {
     p.tokens = (p.tokens + 1) % 5;
     this.places.set(ps);
     this.statusMsg.set(
-      `✏️ ${pid} ahora tiene <strong>${p.tokens}</strong> token${p.tokens === 1 ? '' : 's'}. Mirá qué transiciones quedaron habilitadas.`,
+      `${pid} ahora tiene <strong>${p.tokens}</strong> token${p.tokens === 1 ? '' : 's'}. Mirá qué transiciones quedaron habilitadas.`,
     );
   }
 
@@ -651,7 +640,7 @@ export class PetriDetail implements OnDestroy {
             ? `${a.from} NO está vacío (arco inhibidor)`
             : `${a.from} (tiene ${tok.get(a.from)}, necesita ${a.w})`,
         );
-      this.statusMsg.set(`⛔ <strong>${tid}</strong> NO está habilitada: ${problems.join(' y ')}.`);
+      this.statusMsg.set(`<strong>${tid}</strong> NO está habilitada: ${problems.join(' y ')}.`);
       return;
     }
     const net = this.net();
@@ -673,7 +662,7 @@ export class PetriDetail implements OnDestroy {
     this.places.set(ps);
     this.history.update((h) => [...h, `${tid}: −[${consumed.join(', ')}] +[${produced.join(', ')}]`]);
     this.statusMsg.set(
-      `⚡ Disparó <strong>${tid}</strong>: consumió de ${consumed.join(', ') || 'nada'} y produjo en ${produced.join(', ')}. Nuevo marcado: (${ps.map((p) => p.tokens).join(', ')}).`,
+      `Disparó <strong>${tid}</strong>: consumió de ${consumed.join(', ') || 'nada'} y produjo en ${produced.join(', ')}. Nuevo marcado: (${ps.map((p) => p.tokens).join(', ')}).`,
     );
     this.flash.set(tid);
     setTimeout(() => this.flash.set(null), 250);
