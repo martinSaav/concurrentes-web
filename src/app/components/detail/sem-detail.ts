@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 type Kind = 'prod' | 'cons';
 // fases: 0 = trabajando/idle, 1 = adquirir sem1, 2 = adquirir sem2, 3 = op sobre el buffer
@@ -10,9 +11,14 @@ interface Agent {
   t: number;
   dur: number;
   blockedOn: string | null; // 'vacios' | 'llenos' | 'mutex' | null
+  left: number; // productor: ítems que le quedan por producir en esta ronda
+  done: boolean; // terminó su parte de la ronda
 }
 
 const CAP = 5;
+/** ítems de cada productor por ronda (2 productores): después el widget se pausa solo */
+const QUOTA = 6;
+const TOTAL = 2 * QUOTA;
 const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 /**
@@ -23,14 +29,14 @@ const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
 @Component({
   selector: 'app-sem-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [EventLog, Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
           <div class="title">Semáforos: productor-consumidor con buffer acotado (N = {{ cap }})</div>
           <div class="caption">
-            vacios cuenta lugares libres, llenos cuenta ítems. El mutex solo protege el push/pop.
+            vacios cuenta lugares libres, llenos cuenta ítems. El mutex solo protege el push/pop. Cada ronda son {{ total }} ítems.
           </div>
         </div>
         <div class="controls">
@@ -150,15 +156,12 @@ const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
           <span class="metric">consumidos <strong>{{ consumed() }}</strong></span>
           <span class="metric">bloqueos <strong>{{ blocks() }}</strong></span>
         </div>
-        <div class="status" [class.idle]="events().length === 0">
-          @if (events().length === 0) {
+        <app-event-log [entries]="events()">
+          <span empty>
             Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (vacios → 0),
             o la de los consumidores para vaciarlo (llenos → 0), y mirá quién se bloquea.
-          }
-          @for (e of lastEvents(); track $index) {
-            <div [innerHTML]="e"></div>
-          }
-        </div>
+          </span>
+        </app-event-log>
       </div>
     </div>
   `,
@@ -212,6 +215,7 @@ const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
 })
 export class SemDetail implements OnDestroy {
   readonly cap = CAP;
+  readonly total = TOTAL;
 
   readonly running = signal(false);
   readonly wrongOrder = signal(false);
@@ -229,7 +233,6 @@ export class SemDetail implements OnDestroy {
 
   readonly producers = computed(() => this.agents().filter((a) => a.kind === 'prod'));
   readonly consumers = computed(() => this.agents().filter((a) => a.kind === 'cons'));
-  readonly lastEvents = computed(() => this.events().slice(-3));
   readonly slots = computed<(string | null)[]>(() => {
     const b = this.buffer();
     return Array.from({ length: CAP }, (_, i) => b[i] ?? null);
@@ -242,6 +245,7 @@ export class SemDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
   private itemSeq = 0;
+  private consumeClaims = 0; // ítems que los consumidores ya se repartieron en esta ronda
 
   private freshAgents(): Agent[] {
     const mk = (id: string, kind: Kind): Agent => ({
@@ -251,6 +255,8 @@ export class SemDetail implements OnDestroy {
       t: 0,
       dur: this.workDur(kind),
       blockedOn: null,
+      left: QUOTA,
+      done: false,
     });
     return [mk('P1', 'prod'), mk('P2', 'prod'), mk('C1', 'cons'), mk('C2', 'cons')];
   }
@@ -270,6 +276,7 @@ export class SemDetail implements OnDestroy {
   }
 
   stateLabel(a: Agent): string {
+    if (a.done) return 'LISTO';
     if (a.blockedOn) return `ESPERA ${a.blockedOn.toUpperCase()}`;
     if (a.phase === 0) return a.kind === 'prod' ? 'PRODUCIENDO' : 'CONSUMIENDO';
     if (a.phase === 3) return a.kind === 'prod' ? 'PUSH AL BUFFER' : 'POP DEL BUFFER';
@@ -278,6 +285,7 @@ export class SemDetail implements OnDestroy {
 
   /** bloqueado (ámbar) · tocando el buffer con el mutex (azul) · trabajando afuera (gris) */
   stateCls(a: Agent): string {
+    if (a.done) return '';
     if (a.blockedOn) return 'want';
     return a.phase === 3 ? 'act' : '';
   }
@@ -303,10 +311,30 @@ export class SemDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      if (this.agents().every((a) => a.done) || this.deadlocked()) this.newRound();
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
+  }
+
+  /** otra ronda: semáforos y buffer como al principio; los totales y el registro siguen */
+  private newRound(): void {
+    const wasDead = this.deadlocked();
+    this.vacios.set(CAP);
+    this.llenos.set(0);
+    this.buffer.set([]);
+    this.agents.set(this.freshAgents());
+    this.deadlocked.set(false);
+    this.waiting = { vacios: [], llenos: [], mutex: [] };
+    this.mutexFree = true;
+    this.mutexOwner = null;
+    this.consumeClaims = 0;
+    this.logEv(
+      wasDead
+        ? `Otra ronda desde cero (el deadlock no se destraba solo): ${TOTAL} ítems.`
+        : `Otra ronda: ${TOTAL} ítems más.`,
+    );
   }
 
   private workDur(kind: Kind): number {
@@ -364,6 +392,13 @@ export class SemDetail implements OnDestroy {
   /** el agente completó la fase actual; intenta pasar a la siguiente */
   private advancePhase(a: Agent, agents: Agent[]): void {
     if (a.phase === 0) {
+      if (a.kind === 'cons') {
+        if (this.consumeClaims >= TOTAL) {
+          a.done = true;
+          return;
+        }
+        this.consumeClaims++;
+      }
       a.phase = 1;
       const sem = this.firstSem(a);
       if (this.tryAcquire(sem, a)) {
@@ -409,6 +444,7 @@ export class SemDetail implements OnDestroy {
       a.phase = 0;
       a.t = 0;
       a.dur = this.workDur(a.kind);
+      if (a.kind === 'prod' && --a.left === 0) a.done = true;
     }
   }
 
@@ -419,28 +455,43 @@ export class SemDetail implements OnDestroy {
 
     const agents = this.agents().map((a) => ({ ...a }));
     for (const a of agents) {
-      if (a.blockedOn !== null) continue;
+      if (a.done || a.blockedOn !== null) continue;
       if (a.phase === 0 || a.phase === 3) {
         a.t += dt;
         if (a.t >= a.dur) this.advancePhase(a, agents);
       }
     }
 
-    // deadlock: todos bloqueados
-    const allBlocked = agents.every((a) => a.blockedOn !== null);
+    // deadlock: todos los que siguen en juego están bloqueados
+    const live = agents.filter((a) => !a.done);
+    const allBlocked = live.length > 0 && live.every((a) => a.blockedOn !== null);
     if (allBlocked && !this.deadlocked()) {
       this.deadlocked.set(true);
-      this.logEv('<strong>Deadlock detectado</strong>: los 4 agentes están bloqueados y nadie puede liberar a nadie.');
+      this.logEv(
+        '<strong>Deadlock detectado</strong>: todos los agentes que quedan están bloqueados y nadie puede liberar a nadie. ' +
+          'Reproducir arranca otra ronda desde cero.',
+      );
     } else if (!allBlocked && this.deadlocked()) {
       this.deadlocked.set(false);
     }
 
     this.agents.set(agents);
+    // nada puede avanzar: terminó la ronda o quedó trabado
+    if (this.deadlocked() || live.length === 0) {
+      this.running.set(false);
+      if (live.length === 0) {
+        this.logEv(
+          `<span class="evlog-end"><strong>Se pausó solo</strong>: pasaron los ${TOTAL} ítems por el buffer ` +
+            `(${this.blocks()} bloqueos en total). Reproducir arranca otra ronda.</span>`,
+        );
+      }
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {
@@ -459,6 +510,7 @@ export class SemDetail implements OnDestroy {
     this.mutexFree = true;
     this.mutexOwner = null;
     this.itemSeq = 0;
+    this.consumeClaims = 0;
   }
 
   ngOnDestroy(): void {

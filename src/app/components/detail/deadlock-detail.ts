@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 type Mode = 'naive' | 'orden' | 'mozo';
-type PState = 'think' | 'seat' | 'f1' | 'f2' | 'eat';
+type PState = 'think' | 'seat' | 'f1' | 'f2' | 'eat' | 'done';
 
 interface Phil {
   id: number;
@@ -10,9 +11,12 @@ interface Phil {
   t: number;
   dur: number;
   meals: number;
+  left: number; // comidas que le quedan en esta ronda
 }
 
 const N = 5;
+/** comidas de cada filósofo por ronda: después el widget se pausa solo */
+const ROUND = 2;
 
 /**
  * Filósofos comensales: simulación con 3 estrategias (naïve → deadlock,
@@ -22,13 +26,13 @@ const N = 5;
 @Component({
   selector: 'app-deadlock-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [EventLog, Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
           <div class="title">Filósofos comensales: deadlock en vivo y cómo romperlo</div>
-          <div class="caption">Click en un filósofo que está pensando para darle hambre ya.</div>
+          <div class="caption">Cada filósofo come 2 veces y el widget se pausa. Click en un filósofo que está pensando para darle hambre ya.</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
@@ -141,15 +145,12 @@ const N = 5;
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir y después <strong>Todos con hambre</strong> en modo naïve para ver el deadlock:
           los 5 agarran su primer tenedor a la vez.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -197,7 +198,6 @@ export class DeadlockDetail implements OnDestroy {
   readonly events = signal<string[]>([]);
 
   readonly forkArr = computed(() => this.forks());
-  readonly lastEvents = computed(() => this.events().slice(-3));
 
   readonly coffman = computed(() => {
     const m = this.mode();
@@ -219,6 +219,7 @@ export class DeadlockDetail implements OnDestroy {
       t: 0,
       dur: 1000 + Math.random() * 2500,
       meals: 0,
+      left: ROUND,
     }));
   }
 
@@ -280,6 +281,7 @@ export class DeadlockDetail implements OnDestroy {
   }
 
   philLabel(p: Phil): string {
+    if (p.state === 'done') return 'LISTO';
     return { idle: 'PIENSA', want: 'ESPERA', act: 'COME', dead: 'BLOQUEADO' }[this.st(p)];
   }
 
@@ -327,6 +329,10 @@ export class DeadlockDetail implements OnDestroy {
   poke(id: number): void {
     const ps = this.phils().map((p) => ({ ...p }));
     const p = ps[id];
+    if (p.state === 'done') {
+      p.state = 'think';
+      p.left = 1;
+    }
     if (p.state !== 'think') return;
     p.t = p.dur;
     this.phils.set(ps);
@@ -334,7 +340,9 @@ export class DeadlockDetail implements OnDestroy {
   }
 
   allHungry(): void {
-    const ps = this.phils().map((p) => (p.state === 'think' ? { ...p, t: p.dur } : { ...p }));
+    const ps = this.phils().map((p) =>
+      p.state === 'done' ? { ...p, state: 'think' as PState, left: 1, t: p.dur } : p.state === 'think' ? { ...p, t: p.dur } : { ...p },
+    );
     this.phils.set(ps);
     this.logEv('Todos con hambre a la vez: el escenario perfecto para el ciclo.');
     if (!this.running()) this.toggleRun();
@@ -345,6 +353,11 @@ export class DeadlockDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      // terminó la ronda (o quedó trabada en deadlock): otra desde cero, con la misma estrategia
+      if (this.deadlocked() || this.phils().every((p) => p.state === 'done')) {
+        this.logEv(this.deadlocked() ? 'Otra ronda desde cero: el deadlock no se destraba solo.' : `Otra ronda: cada filósofo vuelve a comer ${ROUND} veces.`);
+        this.softReset();
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
@@ -404,7 +417,8 @@ export class DeadlockDetail implements OnDestroy {
             fk[this.second(p.id)] = null;
             if (this.mode() === 'mozo') this.seats.update((s) => Math.max(0, s - 1));
             p.meals++;
-            p.state = 'think';
+            p.left--;
+            p.state = p.left > 0 ? 'think' : 'done';
             p.t = 0;
             p.dur = 1000 + Math.random() * 2500;
             this.logEv(`F${p.id} termina de comer (${p.meals}) y suelta los dos tenedores.`);
@@ -420,7 +434,7 @@ export class DeadlockDetail implements OnDestroy {
       this.deadlocks.update((d) => d + 1);
       this.logEv(
         '<strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
-          'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reiniciar.',
+          'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reproducir para otra ronda.',
       );
     } else if (!dead && this.deadlocked()) {
       this.deadlocked.set(false);
@@ -428,11 +442,23 @@ export class DeadlockDetail implements OnDestroy {
 
     this.phils.set(ps);
     this.forks.set(fk);
+    // nada puede avanzar: comieron todos o quedaron trabados
+    const allDone = ps.every((p) => p.state === 'done');
+    if (allDone || this.deadlocked()) {
+      this.running.set(false);
+      if (allDone) {
+        this.logEv(
+          `<span class="evlog-end"><strong>Se pausó solo</strong>: los ${N} comieron ${ROUND} veces sin deadlock. ` +
+            'Reproducir arranca otra ronda; en modo naïve probá <strong>Todos con hambre</strong>.</span>',
+        );
+      }
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   private softReset(): void {

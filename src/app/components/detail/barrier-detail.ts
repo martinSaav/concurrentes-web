@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 
-type TState = 'run' | 'wait' | 'cross';
+type TState = 'run' | 'wait' | 'cross' | 'done';
 
 interface Th {
   id: number;
@@ -14,6 +14,8 @@ interface Th {
 
 const N = 4;
 const BARRIER_X = 74;
+/** fases de cada hilo por ronda: después el widget se pausa solo */
+const PHASES = 3;
 
 /**
  * Barrera de sincronización: N hilos avanzan a distinto ritmo y ninguno
@@ -30,7 +32,7 @@ const BARRIER_X = 74;
         <div class="titles">
           <div class="title">Barrera: nadie pasa hasta que llegan todos</div>
           <div class="caption">
-            Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder.
+            Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder. Son 3 fases y el widget se pausa.
           </div>
         </div>
         <div class="controls">
@@ -57,6 +59,7 @@ const BARRIER_X = 74;
                     @case ('run') { <span class="chip act">COMPUTANDO FASE {{ t.phase + 1 }}</span> }
                     @case ('wait') { <span class="chip want">ESPERANDO EN LA BARRERA</span> }
                     @case ('cross') { <span class="chip act">CRUZANDO</span> }
+                    @case ('done') { <span class="chip">TERMINÓ LAS {{ phases }} FASES</span> }
                   }
                 </span>
               </div>
@@ -70,7 +73,7 @@ const BARRIER_X = 74;
                 <!-- el hilo -->
                 <div class="runner" [style.left.%]="t.x"></div>
                 <!-- marcas de fase -->
-                <span class="phase-tag">fase {{ t.phase + 1 }}</span>
+                <span class="phase-tag">fase {{ Math.min(t.phase + 1, phases) }}</span>
               </div>
             </button>
           }
@@ -154,6 +157,7 @@ const BARRIER_X = 74;
 export class BarrierDetail implements OnDestroy {
   readonly n = N;
   readonly barrierX = BARRIER_X;
+  readonly phases = PHASES;
   readonly Math = Math;
 
   readonly running = signal(false);
@@ -163,8 +167,9 @@ export class BarrierDetail implements OnDestroy {
   readonly msg = signal<string | null>(null);
 
   readonly waitingCount = computed(() => this.threads().filter((t) => t.state === 'wait').length);
-  readonly minPhase = computed(() => Math.min(...this.threads().map((t) => t.phase)));
-  readonly maxPhase = computed(() => Math.max(...this.threads().map((t) => t.phase)));
+  // el que terminó queda en la última fase (no en una "fase PHASES + 1")
+  readonly minPhase = computed(() => Math.min(...this.threads().map((t) => Math.min(t.phase, PHASES - 1))));
+  readonly maxPhase = computed(() => Math.max(...this.threads().map((t) => Math.min(t.phase, PHASES - 1))));
   readonly spread = computed(() => this.maxPhase() - this.minPhase());
 
   private rafId = 0;
@@ -199,6 +204,7 @@ export class BarrierDetail implements OnDestroy {
   }
 
   poke(id: number): void {
+    if (this.threads()[id].state === 'done') return;
     const ts = this.threads().map((t) => ({ ...t }));
     ts[id].speed = Math.min(42, ts[id].speed * 1.8);
     this.threads.set(ts);
@@ -210,6 +216,12 @@ export class BarrierDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      // la ronda anterior terminó: otra vez desde la fase 1
+      if (this.threads().every((t) => t.state === 'done')) {
+        this.threads.set(this.fresh());
+        this.leader.set(null);
+        this.msg.set('Otra ronda: de nuevo las ' + PHASES + ' fases.');
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
@@ -230,17 +242,18 @@ export class BarrierDetail implements OnDestroy {
           t.state = 'wait';
         } else if (t.x >= 100) {
           // sin barrera: pasa directo a la fase siguiente
-          t.x = 0;
           t.phase++;
+          t.x = t.phase >= PHASES ? 100 : 0;
+          if (t.phase >= PHASES) t.state = 'done';
         }
       } else if (t.state === 'cross') {
         t.x += (t.speed * 2.2 * dt) / 1000;
         if (t.x >= 100) {
-          t.x = 0;
           t.phase++;
-          t.state = 'run';
+          t.x = t.phase >= PHASES ? 100 : 0;
+          t.state = t.phase >= PHASES ? 'done' : 'run';
         }
-      } else {
+      } else if (t.state === 'wait') {
         t.waited += dt;
       }
     }
@@ -254,12 +267,24 @@ export class BarrierDetail implements OnDestroy {
       this.msg.set(
         `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
           `El último en llegar fue <strong>H${lead.id + 1}</strong> → su <code>wait()</code> devuelve ` +
-          `<code>is_leader() == true</code> (los otros reciben false). Arranca la fase ${lead.phase + 2}.`,
+          `<code>is_leader() == true</code> (los otros reciben false). ` +
+          (lead.phase + 1 < PHASES ? `Arranca la fase ${lead.phase + 2}.` : `Era la última fase.`),
       );
       this.crossTimer = 0;
     }
 
     this.threads.set(ts);
+    if (ts.every((t) => t.state === 'done')) {
+      this.running.set(false);
+      this.msg.set(
+        `<strong>Se pausó solo</strong>: los ${N} hilos terminaron las ${PHASES} fases` +
+          (this.withBarrier()
+            ? ', siempre juntos: ninguno empezó una fase antes de que todos terminaran la anterior.'
+            : '. Sin barrera, mirá cuánto se separaron en el camino.') +
+          ' Reproducir arranca otra ronda.',
+      );
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
