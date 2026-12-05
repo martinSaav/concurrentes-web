@@ -2,39 +2,115 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from 
 import { SteppedAnim } from './stepped';
 import { StepControls } from '../kit/step-controls';
 import { StepFooter } from '../kit/step-footer';
+import { injectText } from '../../i18n';
 
 interface Op {
   label: string;
   locks: number; // locks retenidos DESPUÉS de esta operación
   phase: 'grow' | 'peak' | 'shrink' | 'commit';
-  msg: string;
 }
 
 const PLAIN: Op[] = [
-  { label: 'begin', locks: 0, phase: 'grow', msg: 'Arranca la transacción, sin locks tomados.' },
-  { label: 'lock(A)', locks: 1, phase: 'grow', msg: '<strong>Fase de expansión</strong>: se toma el lock de A. En esta fase <strong>solo se pueden adquirir</strong> locks.' },
-  { label: 'read A', locks: 1, phase: 'grow', msg: 'Lee A. Sigue en expansión: podría tomar más locks.' },
-  { label: 'lock(B)', locks: 2, phase: 'grow', msg: 'Toma también el lock de B. Ya retiene 2.' },
-  { label: 'write B', locks: 2, phase: 'grow', msg: 'Escribe B. Nadie más puede tocar A ni B.' },
-  { label: 'lock(C)', locks: 3, phase: 'peak', msg: '<strong>LOCKED POINT</strong>: el momento de máximo bloqueo. Es el pico de la curva y el punto donde la transacción queda "serializada" respecto de las demás.' },
-  { label: 'write C', locks: 3, phase: 'peak', msg: 'Escribe C con los 3 locks en la mano.' },
-  { label: 'unlock(C)', locks: 2, phase: 'shrink', msg: '<strong>Fase de contracción</strong>: empieza a liberar. A partir de acá <strong>NO puede tomar ningún lock nuevo</strong> — si lo hiciera, se rompería la serializabilidad.' },
-  { label: 'unlock(B)', locks: 1, phase: 'shrink', msg: 'Libera B. Otra transacción ya puede tomarlo… <strong>aunque esta todavía no commiteó</strong>.' },
-  { label: 'commit', locks: 1, phase: 'commit', msg: 'Commit con locks ya liberados: si ahora la transacción abortara, otra pudo haber leído datos que se van a deshacer (<strong>dirty read</strong> → aborto en cascada).' },
-  { label: 'unlock(A)', locks: 0, phase: 'shrink', msg: 'Libera el último lock. Transacción terminada.' },
+  { label: 'begin', locks: 0, phase: 'grow' },
+  { label: 'lock(A)', locks: 1, phase: 'grow' },
+  { label: 'read A', locks: 1, phase: 'grow' },
+  { label: 'lock(B)', locks: 2, phase: 'grow' },
+  { label: 'write B', locks: 2, phase: 'grow' },
+  { label: 'lock(C)', locks: 3, phase: 'peak' },
+  { label: 'write C', locks: 3, phase: 'peak' },
+  { label: 'unlock(C)', locks: 2, phase: 'shrink' },
+  { label: 'unlock(B)', locks: 1, phase: 'shrink' },
+  { label: 'commit', locks: 1, phase: 'commit' },
+  { label: 'unlock(A)', locks: 0, phase: 'shrink' },
 ];
 
 const STRICT: Op[] = [
-  { label: 'begin', locks: 0, phase: 'grow', msg: 'Arranca la transacción, sin locks tomados.' },
-  { label: 'lock(A)', locks: 1, phase: 'grow', msg: '<strong>Fase de expansión</strong>: se toma el lock de A.' },
-  { label: 'read A', locks: 1, phase: 'grow', msg: 'Lee A.' },
-  { label: 'lock(B)', locks: 2, phase: 'grow', msg: 'Toma el lock de B.' },
-  { label: 'write B', locks: 2, phase: 'grow', msg: 'Escribe B.' },
-  { label: 'lock(C)', locks: 3, phase: 'peak', msg: '<strong>LOCKED POINT</strong>: máximo bloqueo.' },
-  { label: 'write C', locks: 3, phase: 'peak', msg: 'Escribe C. Retiene los 3 locks.' },
-  { label: 'commit', locks: 3, phase: 'commit', msg: '<strong>Strict 2PL</strong>: commitea <strong>todavía con todos los locks tomados</strong>. Nadie pudo leer datos intermedios.' },
-  { label: 'unlock ×3', locks: 0, phase: 'shrink', msg: 'Recién <strong>después del commit</strong> libera todo, de golpe. Por eso no hay dirty reads ni abortos en cascada — a costa de retener los locks más tiempo (menos concurrencia).' },
+  { label: 'begin', locks: 0, phase: 'grow' },
+  { label: 'lock(A)', locks: 1, phase: 'grow' },
+  { label: 'read A', locks: 1, phase: 'grow' },
+  { label: 'lock(B)', locks: 2, phase: 'grow' },
+  { label: 'write B', locks: 2, phase: 'grow' },
+  { label: 'lock(C)', locks: 3, phase: 'peak' },
+  { label: 'write C', locks: 3, phase: 'peak' },
+  { label: 'commit', locks: 3, phase: 'commit' },
+  { label: 'unlock ×3', locks: 0, phase: 'shrink' },
 ];
+
+const ES = {
+  title: 'Two-Phase Locking: expansión y contracción',
+  caption: 'Primero se toman TODOS los locks; después se liberan. Nunca al revés.',
+  variant: 'Variante',
+  grow: '1 · EXPANSIÓN: SOLO ADQUIRIR',
+  shrink: '2 · CONTRACCIÓN: SOLO LIBERAR',
+  intro: 'Tocá Reproducir. Mirá la curva: sube mientras adquiere locks, y una vez que empieza a bajar <strong>ya no puede volver a subir</strong>.',
+  outroStrict:
+    '<strong>Strict 2PL</strong>: la contracción ocurre <strong>después del commit</strong>. Evita dirty reads y abortos en cascada, pero retiene los locks más tiempo → menos concurrencia. Es lo que usan la mayoría de las bases de datos reales.',
+  outroPlain:
+    '<strong>2PL clásico</strong>: garantiza <em>serializabilidad</em> — el resultado equivale a alguna ejecución secuencial. Pero puede haber <strong>deadlocks</strong> (dos transacciones pidiendo locks cruzados) y dirty reads si alguien lee lo liberado antes del commit.',
+  /** un texto por operación de PLAIN */
+  plain: [
+    'Arranca la transacción, sin locks tomados.',
+    '<strong>Fase de expansión</strong>: se toma el lock de A. En esta fase <strong>solo se pueden adquirir</strong> locks.',
+    'Lee A. Sigue en expansión: podría tomar más locks.',
+    'Toma también el lock de B. Ya retiene 2.',
+    'Escribe B. Nadie más puede tocar A ni B.',
+    '<strong>LOCKED POINT</strong>: el momento de máximo bloqueo. Es el pico de la curva y el punto donde la transacción queda "serializada" respecto de las demás.',
+    'Escribe C con los 3 locks en la mano.',
+    '<strong>Fase de contracción</strong>: empieza a liberar. A partir de acá <strong>NO puede tomar ningún lock nuevo</strong> — si lo hiciera, se rompería la serializabilidad.',
+    'Libera B. Otra transacción ya puede tomarlo… <strong>aunque esta todavía no commiteó</strong>.',
+    'Commit con locks ya liberados: si ahora la transacción abortara, otra pudo haber leído datos que se van a deshacer (<strong>dirty read</strong> → aborto en cascada).',
+    'Libera el último lock. Transacción terminada.',
+  ],
+  /** un texto por operación de STRICT */
+  strict: [
+    'Arranca la transacción, sin locks tomados.',
+    '<strong>Fase de expansión</strong>: se toma el lock de A.',
+    'Lee A.',
+    'Toma el lock de B.',
+    'Escribe B.',
+    '<strong>LOCKED POINT</strong>: máximo bloqueo.',
+    'Escribe C. Retiene los 3 locks.',
+    '<strong>Strict 2PL</strong>: commitea <strong>todavía con todos los locks tomados</strong>. Nadie pudo leer datos intermedios.',
+    'Recién <strong>después del commit</strong> libera todo, de golpe. Por eso no hay dirty reads ni abortos en cascada — a costa de retener los locks más tiempo (menos concurrencia).',
+  ],
+};
+
+const EN: typeof ES = {
+  title: 'Two-Phase Locking: growing and shrinking',
+  caption: 'First ALL the locks are taken; then they are released. Never the other way around.',
+  variant: 'Variant',
+  grow: '1 · GROWING: ACQUIRE ONLY',
+  shrink: '2 · SHRINKING: RELEASE ONLY',
+  intro: "Press Play. Watch the curve: it rises while locks are acquired, and once it starts going down <strong>it can't go back up</strong>.",
+  outroStrict:
+    '<strong>Strict 2PL</strong>: shrinking happens <strong>after the commit</strong>. It avoids dirty reads and cascading aborts, but holds the locks longer → less concurrency. It is what most real databases use.',
+  outroPlain:
+    '<strong>Classic 2PL</strong>: it guarantees <em>serializability</em> — the result is equivalent to some sequential execution. But there can be <strong>deadlocks</strong> (two transactions requesting crossed locks) and dirty reads if someone reads what was released before the commit.',
+  plain: [
+    'The transaction starts, with no locks held.',
+    '<strong>Growing phase</strong>: the lock on A is taken. In this phase locks can <strong>only be acquired</strong>.',
+    'Reads A. Still growing: it could take more locks.',
+    'Also takes the lock on B. It now holds 2.',
+    'Writes B. Nobody else can touch A or B.',
+    '<strong>LOCKED POINT</strong>: the moment of maximum locking. It is the peak of the curve and the point where the transaction is "serialized" with respect to the others.',
+    'Writes C with all 3 locks in hand.',
+    "<strong>Shrinking phase</strong>: it starts releasing. From here on it <strong>CAN'T take any new lock</strong> — if it did, serializability would break.",
+    "Releases B. Another transaction can take it now… <strong>even though this one hasn't committed yet</strong>.",
+    'Commit with locks already released: if the transaction aborted now, another one may have read data that is going to be undone (<strong>dirty read</strong> → cascading abort).',
+    'Releases the last lock. Transaction done.',
+  ],
+  strict: [
+    'The transaction starts, with no locks held.',
+    '<strong>Growing phase</strong>: the lock on A is taken.',
+    'Reads A.',
+    'Takes the lock on B.',
+    'Writes B.',
+    '<strong>LOCKED POINT</strong>: maximum locking.',
+    'Writes C. It holds all 3 locks.',
+    '<strong>Strict 2PL</strong>: it commits <strong>still holding every lock</strong>. Nobody could read intermediate data.',
+    'Only <strong>after the commit</strong> does it release everything, all at once. That is why there are no dirty reads or cascading aborts — at the cost of holding the locks longer (less concurrency).',
+  ],
+};
 
 /**
  * Two-phase locking: la curva de locks retenidos a lo largo de la
@@ -48,12 +124,12 @@ const STRICT: Op[] = [
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Two-Phase Locking: expansión y contracción</div>
-          <div class="caption">Primero se toman TODOS los locks; después se liberan. Nunca al revés.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <app-step-controls [anim]="this" />
-          <div class="seg" role="group" aria-label="Variante">
+          <div class="seg" role="group" [attr.aria-label]="t().variant">
             <button type="button" [class.on]="!strict()" [attr.aria-pressed]="!strict()" (click)="setStrict(false)">2PL</button>
             <button type="button" [class.on]="strict()" [attr.aria-pressed]="strict()" (click)="setStrict(true)">strict 2PL</button>
           </div>
@@ -96,9 +172,9 @@ const STRICT: Op[] = [
       </div>
 
       <div class="phases legend">
-        <span class="chip" [class.act]="phase() === 'grow'">1 · EXPANSIÓN: SOLO ADQUIRIR</span>
+        <span class="chip" [class.act]="phase() === 'grow'">{{ t().grow }}</span>
         <span class="chip" [class.act]="phase() === 'peak'">LOCKED POINT</span>
-        <span class="chip" [class.act]="phase() === 'shrink'">2 · CONTRACCIÓN: SOLO LIBERAR</span>
+        <span class="chip" [class.act]="phase() === 'shrink'">{{ t().shrink }}</span>
       </div>
 
       <app-step-footer [anim]="this" [total]="ops().length" [msg]="statusMsg()" />
@@ -129,6 +205,7 @@ const STRICT: Op[] = [
 })
 export class TwoplDetail extends SteppedAnim implements OnDestroy {
   readonly strict = signal(false);
+  readonly t = injectText(ES, EN);
 
   readonly ops = computed<Op[]>(() => (this.strict() ? STRICT : PLAIN));
 
@@ -190,16 +267,11 @@ export class TwoplDetail extends SteppedAnim implements OnDestroy {
   });
 
   readonly statusMsg = computed(() => {
-    if (this.finished()) {
-      return this.strict()
-        ? '<strong>Strict 2PL</strong>: la contracción ocurre <strong>después del commit</strong>. Evita dirty reads y abortos en cascada, pero retiene los locks más tiempo → menos concurrencia. Es lo que usan la mayoría de las bases de datos reales.'
-        : '<strong>2PL clásico</strong>: garantiza <em>serializabilidad</em> — el resultado equivale a alguna ejecución secuencial. Pero puede haber <strong>deadlocks</strong> (dos transacciones pidiendo locks cruzados) y dirty reads si alguien lee lo liberado antes del commit.';
-    }
+    const t = this.t();
+    if (this.finished()) return this.strict() ? t.outroStrict : t.outroPlain;
     const i = this.index();
-    if (i < 0) {
-      return 'Tocá Reproducir. Mirá la curva: sube mientras adquiere locks, y una vez que empieza a bajar <strong>ya no puede volver a subir</strong>.';
-    }
-    return this.ops()[i].msg;
+    if (i < 0) return t.intro;
+    return (this.strict() ? t.strict : t.plain)[i];
   });
 
   ngOnDestroy(): void {

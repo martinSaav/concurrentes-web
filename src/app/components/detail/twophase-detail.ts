@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type PState = 'init' | 'ready' | 'committed' | 'aborted';
 type MsgType = 'PREPARE' | 'VOTE-YES' | 'VOTE-NO' | 'COMMIT' | 'ABORT' | 'ACK';
@@ -40,13 +42,159 @@ interface HMsg {
   lost: boolean;
 }
 
-/** evento local: cae, revive, escribe la decisión… */
+type EvKind = 'down' | 'up' | 'timeout' | 'recover' | 'dies' | 'writeCommit' | 'writeAbort';
+
+/** evento local: cae, revive, escribe la decisión… (el texto sale de t().ev) */
 interface HEv {
   node: number;
   t: number;
-  label: string;
+  ev: EvKind;
   cls: 'dead' | 'ok' | 'bad' | 'idle';
 }
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Two-Phase Commit: todos o ninguno',
+  caption: 'Configurá fallas en los participantes y lanzá la transacción. Lo interesante es cuando falla.',
+  start: 'Iniciar transacción',
+  coordDoes: 'Qué hace el coordinador',
+  stable: 'Coordinador estable',
+  diesTitle: 'El coordinador muere después de recibir los votos, antes de mandar la decisión',
+  dies: 'Muere tras los votos',
+  view: 'Vista',
+  topo: 'Topología',
+  seq: 'Secuencia',
+  coord: 'Coordinador',
+  seqEmpty: 'Iniciá una transacción para verla en el tiempo.',
+  readyBar: 'READY (incierto)',
+  empty: 'vacío',
+  recover: 'Recuperar coordinador',
+  voteOf: (n: number) => `Voto de P${n}`,
+  voteYes: 'vota SÍ',
+  voteNo: 'vota NO',
+  kill: 'Matar',
+  revive: 'Revivir',
+  globalCommit: 'COMMIT global: los 3 aplicaron los cambios',
+  globalAbort: 'ABORT global: nadie aplicó nada',
+  atomic: '— atomicidad preservada',
+  blocked:
+    '<strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron READY, pero el coordinador murió antes de comunicar la decisión. No pueden abortar (quizá la decisión fue COMMIT) ni commitear (quizá fue ABORT) → quedan <strong>bloqueados con los locks tomados</strong> hasta que el coordinador vuelva. Esta es LA debilidad de 2PC (3PC y los protocolos de consenso existen por esto). Tocá "Recuperar coordinador".',
+  protocol: 'el protocolo',
+  phase1:
+    '<strong>Fase 1 (votación):</strong> PREPARE → cada participante escribe en su log y vota SÍ/NO. Votar SÍ = promesa: "puedo commitear aunque me caiga".',
+  phase2:
+    '<strong>Fase 2 (decisión):</strong> todos SÍ → COMMIT; algún NO o timeout → ABORT. La decisión se escribe en el log ANTES de enviarse.',
+  goldenRules: 'reglas de oro',
+  rules:
+    '· El que vota NO puede abortar solo.<br />· El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar hasta saber la decisión — con los locks tomados.<br />· Un caído sin votar = NO (timeout).',
+  logEmpty:
+    'Probá primero la transacción feliz. Después: un participante que vota NO, uno caído, y el gran final: el coordinador que muere tras los votos.',
+  chipBlocked: 'BLOQUEADA',
+  chipPhase1: (v: number, n: number) => `FASE 1 · VOTOS ${v}/${n}`,
+  chipCommit: 'COMMIT GLOBAL',
+  chipAbort: 'ABORT GLOBAL',
+  chipNone: 'SIN TRANSACCIÓN',
+  waiting: 'ESPERANDO',
+  collecting: (v: number, n: number) => `JUNTA VOTOS ${v}/${n}`,
+  decidedCommit: 'DECIDIÓ COMMIT',
+  decidedAbort: 'DECIDIÓ ABORT',
+  down: 'CAÍDO',
+  blockedLabel: 'BLOQUEADO',
+  uncertain: 'READY · INCIERTO',
+  ev: {
+    down: 'cae',
+    up: 'revive',
+    timeout: 'timeout',
+    recover: 'vuelve → abort',
+    dies: 'muere',
+    writeCommit: 'escribe commit',
+    writeAbort: 'escribe abort',
+  } as Record<EvKind, string>,
+  partUp: (n: number) => `P${n} revive.`,
+  partDown: (n: number) => `P${n} se cae: no va a responder al PREPARE.`,
+  begin: '<strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.',
+  timedOut: (who: string) => `Timeout: ${who} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
+  recovered:
+    'El coordinador vuelve y lee su log: hay <code>begin</code> pero NO hay decisión escrita → lo único seguro es <strong>ABORT</strong>. Avisa a los participantes bloqueados.',
+  votesNo: (n: number) => `P${n} vota <strong>NO</strong> y aborta local: el que vota NO puede abortar solo.`,
+  coordDies:
+    '<strong>El coordinador MUERE</strong> justo después de juntar los votos, ANTES de escribir y comunicar la decisión. Mirá a los que votaron SÍ…',
+  allYes: '<strong>Fase 2</strong>: todos votaron SÍ → el coordinador escribe <code>commit</code> y lo comunica.',
+  someNo: '<strong>Fase 2</strong>: hubo al menos un NO (o timeout) → ABORT global. Los READY hacen rollback.',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Two-Phase Commit: all or nothing',
+  caption: 'Set up failures in the participants and launch the transaction. The interesting part is when it fails.',
+  start: 'Start transaction',
+  coordDoes: 'What the coordinator does',
+  stable: 'Stable coordinator',
+  diesTitle: 'The coordinator dies after receiving the votes, before sending the decision',
+  dies: 'Dies after the votes',
+  view: 'View',
+  topo: 'Topology',
+  seq: 'Sequence',
+  coord: 'Coordinator',
+  seqEmpty: 'Start a transaction to see it over time.',
+  readyBar: 'READY (uncertain)',
+  empty: 'empty',
+  recover: 'Recover coordinator',
+  voteOf: (n) => `P${n}'s vote`,
+  voteYes: 'votes YES',
+  voteNo: 'votes NO',
+  kill: 'Kill',
+  revive: 'Revive',
+  globalCommit: 'Global COMMIT: all 3 applied the changes',
+  globalAbort: 'Global ABORT: nobody applied anything',
+  atomic: '— atomicity preserved',
+  blocked:
+    "<strong>2PC's BLOCKING problem</strong>: the participants voted YES and are READY, but the coordinator died before communicating the decision. They can't abort (maybe the decision was COMMIT) or commit (maybe it was ABORT) → they stay <strong>blocked holding their locks</strong> until the coordinator comes back. This is THE weakness of 2PC (3PC and consensus protocols exist because of it). Press \"Recover coordinator\".",
+  protocol: 'the protocol',
+  phase1:
+    '<strong>Phase 1 (voting):</strong> PREPARE → each participant writes to its log and votes YES/NO. Voting YES = a promise: "I can commit even if I crash".',
+  phase2:
+    '<strong>Phase 2 (decision):</strong> all YES → COMMIT; any NO or timeout → ABORT. The decision is written to the log BEFORE it is sent.',
+  goldenRules: 'golden rules',
+  rules:
+    "· Whoever votes NO can abort on its own.<br />· Whoever voted YES is <strong>UNCERTAIN</strong>: it can neither commit nor abort until it learns the decision — while holding its locks.<br />· A node that's down and didn't vote = NO (timeout).",
+  logEmpty:
+    'Try the happy transaction first. Then: a participant that votes NO, one that is down, and the grand finale: the coordinator that dies after the votes.',
+  chipBlocked: 'BLOCKED',
+  chipPhase1: (v, n) => `PHASE 1 · VOTES ${v}/${n}`,
+  chipCommit: 'GLOBAL COMMIT',
+  chipAbort: 'GLOBAL ABORT',
+  chipNone: 'NO TRANSACTION',
+  waiting: 'WAITING',
+  collecting: (v, n) => `COLLECTING VOTES ${v}/${n}`,
+  decidedCommit: 'DECIDED COMMIT',
+  decidedAbort: 'DECIDED ABORT',
+  down: 'DOWN',
+  blockedLabel: 'BLOCKED',
+  uncertain: 'READY · UNCERTAIN',
+  ev: {
+    down: 'goes down',
+    up: 'revives',
+    timeout: 'timeout',
+    recover: 'back → abort',
+    dies: 'dies',
+    writeCommit: 'writes commit',
+    writeAbort: 'writes abort',
+  },
+  partUp: (n) => `P${n} revives.`,
+  partDown: (n) => `P${n} goes down: it won't reply to the PREPARE.`,
+  begin: '<strong>Phase 1</strong>: the coordinator writes <code>begin</code> to its log and sends PREPARE to all 3.',
+  timedOut: (who) => `Timeout: ${who} didn't vote. The coordinator counts it as <strong>NO</strong>.`,
+  recovered:
+    'The coordinator comes back and reads its log: there is a <code>begin</code> but NO decision written → the only safe option is <strong>ABORT</strong>. It notifies the blocked participants.',
+  votesNo: (n) => `P${n} votes <strong>NO</strong> and aborts locally: whoever votes NO can abort on its own.`,
+  coordDies:
+    '<strong>The coordinator DIES</strong> right after collecting the votes, BEFORE writing and communicating the decision. Watch the ones that voted YES…',
+  allYes: '<strong>Phase 2</strong>: everyone voted YES → the coordinator writes <code>commit</code> and communicates it.',
+  someNo: '<strong>Phase 2</strong>: there was at least one NO (or a timeout) → global ABORT. The READY ones roll back.',
+};
+
+type Text = typeof ES;
 
 /** tramo en el que un participante quedó READY (incierto) */
 interface HBar {
@@ -99,31 +247,29 @@ const KIND: Record<MsgType, string> = {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Two-Phase Commit: todos o ninguno</div>
-          <div class="caption">
-            Configurá fallas en los participantes y lanzá la transacción. Lo interesante es cuando falla.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="start()" [disabled]="phase() === 'prepare' || !coordAlive()">
-            <app-icon name="play" /> Iniciar transacción
+            <app-icon name="play" /> {{ t().start }}
           </button>
-          <div class="seg" role="group" aria-label="Qué hace el coordinador">
-            <button type="button" [class.on]="!killAfterVotes()" [attr.aria-pressed]="!killAfterVotes()" (click)="killAfterVotes() && toggleKill()">Coordinador estable</button>
+          <div class="seg" role="group" [attr.aria-label]="t().coordDoes">
+            <button type="button" [class.on]="!killAfterVotes()" [attr.aria-pressed]="!killAfterVotes()" (click)="killAfterVotes() && toggleKill()">{{ t().stable }}</button>
             <button type="button" [class.on]="killAfterVotes()" [class.bad]="killAfterVotes()" [attr.aria-pressed]="killAfterVotes()"
                     (click)="!killAfterVotes() && toggleKill()"
-                    title="El coordinador muere después de recibir los votos, antes de mandar la decisión">Muere tras los votos</button>
+                    [title]="t().diesTitle">{{ t().dies }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="board">
         <div class="stage">
           <div class="stage-top">
-            <div class="tabs" role="tablist" aria-label="Vista">
-              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
-              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
+            <div class="tabs" role="tablist" [attr.aria-label]="t().view">
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">{{ t().topo }}</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">{{ t().seq }}</button>
             </div>
             <span [class]="'chip ' + phaseChip().cls">{{ phaseChip().text }}</span>
           </div>
@@ -140,7 +286,7 @@ const KIND: Record<MsgType, string> = {
                 @for (i of [0, 1, 2, 3]; track i) {
                   <rect [attr.x]="pos[i].x - nw / 2" [attr.y]="pos[i].y - nh / 2" [attr.width]="nw" [attr.height]="nh" rx="8"
                         [attr.class]="'box ' + nodeSt(i)" />
-                  <text [attr.x]="pos[i].x" [attr.y]="pos[i].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
+                  <text [attr.x]="pos[i].x" [attr.y]="pos[i].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">{{ i === 0 ? t().coord : 'P' + i }}</text>
                   <text [attr.x]="pos[i].x" [attr.y]="pos[i].y + 13" text-anchor="middle" [attr.class]="'bx-s ' + nodeSt(i)">{{ nodeLabel(i) }}</text>
                 }
                 @for (w of wires(); track w.hid) {
@@ -156,7 +302,7 @@ const KIND: Record<MsgType, string> = {
                   @for (x of cols; track $index; let i = $index) {
                     <line [attr.x1]="x" [attr.x2]="x" y1="38" [attr.y2]="headH" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
                     <rect [attr.x]="x - 46" y="8" width="92" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
-                    <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t sm ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
+                    <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t sm ' + nodeSt(i)">{{ i === 0 ? t().coord : 'P' + i }}</text>
                   }
                 </svg>
               </div>
@@ -177,7 +323,7 @@ const KIND: Record<MsgType, string> = {
                   <rect [attr.x]="b.x - 4" [attr.y]="b.y0" width="8" [attr.height]="b.h" rx="2" class="bar want" />
                 }
                 @if (seq().msgs.length === 0) {
-                  <text x="264" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">Iniciá una transacción para verla en el tiempo.</text>
+                  <text x="264" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">{{ t().seqEmpty }}</text>
                 }
                 @for (m of seq().msgs; track $index) {
                   <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
@@ -202,23 +348,23 @@ const KIND: Record<MsgType, string> = {
             <span class="lg"><i class="sw no"></i>VOTE-NO</span>
             <span class="lg"><i class="sw commit"></i>COMMIT</span>
             <span class="lg"><i class="sw abort"></i>ABORT</span>
-            @if (view() === 'seq') { <span class="lg"><i class="sw bar"></i>READY (incierto)</span> }
+            @if (view() === 'seq') { <span class="lg"><i class="sw bar"></i>{{ t().readyBar }}</span> }
           </div>
         </div>
 
         <aside class="side">
           <div class="panel node" [attr.data-st]="nodeSt(0)">
             <div class="r-head">
-              <strong>Coordinador</strong>
+              <strong>{{ t().coord }}</strong>
               <span [class]="'chip ' + chipCls(nodeSt(0))">{{ nodeLabel(0) }}</span>
             </div>
             <div class="wal">
               <span class="wal-t">log</span>
               @for (l of coordLog(); track $index) { <span class="wal-e">{{ l }}</span> }
-              @if (coordLog().length === 0) { <span class="wal-empty">vacío</span> }
+              @if (coordLog().length === 0) { <span class="wal-empty">{{ t().empty }}</span> }
             </div>
             @if (!coordAlive()) {
-              <button type="button" class="btn small" (click)="reviveCoord()"><app-icon name="power" /> Recuperar coordinador</button>
+              <button type="button" class="btn small" (click)="reviveCoord()"><app-icon name="power" /> {{ t().recover }}</button>
             }
           </div>
 
@@ -231,16 +377,16 @@ const KIND: Record<MsgType, string> = {
               <div class="wal">
                 <span class="wal-t">log</span>
                 @for (l of p.log; track $index) { <span class="wal-e">{{ l }}</span> }
-                @if (p.log.length === 0) { <span class="wal-empty">vacío</span> }
+                @if (p.log.length === 0) { <span class="wal-empty">{{ t().empty }}</span> }
               </div>
               <div class="pbtns">
-                <div class="seg sm" role="group" [attr.aria-label]="'Voto de P' + p.id">
-                  <button type="button" [class.on]="!p.voteNo" [disabled]="phase() === 'prepare'" (click)="p.voteNo && toggleVote(p.id)">vota SÍ</button>
-                  <button type="button" [class.on]="p.voteNo" [class.bad]="p.voteNo" [disabled]="phase() === 'prepare'" (click)="!p.voteNo && toggleVote(p.id)">vota NO</button>
+                <div class="seg sm" role="group" [attr.aria-label]="t().voteOf(p.id)">
+                  <button type="button" [class.on]="!p.voteNo" [disabled]="phase() === 'prepare'" (click)="p.voteNo && toggleVote(p.id)">{{ t().voteYes }}</button>
+                  <button type="button" [class.on]="p.voteNo" [class.bad]="p.voteNo" [disabled]="phase() === 'prepare'" (click)="!p.voteNo && toggleVote(p.id)">{{ t().voteNo }}</button>
                 </div>
                 <button type="button" class="btn small" [class.danger]="p.alive" (click)="togglePart(p.id)"
                         [disabled]="phase() === 'prepare' && p.alive">
-                  <app-icon name="power" /> {{ p.alive ? 'Matar' : 'Revivir' }}
+                  <app-icon name="power" /> {{ p.alive ? t().kill : t().revive }}
                 </button>
               </div>
             </div>
@@ -250,51 +396,31 @@ const KIND: Record<MsgType, string> = {
 
       @if (result(); as r) {
         <div class="result" [class.ok]="r === 'commit'">
-          {{ r === 'commit' ? 'COMMIT global: los 3 aplicaron los cambios' : 'ABORT global: nadie aplicó nada' }}
-          — atomicidad preservada
+          {{ r === 'commit' ? t().globalCommit : t().globalAbort }}
+          {{ t().atomic }}
         </div>
       }
 
       @if (blocked()) {
-        <div class="blocked">
-          <strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron
-          READY, pero el coordinador murió antes de comunicar la decisión. No pueden abortar (quizá
-          la decisión fue COMMIT) ni commitear (quizá fue ABORT) → quedan <strong>bloqueados con los
-          locks tomados</strong> hasta que el coordinador vuelva. Esta es LA debilidad de 2PC
-          (3PC y los protocolos de consenso existen por esto). Tocá "Recuperar coordinador".
-        </div>
+        <div class="blocked" [innerHTML]="t().blocked"></div>
       }
 
       <div class="notes">
         <div class="panel">
-          <div class="p-title">el protocolo</div>
+          <div class="p-title">{{ t().protocol }}</div>
           <ol class="proto">
-            <li [class.now]="phase() === 'prepare'">
-              <strong>Fase 1 (votación):</strong> PREPARE → cada participante escribe en su log y vota SÍ/NO.
-              Votar SÍ = promesa: "puedo commitear aunque me caiga".
-            </li>
-            <li [class.now]="phase() === 'done' && !!result()">
-              <strong>Fase 2 (decisión):</strong> todos SÍ → COMMIT; algún NO o timeout → ABORT.
-              La decisión se escribe en el log ANTES de enviarse.
-            </li>
+            <li [class.now]="phase() === 'prepare'" [innerHTML]="t().phase1"></li>
+            <li [class.now]="phase() === 'done' && !!result()" [innerHTML]="t().phase2"></li>
           </ol>
         </div>
         <div class="panel">
-          <div class="p-title">reglas de oro</div>
-          <div class="p-note">
-            · El que vota NO puede abortar solo.<br />
-            · El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar
-            hasta saber la decisión — con los locks tomados.<br />
-            · Un caído sin votar = NO (timeout).
-          </div>
+          <div class="p-title">{{ t().goldenRules }}</div>
+          <div class="p-note" [innerHTML]="t().rules"></div>
         </div>
       </div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Probá primero la transacción feliz. Después: un participante que vota NO, uno caído,
-          y el gran final: el coordinador que muere tras los votos.
-        </span>
+        <span empty>{{ t().logEmpty }}</span>
       </app-event-log>
     </div>
   `,
@@ -436,7 +562,13 @@ export class TwophaseDetail implements OnDestroy {
   readonly parts = signal<Part[]>(this.fresh());
   readonly wires = signal<Wire[]>([]);
   readonly result = signal<'commit' | 'abort' | null>(null);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   /* historial para la secuencia */
   readonly simT = signal(0);
@@ -475,17 +607,19 @@ export class TwophaseDetail implements OnDestroy {
   );
 
   readonly phaseChip = computed<{ cls: string; text: string }>(() => {
-    if (this.blocked()) return { cls: 'want', text: 'BLOQUEADA' };
-    if (this.phase() === 'prepare') return { cls: 'want', text: `FASE 1 · VOTOS ${this.votesIn()}/${this.parts().length}` };
+    const t = this.t();
+    if (this.blocked()) return { cls: 'want', text: t.chipBlocked };
+    if (this.phase() === 'prepare') return { cls: 'want', text: t.chipPhase1(this.votesIn(), this.parts().length) };
     const r = this.result();
-    if (r === 'commit') return { cls: 'ok', text: 'COMMIT GLOBAL' };
-    if (r === 'abort') return { cls: 'dead', text: 'ABORT GLOBAL' };
-    return { cls: '', text: 'SIN TRANSACCIÓN' };
+    if (r === 'commit') return { cls: 'ok', text: t.chipCommit };
+    if (r === 'abort') return { cls: 'dead', text: t.chipAbort };
+    return { cls: '', text: t.chipNone };
   });
 
   /** la transacción dibujada en el tiempo */
   readonly seq = computed(() => {
     const now = this.simT();
+    const tx = this.t();
     const t0 = this.seqT0();
     const hist = this.hist();
     const idle = this.wires().length === 0;
@@ -518,7 +652,7 @@ export class TwophaseDetail implements OnDestroy {
     const evs = this.hev()
       .filter((e) => e.t >= t0)
       // las notas del coordinador van a su izquierda, donde no pasan flechas
-      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: e.label, cls: e.cls, left: e.node === 0 || e.node === 3 }));
+      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: tx.ev[e.ev], cls: e.cls, left: e.node === 0 || e.node === 3 }));
     const bars = this.hbars().map((b) => {
       const y0 = y(b.t0);
       return { x: COLS[b.node], y0, h: Math.max(2, y(b.t1 ?? end) - y0) };
@@ -545,18 +679,19 @@ export class TwophaseDetail implements OnDestroy {
   }
   nodeLabel(i: number): string {
     const st = this.nodeSt(i);
+    const t = this.t();
     if (i === 0) {
       const map: Record<St, string> = {
-        idle: 'ESPERANDO',
-        want: `JUNTA VOTOS ${this.votesIn()}/${this.parts().length}`,
-        ok: 'DECIDIÓ COMMIT',
-        bad: 'DECIDIÓ ABORT',
-        dead: 'CAÍDO',
+        idle: t.waiting,
+        want: t.collecting(this.votesIn(), this.parts().length),
+        ok: t.decidedCommit,
+        bad: t.decidedAbort,
+        dead: t.down,
       };
       return map[st];
     }
-    if (st === 'want') return this.blocked() ? 'BLOQUEADO' : 'READY · INCIERTO';
-    const map: Record<St, string> = { idle: 'ESPERANDO', ok: 'COMMIT', bad: 'ABORT', dead: 'CAÍDO', want: '' };
+    if (st === 'want') return this.blocked() ? t.blockedLabel : t.uncertain;
+    const map: Record<St, string> = { idle: t.waiting, ok: 'COMMIT', bad: 'ABORT', dead: t.down, want: '' };
     return map[st];
   }
   chipCls(st: St): string {
@@ -572,8 +707,8 @@ export class TwophaseDetail implements OnDestroy {
     return POS[w.from].y + (POS[w.to].y - POS[w.from].y) * p;
   }
 
-  private note(node: number, label: string, cls: HEv['cls']): void {
-    this.hev.update((es) => [...es, { node, t: this.simT(), label, cls }]);
+  private note(node: number, ev: EvKind, cls: HEv['cls']): void {
+    this.hev.update((es) => [...es, { node, t: this.simT(), ev, cls }]);
   }
 
   private closeBar(node: number): void {
@@ -600,9 +735,10 @@ export class TwophaseDetail implements OnDestroy {
     const ps = this.parts().map((p) => (p.id === id ? { ...p, alive: !p.alive } : p));
     this.parts.set(ps);
     const p = ps.find((x) => x.id === id)!;
-    this.note(id, p.alive ? 'revive' : 'cae', p.alive ? 'idle' : 'dead');
+    this.note(id, p.alive ? 'up' : 'down', p.alive ? 'idle' : 'dead');
     if (!p.alive) this.closeBar(id);
-    this.logEv(p.alive ? `P${id} revive.` : `P${id} se cae: no va a responder al PREPARE.`);
+    const alive = p.alive;
+    this.logEv((t) => (alive ? t.partUp(id) : t.partDown(id)));
   }
 
   toggleKill(): void {
@@ -626,7 +762,7 @@ export class TwophaseDetail implements OnDestroy {
     this._votesTick.update((v) => v + 1);
     this.acks = 0;
     this.phase.set('prepare');
-    this.logEv('<strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.');
+    this.logEv((t) => t.begin);
     for (const p of this.parts()) {
       this.send(0, p.id, 'PREPARE');
     }
@@ -637,9 +773,8 @@ export class TwophaseDetail implements OnDestroy {
         if (this.phase() !== 'prepare' || !this.coordAlive()) return;
         const missing = this.parts().filter((p) => this.votes[p.id] === undefined);
         if (missing.length > 0) {
-          this.logEv(
-            `Timeout: ${missing.map((p) => 'P' + p.id).join(', ')} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
-          );
+          const who = missing.map((p) => 'P' + p.id).join(', ');
+          this.logEv((t) => t.timedOut(who));
           this.note(0, 'timeout', 'bad');
           for (const m of missing) this.votes[m.id] = false;
           this.decide();
@@ -654,11 +789,8 @@ export class TwophaseDetail implements OnDestroy {
     this.coordAlive.set(true);
     // recovery: el log no tiene decisión → abortar es lo único seguro
     this.coordLog.update((l) => [...l, 'recovery', 'abort']);
-    this.note(0, 'vuelve → abort', 'bad');
-    this.logEv(
-      'El coordinador vuelve y lee su log: hay <code>begin</code> pero NO hay decisión escrita → ' +
-        'lo único seguro es <strong>ABORT</strong>. Avisa a los participantes bloqueados.',
-    );
+    this.note(0, 'recover', 'bad');
+    this.logEv((t) => t.recovered);
     for (const p of this.parts()) {
       if (p.alive && p.state === 'ready') this.send(0, p.id, 'ABORT');
     }
@@ -705,7 +837,8 @@ export class TwophaseDetail implements OnDestroy {
         p.log.push('abort');
         p.state = 'aborted';
         this.send(p.id, 0, 'VOTE-NO');
-        this.logEv(`P${p.id} vota <strong>NO</strong> y aborta local: el que vota NO puede abortar solo.`);
+        const id = p.id;
+        this.logEv((t) => t.votesNo(id));
       } else {
         p.log.push('prepared');
         p.state = 'ready';
@@ -732,26 +865,23 @@ export class TwophaseDetail implements OnDestroy {
     if (this.killAfterVotes()) {
       // el modo queda elegido: la falla se repite en cada transacción hasta cambiarlo o reiniciar
       this.coordAlive.set(false);
-      this.note(0, 'muere', 'dead');
-      this.logEv(
-        '<strong>El coordinador MUERE</strong> justo después de juntar los votos, ANTES de escribir ' +
-          'y comunicar la decisión. Mirá a los que votaron SÍ…',
-      );
+      this.note(0, 'dies', 'dead');
+      this.logEv((t) => t.coordDies);
       return;
     }
     const allYes = this.parts().every((p) => this.votes[p.id] === true);
     if (allYes) {
       this.coordLog.update((l) => [...l, 'commit']);
-      this.note(0, 'escribe commit', 'ok');
-      this.logEv('<strong>Fase 2</strong>: todos votaron SÍ → el coordinador escribe <code>commit</code> y lo comunica.');
+      this.note(0, 'writeCommit', 'ok');
+      this.logEv((t) => t.allYes);
       for (const p of this.parts()) {
         if (p.alive && p.state === 'ready') this.send(0, p.id, 'COMMIT');
       }
       this.result.set('commit');
     } else {
       this.coordLog.update((l) => [...l, 'abort']);
-      this.note(0, 'escribe abort', 'bad');
-      this.logEv('<strong>Fase 2</strong>: hubo al menos un NO (o timeout) → ABORT global. Los READY hacen rollback.');
+      this.note(0, 'writeAbort', 'bad');
+      this.logEv((t) => t.someNo);
       for (const p of this.parts()) {
         if (p.alive && p.state === 'ready') this.send(0, p.id, 'ABORT');
       }
@@ -798,8 +928,8 @@ export class TwophaseDetail implements OnDestroy {
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   reset(): void {
@@ -812,7 +942,7 @@ export class TwophaseDetail implements OnDestroy {
     this.parts.set(this.fresh());
     this.wires.set([]);
     this.result.set(null);
-    this.events.set([]);
+    this.log.set([]);
     this.hist.set([]);
     this.hev.set([]);
     this.hbars.set([]);

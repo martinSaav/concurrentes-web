@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Edge {
   from: string;
@@ -40,6 +42,108 @@ const PRESETS: Record<string, Edge[]> = {
   ],
 };
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Grafo de espera: buscar el ciclo',
+  caption:
+    'Click en un <strong>proceso</strong> y luego en un <strong>recurso</strong> (o al revés) para crear o borrar una arista.',
+  sample: 'Grafo de ejemplo',
+  presetDeadlock: 'Deadlock clásico',
+  presetOk: 'Sin deadlock',
+  presetBig: 'Ciclo de 4',
+  clear: 'Limpiar',
+  legend: 'leyenda',
+  legendItems: [
+    '<span class="k circle"></span> proceso',
+    '<span class="k square"></span> recurso',
+    '<span class="k circle wait"></span> proceso <em>bloqueado</em> (espera)',
+    '<span class="k circle cyc"></span> en el <em>ciclo</em>: deadlock',
+    '<span class="k line wait"></span> P→R: <em>espera</em> el recurso',
+    '<span class="k line"></span> R→P: <em>asignado</em> al proceso',
+  ],
+  edgeChasing: 'edge chasing (distribuido)',
+  edgeNote:
+    'Nadie ve el grafo completo: cada nodo conoce solo sus aristas. Un proceso bloqueado manda un <strong>probe</strong> al que tiene el recurso, y este lo reenvía. <strong>Si el probe vuelve al que lo lanzó, hay ciclo.</strong>',
+  launch: 'Lanzar probe',
+  state: 'estado',
+  edges: 'aristas',
+  blocked: 'procesos bloqueados',
+  yes: 'SÍ',
+  no: 'no',
+  cycle: 'ciclo',
+  idle:
+    'Un <strong>ciclo</strong> en este grafo es exactamente la <strong>espera circular</strong> de Coffman: cada uno retiene algo que el siguiente necesita. Probá los presets, o armá tu propio grafo.',
+  selected: (n: string, proc: boolean) =>
+    `Seleccionaste <strong>${n}</strong>. Ahora clickeá ${proc ? 'un recurso (R) para decir que lo espera' : 'un proceso (P) para asignárselo'}.`,
+  removed: (a: string, b: string) => `Borrada la arista ${a} → ${b}.`,
+  waits: (p: string, r: string) => `<strong>${p} espera ${r}</strong>: se bloquea hasta que se libere.`,
+  holds: (p: string, r: string) => `<strong>${p} tiene ${r}</strong>: el recurso le está asignado.`,
+  deadlock: (c: string) =>
+    `<strong>Deadlock</strong>: hay un ciclo <code>${c}</code>. Cada uno retiene algo que el siguiente necesita — la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
+  presetCycle: (c: string) =>
+    `Ciclo <code>${c}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`,
+  presetNoCycle: 'Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
+  cleared: 'Grafo vacío. Armá el tuyo: click en un proceso y después en un recurso.',
+  nowhere: (o: string) => `El probe de ${o} no tiene a quién seguir: no está esperando a nadie.`,
+  launched: (o: string) => `<strong>${o}</strong> lanza un probe siguiendo su cadena de espera…`,
+  back: (o: string) =>
+    `El probe <strong>volvió a ${o}</strong>, que fue quien lo lanzó → hay un <strong>ciclo</strong>: deadlock confirmado. Así se detecta sin que nadie conozca el grafo completo.`,
+  stopped: (n: string) =>
+    `El probe llegó a <strong>${n}</strong> y ahí se corta la cadena (nadie más está esperando). <strong>No hay ciclo</strong> → no hay deadlock.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Wait-for graph: find the cycle',
+  caption:
+    'Click a <strong>process</strong> and then a <strong>resource</strong> (or the other way round) to add or remove an edge.',
+  sample: 'Sample graph',
+  presetDeadlock: 'Classic deadlock',
+  presetOk: 'No deadlock',
+  presetBig: '4-cycle',
+  clear: 'Clear',
+  legend: 'legend',
+  legendItems: [
+    '<span class="k circle"></span> process',
+    '<span class="k square"></span> resource',
+    '<span class="k circle wait"></span> <em>blocked</em> process (waiting)',
+    '<span class="k circle cyc"></span> in the <em>cycle</em>: deadlock',
+    '<span class="k line wait"></span> P→R: <em>waits for</em> the resource',
+    '<span class="k line"></span> R→P: <em>assigned</em> to the process',
+  ],
+  edgeChasing: 'edge chasing (distributed)',
+  edgeNote:
+    'Nobody sees the whole graph: each node only knows its own edges. A blocked process sends a <strong>probe</strong> to whoever holds the resource, and that one forwards it. <strong>If the probe comes back to the one that sent it, there is a cycle.</strong>',
+  launch: 'Send probe',
+  state: 'state',
+  edges: 'edges',
+  blocked: 'blocked processes',
+  yes: 'YES',
+  no: 'no',
+  cycle: 'cycle',
+  idle:
+    "A <strong>cycle</strong> in this graph is exactly Coffman's <strong>circular wait</strong>: each one holds something the next one needs. Try the presets, or build your own graph.",
+  selected: (n, proc) =>
+    `You selected <strong>${n}</strong>. Now click ${proc ? 'a resource (R) to say it waits for it' : 'a process (P) to assign it'}.`,
+  removed: (a, b) => `Removed the edge ${a} → ${b}.`,
+  waits: (p, r) => `<strong>${p} waits for ${r}</strong>: it blocks until it is released.`,
+  holds: (p, r) => `<strong>${p} holds ${r}</strong>: the resource is assigned to it.`,
+  deadlock: (c) =>
+    `<strong>Deadlock</strong>: there is a cycle <code>${c}</code>. Each one holds something the next one needs — Coffman's <strong>circular wait</strong>. To break it you have to abort someone (the "victim") or take the resource away.`,
+  presetCycle: (c) =>
+    `Cycle <code>${c}</code>: deadlock. Try removing an edge (click its two nodes) to break it.`,
+  presetNoCycle: 'No cycles: no deadlock. Every process can eventually make progress.',
+  cleared: 'Empty graph. Build your own: click a process and then a resource.',
+  nowhere: (o) => `${o}'s probe has nobody to follow: it isn't waiting for anyone.`,
+  launched: (o) => `<strong>${o}</strong> sends a probe along its wait chain…`,
+  back: (o) =>
+    `The probe <strong>came back to ${o}</strong>, the one that sent it → there is a <strong>cycle</strong>: deadlock confirmed. That's how it is detected without anyone knowing the whole graph.`,
+  stopped: (n) =>
+    `The probe reached <strong>${n}</strong> and the chain stops there (nobody else is waiting). <strong>No cycle</strong> → no deadlock.`,
+};
+
+type Text = typeof ES;
+
 /**
  * Grafo de espera de recursos: P→R significa "el proceso espera ese recurso",
  * R→P significa "el recurso está asignado a ese proceso". Un CICLO = deadlock.
@@ -53,18 +157,16 @@ const PRESETS: Record<string, Edge[]> = {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Grafo de espera: buscar el ciclo</div>
-          <div class="caption">
-            Click en un <strong>proceso</strong> y luego en un <strong>recurso</strong> (o al revés) para crear o borrar una arista.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
-          <div class="seg" role="group" aria-label="Grafo de ejemplo">
-            <button type="button" [class.on]="presetId() === 'deadlock'" (click)="preset('deadlock')">Deadlock clásico</button>
-            <button type="button" [class.on]="presetId() === 'ok'" (click)="preset('ok')">Sin deadlock</button>
-            <button type="button" [class.on]="presetId() === 'big'" (click)="preset('big')">Ciclo de 4</button>
+          <div class="seg" role="group" [attr.aria-label]="t().sample">
+            <button type="button" [class.on]="presetId() === 'deadlock'" (click)="preset('deadlock')">{{ t().presetDeadlock }}</button>
+            <button type="button" [class.on]="presetId() === 'ok'" (click)="preset('ok')">{{ t().presetOk }}</button>
+            <button type="button" [class.on]="presetId() === 'big'" (click)="preset('big')">{{ t().presetBig }}</button>
           </div>
-          <button type="button" class="btn" (click)="clear()"><app-icon name="reset" /> Limpiar</button>
+          <button type="button" class="btn" (click)="clear()"><app-icon name="reset" /> {{ t().clear }}</button>
         </div>
       </div>
 
@@ -116,35 +218,28 @@ const PRESETS: Record<string, Edge[]> = {
 
         <div class="side">
           <div class="panel">
-            <div class="p-title">leyenda</div>
-            <div class="lg"><span class="k circle"></span> proceso</div>
-            <div class="lg"><span class="k square"></span> recurso</div>
-            <div class="lg"><span class="k circle wait"></span> proceso <em>bloqueado</em> (espera)</div>
-            <div class="lg"><span class="k circle cyc"></span> en el <em>ciclo</em>: deadlock</div>
-            <div class="lg"><span class="k line wait"></span> P→R: <em>espera</em> el recurso</div>
-            <div class="lg"><span class="k line"></span> R→P: <em>asignado</em> al proceso</div>
+            <div class="p-title">{{ t().legend }}</div>
+            @for (item of t().legendItems; track $index) {
+              <div class="lg" [innerHTML]="item"></div>
+            }
           </div>
 
           <div class="panel">
-            <div class="p-title">edge chasing (distribuido)</div>
-            <div class="p-note">
-              Nadie ve el grafo completo: cada nodo conoce solo sus aristas. Un proceso
-              bloqueado manda un <strong>probe</strong> al que tiene el recurso, y este lo
-              reenvía. <strong>Si el probe vuelve al que lo lanzó, hay ciclo.</strong>
-            </div>
+            <div class="p-title">{{ t().edgeChasing }}</div>
+            <div class="p-note" [innerHTML]="t().edgeNote"></div>
             <button type="button" class="btn primary probe" (click)="launchProbe()" [disabled]="running() || blockedProcs().length === 0">
-              <app-icon name="play" /> Lanzar probe
+              <app-icon name="play" /> {{ t().launch }}
             </button>
           </div>
 
           <div class="panel">
-            <div class="p-title">estado</div>
-            <div class="cmp"><span>aristas</span><strong>{{ edges().length }}</strong></div>
-            <div class="cmp"><span>procesos bloqueados</span><strong>{{ blockedProcs().length }}</strong></div>
+            <div class="p-title">{{ t().state }}</div>
+            <div class="cmp"><span>{{ t().edges }}</span><strong>{{ edges().length }}</strong></div>
+            <div class="cmp"><span>{{ t().blocked }}</span><strong>{{ blockedProcs().length }}</strong></div>
             <div class="cmp">
               <span>deadlock</span>
               <strong [class.bad-t]="cycle().length > 0" [class.ok-t]="cycle().length === 0">
-                {{ cycle().length > 0 ? 'SÍ' : 'no' }}
+                {{ cycle().length > 0 ? t().yes : t().no }}
               </strong>
             </div>
           </div>
@@ -152,16 +247,11 @@ const PRESETS: Record<string, Edge[]> = {
       </div>
 
       @if (cycle().length > 0) {
-        <div class="alert"><span class="chip dead">DEADLOCK</span> ciclo: {{ cycleLabel() }}</div>
+        <div class="alert"><span class="chip dead">DEADLOCK</span> {{ t().cycle }}: {{ cycleLabel() }}</div>
       }
 
       <div class="status" [class.idle]="!msg()">
-        @if (msg(); as m) {
-          <span [innerHTML]="m"></span>
-        } @else {
-          Un <strong>ciclo</strong> en este grafo es exactamente la <strong>espera circular</strong> de
-          Coffman: cada uno retiene algo que el siguiente necesita. Probá los presets, o armá tu propio grafo.
-        }
+        <span [innerHTML]="statusMsg()"></span>
       </div>
     </div>
   `,
@@ -206,7 +296,15 @@ export class WaitgraphDetail implements OnDestroy {
 
   readonly edges = signal<Edge[]>(PRESETS['deadlock']);
   readonly selected = signal<string | null>(null);
-  readonly msg = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    const m = this.msg();
+    return m ? m(t) : t.idle;
+  });
   readonly probe = signal<Probe | null>(null);
   readonly running = signal(false);
   /** preset cargado (se apaga en cuanto editás el grafo) */
@@ -319,9 +417,8 @@ export class WaitgraphDetail implements OnDestroy {
     const sel = this.selected();
     if (sel === null) {
       this.selected.set(n);
-      this.msg.set(
-        `Seleccionaste <strong>${n}</strong>. Ahora clickeá ${this.isProc(n) ? 'un recurso (R) para decir que lo espera' : 'un proceso (P) para asignárselo'}.`,
-      );
+      const proc = this.isProc(n);
+      this.msg.set((t) => t.selected(n, proc));
       return;
     }
     if (sel === n) {
@@ -339,14 +436,11 @@ export class WaitgraphDetail implements OnDestroy {
     this.presetId.set(null);
     if (exists) {
       this.edges.update((es) => es.filter((e) => !(e.from === sel && e.to === n)));
-      this.msg.set(`Borrada la arista ${sel} → ${n}.`);
+      this.msg.set((t) => t.removed(sel, n));
     } else {
       this.edges.update((es) => [...es, { from: sel, to: n }]);
-      this.msg.set(
-        this.isProc(sel)
-          ? `<strong>${sel} espera ${n}</strong>: se bloquea hasta que se libere.`
-          : `<strong>${n} tiene ${sel}</strong>: el recurso le está asignado.`,
-      );
+      const proc = this.isProc(sel);
+      this.msg.set((t) => (proc ? t.waits(sel, n) : t.holds(n, sel)));
     }
     this.selected.set(null);
     this.checkCycle();
@@ -355,9 +449,8 @@ export class WaitgraphDetail implements OnDestroy {
   private checkCycle(): void {
     const c = this.cycle();
     if (c.length > 0) {
-      this.msg.set(
-        `<strong>Deadlock</strong>: hay un ciclo <code>${[...c, c[0]].join(' → ')}</code>. Cada uno retiene algo que el siguiente necesita — la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
-      );
+      const label = [...c, c[0]].join(' → ');
+      this.msg.set((t) => t.deadlock(label));
     }
   }
 
@@ -367,11 +460,8 @@ export class WaitgraphDetail implements OnDestroy {
     this.edges.set([...PRESETS[k]]);
     this.selected.set(null);
     const c = this.cycle();
-    this.msg.set(
-      c.length > 0
-        ? `Ciclo <code>${[...c, c[0]].join(' → ')}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`
-        : 'Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
-    );
+    const label = c.length > 0 ? [...c, c[0]].join(' → ') : null;
+    this.msg.set((t) => (label ? t.presetCycle(label) : t.presetNoCycle));
   }
 
   clear(): void {
@@ -379,7 +469,7 @@ export class WaitgraphDetail implements OnDestroy {
     this.presetId.set(null);
     this.edges.set([]);
     this.selected.set(null);
-    this.msg.set('Grafo vacío. Armá el tuyo: click en un proceso y después en un recurso.');
+    this.msg.set((t) => t.cleared);
   }
 
   /* --- edge chasing --- */
@@ -400,13 +490,13 @@ export class WaitgraphDetail implements OnDestroy {
       cur = next;
     }
     if (path.length < 2) {
-      this.msg.set(`El probe de ${origin} no tiene a quién seguir: no está esperando a nadie.`);
+      this.msg.set((t) => t.nowhere(origin));
       return;
     }
     this.probe.set({ path, idx: 0, t: 0, origin });
     this.running.set(true);
     this.lastTs = performance.now();
-    this.msg.set(`<strong>${origin}</strong> lanza un probe siguiendo su cadena de espera…`);
+    this.msg.set((t) => t.launched(origin));
     this.rafId = requestAnimationFrame(this.tick);
   }
 
@@ -425,13 +515,10 @@ export class WaitgraphDetail implements OnDestroy {
         this.probe.set({ ...p, idx: nextIdx - 1, t: 1 });
         this.running.set(false);
         if (arrived === p.origin) {
-          this.msg.set(
-            `El probe <strong>volvió a ${p.origin}</strong>, que fue quien lo lanzó → hay un <strong>ciclo</strong>: deadlock confirmado. Así se detecta sin que nadie conozca el grafo completo.`,
-          );
+          const o = p.origin;
+          this.msg.set((t) => t.back(o));
         } else {
-          this.msg.set(
-            `El probe llegó a <strong>${arrived}</strong> y ahí se corta la cadena (nadie más está esperando). <strong>No hay ciclo</strong> → no hay deadlock.`,
-          );
+          this.msg.set((t) => t.stopped(arrived));
         }
         setTimeout(() => this.probe.set(null), 1200);
         return;
