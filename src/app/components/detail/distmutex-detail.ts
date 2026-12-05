@@ -1,355 +1,650 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type DMode = 'central' | 'token';
+type View = 'seq' | 'topo';
 type CState = 'idle' | 'want' | 'cs';
+type MsgType = 'REQ' | 'GRANT' | 'REL' | 'TOKEN';
 
 interface Peer {
   id: number;
   alive: boolean;
   state: CState;
-  t: number;
-  dur: number;
 }
 
-interface Wire {
+interface Msg {
   from: number;
   to: number;
-  t: number;
-  dur: number;
-  type: 'REQ' | 'GRANT' | 'REL' | 'TOKEN';
+  type: MsgType;
+}
+
+/** una fila del diagrama de secuencia: un mensaje entregado o un evento local de un nodo */
+interface Row {
+  id: number;
+  kind: 'msg' | 'local';
+  from: number;
+  to: number;
+  type?: MsgType;
+  lost?: boolean;
+  text: string;
+  states: CState[];
+  alive: boolean[];
 }
 
 const N = 5;
-const COLORS = ['#f0883e', '#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
+const VISIBLE = 9; // filas visibles del diagrama de secuencia
+const ROW_H = 34;
+const TOP = 56; // debajo de los encabezados de cada nodo
+const SEQ_W = 640;
+const SEQ_H = TOP + VISIBLE * ROW_H + 12;
+const STEP_MS = 1100;
+
+const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', REL: 'RELEASE', TOKEN: 'TOKEN' };
 
 /**
- * Exclusión mutua distribuida (centralizedmutex.rs / tokenring.rs):
- * coordinador con cola de pedidos vs token que circula. Matá al coordinador
- * (SPOF) o a un nodo con el token en camino (token perdido).
+ * Exclusión mutua distribuida (centralizedmutex.rs / tokenring.rs), paso a paso:
+ * cada paso entrega un mensaje o es un evento local, y queda como una fila del
+ * diagrama de secuencia (el formato de los finales). La vista de topología muestra
+ * el mismo estado sobre la red. Se puede tirar al coordinador (SPOF) o al nodo que
+ * tiene el token (token perdido).
  */
 @Component({
   selector: 'app-distmutex-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🔐 Exclusión mutua distribuida: coordinador vs token ring</div>
+          <div class="title">Exclusión mutua distribuida: coordinador vs token ring</div>
           <div class="caption">
-            Click en un nodo: le da ganas de entrar a la CS. Click largo mental: pensá qué pasa si se muere el que más importa.
+            Cada paso es un mensaje o un evento de un nodo. Click en un nodo: quiere entrar a la sección crítica.
+            Click en {{ mode() === 'central' ? 'el coordinador' : 'el nodo que tiene el token' }}: se cae.
           </div>
         </div>
-        <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="mode() === 'central'" (click)="setMode('central')">🎖 centralizado</button>
-            <button class="mode" [class.on]="mode() === 'token'" (click)="setMode('token')">💍 token ring</button>
-          </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+      </div>
+
+      <div class="toolbar">
+        <button type="button" class="btn primary" (click)="toggleRun()">
+          @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+        </button>
+        <button type="button" class="btn" (click)="step()" [disabled]="running()">
+          <app-icon name="next" /> Paso
+        </button>
+        <button type="button" class="btn" (click)="reset()">
+          <app-icon name="reset" /> Reiniciar
+        </button>
+        <div class="seg" role="group" aria-label="Algoritmo">
+          <button type="button" [class.on]="mode() === 'central'" [attr.aria-pressed]="mode() === 'central'" (click)="setMode('central')">Centralizado</button>
+          <button type="button" [class.on]="mode() === 'token'" [attr.aria-pressed]="mode() === 'token'" (click)="setMode('token')">Token ring</button>
         </div>
       </div>
 
       <div class="board">
-        <div class="arena">
-          <svg viewBox="0 0 100 100">
-            <!-- cableado -->
-            @if (mode() === 'central') {
-              @for (i of clientIds; track i) {
-                <line [attr.x1]="cx(0)" [attr.y1]="cy(0)" [attr.x2]="cx(i)" [attr.y2]="cy(i)" class="edge" />
-              }
-            } @else {
-              @for (p of peers(); track p.id) {
-                <line [attr.x1]="cx(p.id)" [attr.y1]="cy(p.id)"
-                      [attr.x2]="cx((p.id + 1) % count)" [attr.y2]="cy((p.id + 1) % count)" class="edge" />
-              }
-            }
+        <div class="stage">
+          <div class="tabs" role="tablist" aria-label="Vista">
+            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
+            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+          </div>
 
-            <!-- mensajes / token -->
-            @for (w of wires(); track $index) {
-              @if (w.type === 'TOKEN') {
-                <g>
-                  <circle [attr.cx]="wx(w)" [attr.cy]="wy(w)" r="3.2" fill="#ffd54f" stroke="#0d1117" stroke-width="0.7" />
-                  <text [attr.x]="wx(w)" [attr.y]="wy(w) + 1.2" text-anchor="middle" font-size="3.2" fill="#0d1117" font-weight="800">T</text>
+          <div class="scroll">
+          @if (view() === 'seq') {
+            <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + seqH">
+              <defs>
+                <marker id="dm-h-REQ" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#9aa7b5" /></marker>
+                <marker id="dm-h-REL" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#9aa7b5" /></marker>
+                <marker id="dm-h-GRANT" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#4c8dff" /></marker>
+                <marker id="dm-h-TOKEN" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#f0c674" /></marker>
+              </defs>
+
+              <!-- líneas de vida -->
+              @for (c of columns(); track c.id) {
+                <line [attr.x1]="c.x" [attr.x2]="c.x" y1="44" [attr.y2]="seqH - 6" class="lifeline" />
+              }
+
+              <!-- barras de estado: en la CS (llena) o esperando (fina) -->
+              @for (b of bars(); track $index) {
+                <rect [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="rowH" [attr.class]="'bar ' + b.cls" />
+              }
+
+              <!-- filas -->
+              @for (r of seqRows(); track r.id) {
+                <g [class.fresh]="r.fresh">
+                  @if (r.kind === 'msg') {
+                    <g class="shaft" [style.transform-origin]="r.origin">
+                      <line [attr.x1]="r.x1" [attr.x2]="r.x2" [attr.y1]="r.y" [attr.y2]="r.y" [attr.class]="'msg ' + r.cls"
+                            [attr.marker-end]="r.lost ? null : 'url(#dm-h-' + r.type + ')'" />
+                    </g>
+                    @if (r.lost) {
+                      <text [attr.x]="r.x2" [attr.y]="r.y + 5" text-anchor="middle" class="lost-x">×</text>
+                    }
+                    <text [attr.x]="r.lx" [attr.y]="r.y - 7" text-anchor="middle" [attr.class]="'mlabel ' + r.cls">
+                      <tspan class="num">{{ r.id }}</tspan> {{ r.typeLabel }}
+                    </text>
+                  } @else {
+                    <circle [attr.cx]="r.x1" [attr.cy]="r.y" r="4" class="ev-dot" />
+                    <text [attr.x]="r.tx" [attr.y]="r.y + 4" [attr.text-anchor]="r.anchor" class="ev-text">{{ r.short }}</text>
+                  }
                 </g>
-              } @else {
-                <g>
-                  <circle [attr.cx]="wx(w)" [attr.cy]="wy(w)" r="2.4" [attr.fill]="wireColor(w)" />
-                  <text [attr.x]="wx(w)" [attr.y]="wy(w) - 4" text-anchor="middle" font-size="3" [attr.fill]="wireColor(w)">
-                    {{ w.type }}
-                  </text>
+              }
+
+              <!-- encabezados (clickeables) -->
+              @for (c of columns(); track c.id) {
+                <g class="head-node" role="button" tabindex="0" [attr.aria-label]="nodeAction(c.id)"
+                   (click)="clickNode(c.id)" (keydown.enter)="clickNode(c.id)" (keydown.space)="clickNode(c.id); $event.preventDefault()">
+                  <rect [attr.x]="c.x - 48" y="8" width="96" height="34" rx="7" [attr.class]="'hn ' + nodeCls(c.id)" />
+                  <text [attr.x]="c.x" y="30" text-anchor="middle" [attr.class]="'hn-t ' + nodeCls(c.id)">{{ c.label }}</text>
                 </g>
               }
-            }
 
-            <!-- nodos -->
-            @for (p of peers(); track p.id) {
-              <g class="node" (click)="clickNode(p.id)">
-                <circle [attr.cx]="cx(p.id)" [attr.cy]="cy(p.id)" r="8.5"
-                        [attr.fill]="nodeFill(p)"
-                        [attr.stroke]="p.alive ? colors[p.id] : '#5c3a3e'" stroke-width="1.5" />
-                <text [attr.x]="cx(p.id)" [attr.y]="cy(p.id) - 0.5" text-anchor="middle" font-size="4.6" fill="#e6e9f0" font-weight="800">
-                  {{ nodeLabel(p) }}
+              @if (rows().length === 0) {
+                <text [attr.x]="seqW / 2" [attr.y]="TOP + 60" text-anchor="middle" class="empty">
+                  Tocá Paso o Reproducir: cada paso agrega una fila.
                 </text>
-                <text [attr.x]="cx(p.id)" [attr.y]="cy(p.id) + 5" text-anchor="middle" font-size="3.4" fill="#9aa4bf">
-                  {{ nodeSub(p) }}
+              }
+            </svg>
+          } @else {
+            <svg class="topo" viewBox="0 0 480 260">
+              <defs>
+                <marker id="dm-t-req" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#9aa7b5" /></marker>
+                <marker id="dm-t-grant" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#4c8dff" /></marker>
+                <marker id="dm-t-token" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#f0c674" /></marker>
+              </defs>
+              @for (e of edges(); track $index) {
+                <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" />
+              }
+              @if (lastArrow(); as a) {
+                <line [attr.x1]="a.x1" [attr.y1]="a.y1" [attr.x2]="a.x2" [attr.y2]="a.y2" [attr.class]="'msg ' + a.cls"
+                      [attr.marker-end]="a.lost ? null : 'url(#dm-t-' + a.cls + ')'" />
+                <text [attr.x]="a.lx" [attr.y]="a.ly" [attr.text-anchor]="a.anchor" [attr.class]="'mlabel ' + a.cls">
+                  <tspan class="num">{{ a.id }}</tspan> {{ a.typeLabel }}
                 </text>
-                @if (mode() === 'token' && tokenAt() === p.id) {
-                  <g>
-                    <circle [attr.cx]="cx(p.id)" [attr.cy]="cy(p.id) - 12" r="3.4"
-                            fill="#ffd54f" stroke="#0d1117" stroke-width="0.7" />
-                    <text [attr.x]="cx(p.id)" [attr.y]="cy(p.id) - 10.7" text-anchor="middle"
-                          font-size="3.4" fill="#0d1117" font-weight="800">T</text>
-                  </g>
-                }
-              </g>
-            }
-          </svg>
-
-          @if (mode() === 'central' && !peers()[0].alive) {
-            <div class="banner">💀 el coordinador es un <strong>single point of failure</strong>: nadie entra a la CS</div>
+              }
+              @for (n of topoNodes(); track n.id) {
+                <g class="head-node" role="button" tabindex="0" [attr.aria-label]="nodeAction(n.id)"
+                   (click)="clickNode(n.id)" (keydown.enter)="clickNode(n.id)" (keydown.space)="clickNode(n.id); $event.preventDefault()">
+                  <rect [attr.x]="n.x - 48" [attr.y]="n.y - 21" width="96" height="42" rx="8" [attr.class]="'hn ' + nodeCls(n.id)" />
+                  <text [attr.x]="n.x" [attr.y]="n.y - 3" text-anchor="middle" [attr.class]="'hn-t ' + nodeCls(n.id)">{{ n.label }}</text>
+                  <text [attr.x]="n.x" [attr.y]="n.y + 12" text-anchor="middle" [attr.class]="'hn-s ' + nodeCls(n.id)">{{ n.sub }}</text>
+                  @if (mode() === 'token' && tokenAt() === n.id) {
+                    <rect [attr.x]="n.x + 36" [attr.y]="n.y - 30" width="22" height="18" rx="9" class="tok" />
+                    <text [attr.x]="n.x + 47" [attr.y]="n.y - 17" text-anchor="middle" class="tok-t">T</text>
+                  }
+                </g>
+              }
+            </svg>
           }
-          @if (mode() === 'token' && tokenLost()) {
-            <div class="banner">
-              🎫💀 <strong>token perdido</strong> (murió quien lo tenía) — sin token no hay CS
-              <button class="regen" (click)="regenToken()">regenerar token</button>
+          </div>
+
+          @if (alert(); as al) {
+            <div class="alert" role="status">
+              <span>{{ al }}</span>
+              @if (mode() === 'token' && tokenLost()) {
+                <button type="button" class="btn small" (click)="regenToken()">Regenerar token</button>
+              }
             </div>
           }
         </div>
 
-        <div class="side">
-          <div class="panel">
-            <div class="p-title">métricas</div>
-            <div class="cmp"><span class="cmp-mode">accesos a la CS</span><span class="cmp-val">{{ csCount() }}</span></div>
-            <div class="cmp"><span class="cmp-mode">mensajes totales</span><span class="cmp-val">{{ msgCount() }}</span></div>
-            <div class="cmp"><span class="cmp-mode">msgs / acceso</span><span class="cmp-val">{{ msgsPerCs() }}</span></div>
-            @if (mode() === 'token') {
-              <div class="cmp"><span class="cmp-mode">hops del token en vano</span><span class="cmp-val">{{ idleHops() }}</span></div>
-            }
+        <aside class="side">
+          <div class="stats">
+            <div class="stat"><div class="s-k">Accesos</div><div class="s-v">{{ csCount() }}</div></div>
+            <div class="stat"><div class="s-k">Mensajes</div><div class="s-v">{{ msgCount() }}</div></div>
             @if (mode() === 'central') {
-              <div class="cmp"><span class="cmp-mode">cola del coordinador</span><span class="cmp-val">{{ queueView() }}</span></div>
+              <div class="stat"><div class="s-k">Msgs / acceso</div><div class="s-v">{{ msgsPerCs() }}</div></div>
+            } @else {
+              <div class="stat"><div class="s-k">Pases en vano</div><div class="s-v">{{ idleHops() }}</div></div>
             }
           </div>
-          <div class="panel">
-            <div class="p-title">comparación</div>
-            <div class="p-note" [innerHTML]="modeNote()"></div>
-          </div>
-        </div>
-      </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
-          Presioná ▶ y clickeá nodos para que pidan la sección crítica.
-          En centralizado, probá matar al 🎖. En token ring, matá al que tiene el 🎫.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
+          <div class="panel">
+            @if (mode() === 'central') {
+              <div class="p-title">Cola del coordinador</div>
+              @if (queue().length === 0) {
+                <div class="muted">vacía</div>
+              } @else {
+                <div class="chips">
+                  @for (q of queue(); track q; let i = $index) {
+                    <span class="chip want"><b>{{ i + 1 }}</b> N{{ q }}</span>
+                  }
+                </div>
+              }
+              <div class="muted small">En la CS: {{ holderView() }}</div>
+            } @else {
+              <div class="p-title">Token</div>
+              <div class="muted">{{ tokenLost() ? 'perdido' : tokenAt() === null ? 'viajando' : 'en N' + tokenAt() }}</div>
+            }
+          </div>
+
+          <div class="panel">
+            <div class="p-title">Registro</div>
+            <ol class="log">
+              @if (rows().length === 0) {
+                <li class="empty-log">Todavía no pasó nada.</li>
+              }
+              @for (r of logRows(); track r.id; let last = $last) {
+                <li [class.now]="last">
+                  <span class="l-n">{{ r.id }}</span>
+                  <span>{{ r.text }}</span>
+                </li>
+              }
+            </ol>
+          </div>
+
+          <div class="legend">
+            <span class="chip">LIBRE</span>
+            <span class="chip want">ESPERANDO</span>
+            <span class="chip act">EN LA CS</span>
+            <span class="chip dead">CAÍDO</span>
+          </div>
+          <div class="note">
+            @if (mode() === 'central') {
+              <b>Centralizado</b>: 3 mensajes por acceso (REQUEST, GRANT, RELEASE) y cola FIFO justa.
+              Pero el coordinador es cuello de botella y <b>single point of failure</b>.
+            } @else {
+              <b>Token ring</b>: entra solo quien tiene el token, sin coordinador.
+              Pero el token circula <b>aunque nadie quiera entrar</b>, y si se cae quien lo tiene hay que detectarlo y regenerarlo sin que queden dos.
+            }
+          </div>
+        </aside>
       </div>
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; color: #fff; }
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .toolbar .seg { margin-left: auto; }
 
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 330px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; }
-    .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .edge { stroke: #39445f; stroke-width: 0.4; stroke-dasharray: 1.4 1.4; }
-    .node { cursor: pointer; }
-    .banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid #ef5350; color: #ef9a9a; border-radius: 9px; padding: 5px 12px; font-size: 0.74rem; font-weight: 600; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
-    .banner strong { color: #ef9a9a; }
-    .regen { background: #2ea043; border: none; color: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 0.68rem; font-weight: 700; }
+    .stage { flex: 1; padding-bottom: 8px; }
+    /* el panel crece con el registro de la derecha: el diagrama queda centrado, no pegado arriba */
+    .scroll { flex: 1; display: flex; align-items: center; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+    .tabs button { background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); padding: 4px 8px 6px; cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 600; }
+    .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
+    /* tamaño natural (o apenas más): estirados a todo el ancho quedaban gigantes */
+    .seq, .topo { display: block; width: 100%; height: auto; margin: 0 auto; }
+    .seq { max-width: 660px; }
+    .topo { max-width: 520px; }
 
-    .side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 5px; }
-    .cmp { display: flex; justify-content: space-between; font-size: 0.78rem; padding: 3px 0; gap: 8px; }
-    .cmp-mode { color: var(--text-dim); }
-    .cmp-val { font-family: Consolas, monospace; font-weight: 800; color: var(--text); }
-    .p-note { font-size: 0.7rem; color: var(--text-dim); line-height: 1.55; }
-    .p-note strong { color: var(--text); }
+    .lifeline { stroke: #3a4554; stroke-width: 1.5; stroke-dasharray: 3 5; }
+    .bar.cs { fill: #4c8dff; }
+    .bar.want { fill: #e0a43a; opacity: 0.85; }
+    .bar.dead { fill: var(--st-dead); opacity: 0.55; }
+    .msg { stroke-width: 2; }
+    .msg.req { stroke: #9aa7b5; }
+    .msg.grant { stroke: #4c8dff; stroke-dasharray: 6 5; }
+    .msg.token { stroke: #f0c674; stroke-width: 2.5; }
+    .msg.lost { stroke: var(--st-dead); stroke-dasharray: 3 4; }
+    .mlabel { font-family: Consolas, 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; }
+    .mlabel.req { fill: #c3ccd6; }
+    .mlabel.grant { fill: #7fb0ff; }
+    .mlabel.token { fill: #f0c674; }
+    .mlabel.lost { fill: var(--st-dead-fg); }
+    .mlabel .num { fill: #8b97a6; }
+    .lost-x { fill: var(--st-dead); font-size: 18px; font-weight: 800; }
+    .ev-dot { fill: #e6edf3; }
+    .ev-text { fill: #a8b3c0; font-size: 11px; }
+    /* halo del color del fondo: el texto se lee aunque cruce una línea de vida */
+    .ev-text, .mlabel { paint-order: stroke; stroke: #121820; stroke-width: 3px; stroke-linejoin: round; }
+    .empty { fill: #8b97a6; font-size: 13px; }
 
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
+    .head-node { cursor: pointer; outline: none; }
+    .head-node:focus-visible .hn { stroke: #fff; stroke-width: 2; }
+    .hn { fill: #161c24; stroke: #2f3a48; stroke-width: 1; }
+    .hn.coord { fill: #e6edf3; stroke: #e6edf3; }
+    .hn.want { fill: #241c0c; stroke: #e0a43a; stroke-dasharray: 4 3; stroke-width: 1.5; }
+    .hn.cs { fill: #13254a; stroke: #4c8dff; stroke-width: 2; }
+    .hn.dead { fill: #2a1518; stroke: var(--st-dead); stroke-dasharray: 3 3; }
+    .hn-t { fill: #e6edf3; font-size: 13px; font-weight: 700; }
+    .hn-t.coord { fill: #0f1419; }
+    .hn-t.dead { fill: var(--st-dead-fg); }
+    .hn-s { fill: #8b97a6; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; }
+    .hn-s.coord { fill: #7a5200; font-family: Consolas, monospace; letter-spacing: 0; }
+    .hn-s.want { fill: #f0c674; }
+    .hn-s.cs { fill: #9cc0ff; }
+    .hn-s.dead { fill: var(--st-dead-fg); }
+    .edge { stroke: #2f3a48; stroke-width: 1.5; stroke-dasharray: 2 5; }
+    .tok { fill: #f0c674; }
+    .tok-t { fill: #0f1419; font-size: 11px; font-weight: 800; }
 
-    @media (max-width: 720px) {
+    /* la fila nueva entra animada: la flecha crece desde quien manda */
+    .fresh .shaft { transform-box: fill-box; animation: dm-grow 0.45s ease-out both; }
+    .fresh { animation: dm-fade 0.3s ease-out both; }
+    @keyframes dm-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    @keyframes dm-fade { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .fresh, .fresh .shaft { animation: none; } }
+
+    .side { width: 270px; flex-shrink: 0; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .muted { color: var(--text-dim); font-size: 0.8rem; }
+    .muted.small { font-size: 0.74rem; margin-top: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    /* alto fijo: el widget no cambia de tamaño mientras corre. Lo más nuevo queda abajo
+       y lo viejo se corta arriba (sigue completo en el diagrama de secuencia) */
+    .log { list-style: none; margin: 0; padding: 0; height: 196px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+    .log li.empty-log { margin-bottom: auto; }
+    .log li { flex-shrink: 0; display: flex; gap: 8px; padding: 3px 6px; margin: 0 -6px; border-radius: 5px; font-size: 0.74rem; line-height: 1.35; color: var(--text-dim); }
+    .log li.now { background: #1d2635; color: var(--text); }
+    .l-n { font-family: Consolas, monospace; color: #8b97a6; min-width: 18px; text-align: right; }
+    .note { font-size: 0.72rem; line-height: 1.5; color: var(--text-dim); }
+    .note b { color: var(--text); }
+
+    @media (max-width: 760px) {
       .board { flex-direction: column; }
       .side { width: 100%; }
+      .toolbar .seg { margin-left: 0; }
+      /* en el celular el diagrama no se achica hasta ser ilegible: se scrollea de costado */
+      .scroll { overflow-x: auto; }
+      .seq { min-width: 560px; }
+      .topo { min-width: 440px; }
     }
   `,
 })
 export class DistmutexDetail implements OnDestroy {
-  readonly count = N;
-  readonly colors = COLORS;
-  readonly clientIds = [1, 2, 3, 4];
+  readonly seqW = SEQ_W;
+  readonly seqH = SEQ_H;
+  readonly rowH = ROW_H;
+  readonly TOP = TOP;
 
   readonly running = signal(false);
   readonly mode = signal<DMode>('central');
+  readonly view = signal<View>('topo');
   readonly peers = signal<Peer[]>(this.fresh());
-  readonly wires = signal<Wire[]>([]);
-  readonly tokenAt = signal<number | null>(null); // token en un nodo (modo token)
+  readonly rows = signal<Row[]>([]);
+  readonly queue = signal<number[]>([]); // cola del coordinador
+  readonly holder = signal<number | null>(null); // a quién le dio la CS el coordinador
+  readonly tokenAt = signal<number | null>(null); // token estacionado en un nodo
   readonly tokenLost = signal(false);
   readonly csCount = signal(0);
   readonly msgCount = signal(0);
   readonly idleHops = signal(0);
-  readonly queue = signal<number[]>([]); // cola del coordinador
-  readonly events = signal<string[]>([]);
 
-  readonly lastEvents = computed(() => this.events().slice(-3));
-  readonly msgsPerCs = computed(() =>
-    this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1),
-  );
-  readonly queueView = computed(() =>
-    this.queue().length === 0 ? 'vacía' : this.queue().map((id) => 'N' + id).join(', '),
-  );
-
-  private holder: number | null = null; // quién tiene la CS otorgada (central)
+  private pending: Msg[] = []; // mensajes enviados que todavía no llegaron
+  private nextId = 1;
   private rafId = 0;
   private lastTs = 0;
-  private tokenPause = 0; // pausa del token en un nodo sin hambre
+  private acc = 0;
+
+  /* ------------------------------------------------------------------ */
+  /* geometría                                                           */
+  /* ------------------------------------------------------------------ */
+
+  /** orden de las columnas: en centralizado el coordinador va al medio */
+  readonly columns = computed(() => {
+    const order = this.mode() === 'central' ? [1, 2, 0, 3, 4] : [0, 1, 2, 3, 4];
+    return order.map((id, k) => ({ id, x: 72 + k * 124, label: this.label(id) }));
+  });
+
+  private colX(id: number): number {
+    return this.columns().find((c) => c.id === id)!.x;
+  }
+
+  readonly seqRows = computed(() => {
+    const all = this.rows();
+    const vis = all.slice(-VISIBLE);
+    const newest = all.length ? all[all.length - 1].id : -1;
+    return vis.map((r, v) => {
+      const y = TOP + v * ROW_H + ROW_H / 2;
+      const xa = this.colX(r.from);
+      const xb = this.colX(r.to);
+      const right = xb > xa;
+      const cls = r.lost ? 'lost' : r.type === 'GRANT' ? 'grant' : r.type === 'TOKEN' ? 'token' : 'req';
+      // en el último nodo de la derecha, el texto del evento va a la izquierda
+      const lastCol = xa >= 72 + 4 * 124;
+      return {
+        ...r,
+        y,
+        x1: r.kind === 'msg' ? xa + (right ? 7 : -7) : xa,
+        x2: right ? xb - 9 : xb + 9,
+        lx: (xa + xb) / 2,
+        origin: right ? 'left center' : 'right center',
+        cls,
+        typeLabel: r.type ? TYPE_LABEL[r.type] + (r.lost ? ' (perdido)' : '') : '',
+        tx: lastCol ? xa - 10 : xa + 10,
+        anchor: lastCol ? 'end' : 'start',
+        short: this.shortText(r),
+        fresh: r.id === newest,
+      };
+    });
+  });
+
+  /** un segmento por fila y nodo: en la CS, esperando o caído */
+  readonly bars = computed(() => {
+    const out: { x: number; y: number; w: number; cls: string }[] = [];
+    this.rows()
+      .slice(-VISIBLE)
+      .forEach((r, v) => {
+        const y = TOP + v * ROW_H;
+        for (const c of this.columns()) {
+          if (!r.alive[c.id]) out.push({ x: c.x - 2, y, w: 4, cls: 'dead' });
+          else if (r.states[c.id] === 'cs') out.push({ x: c.x - 5, y, w: 10, cls: 'cs' });
+          else if (r.states[c.id] === 'want') out.push({ x: c.x - 2, y, w: 4, cls: 'want' });
+        }
+      });
+    return out;
+  });
+
+  private readonly topoPos = computed(() => {
+    if (this.mode() === 'central') {
+      // enlaces horizontales de 80: entra la etiqueta de la flecha sin pisar las cajas
+      return { 0: [240, 130], 1: [240, 34], 2: [64, 130], 3: [240, 226], 4: [416, 130] } as Record<number, number[]>;
+    }
+    const pos: Record<number, number[]> = {};
+    for (let k = 0; k < N; k++) {
+      const a = -Math.PI / 2 + (k * 2 * Math.PI) / N;
+      pos[k] = [240 + 160 * Math.cos(a), 136 + 104 * Math.sin(a)];
+    }
+    return pos;
+  });
+
+  readonly topoNodes = computed(() => {
+    const pos = this.topoPos();
+    const ps = this.peers();
+    return ps.map((p) => ({
+      id: p.id,
+      x: pos[p.id][0],
+      y: pos[p.id][1],
+      label: this.label(p.id),
+      sub: this.subLabel(p),
+    }));
+  });
+
+  readonly edges = computed(() => {
+    const pos = this.topoPos();
+    const pairs = this.mode() === 'central' ? [1, 2, 3, 4].map((i) => [0, i]) : [0, 1, 2, 3, 4].map((i) => [i, (i + 1) % N]);
+    return pairs.map(([a, b]) => ({ x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1] }));
+  });
+
+  /** el último mensaje, dibujado sobre la topología */
+  readonly lastArrow = computed(() => {
+    const r = [...this.rows()].reverse().find((x) => x.kind === 'msg');
+    if (!r) return null;
+    const pos = this.topoPos();
+    const [ax, ay] = pos[r.from];
+    const [bx, by] = pos[r.to];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const ux = (bx - ax) / len;
+    const uy = (by - ay) / len;
+    // recortar en el borde de cada caja (96×42) y separar un poco del enlace
+    const cut = (dx: number, dy: number) => Math.min(48 / Math.max(Math.abs(dx), 0.01), 21 / Math.max(Math.abs(dy), 0.01));
+    const ca = cut(ux, uy) + 4;
+    const cb = cut(ux, uy) + 6;
+    const off = 7;
+    const px = -uy * off;
+    const py = ux * off;
+    return {
+      id: r.id,
+      lost: !!r.lost,
+      cls: r.lost ? 'lost' : r.type === 'GRANT' ? 'grant' : r.type === 'TOKEN' ? 'token' : 'req',
+      // sin "(perdido)": en los enlaces cortos no entra; ya lo dicen el rojo y la falta de punta
+      typeLabel: TYPE_LABEL[r.type!],
+      x1: ax + ux * ca + px,
+      y1: ay + uy * ca + py,
+      x2: bx - ux * cb + px,
+      y2: by - uy * cb + py,
+      // la etiqueta va del lado hacia el que se corrió la flecha, sin taparla
+      lx: (ax + bx) / 2 + px * 2,
+      ly: (ay + by) / 2 + py * 2 + 4,
+      anchor: px > 1 ? 'start' : px < -1 ? 'end' : 'middle',
+    };
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* vistas derivadas                                                    */
+  /* ------------------------------------------------------------------ */
+
+  readonly logRows = computed(() => this.rows().slice(-7));
+  readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', ',')));
+  readonly holderView = computed(() => (this.holder() === null ? 'nadie' : 'N' + this.holder()));
+
+  readonly alert = computed(() => {
+    if (this.mode() === 'central' && !this.peers()[0].alive) {
+      return 'El coordinador está caído: es un single point of failure y nadie puede entrar a la sección crítica.';
+    }
+    if (this.mode() === 'token' && this.tokenLost()) {
+      return 'Token perdido: se cayó el nodo que lo tenía, y sin token nadie entra a la sección crítica.';
+    }
+    return null;
+  });
+
+  label(id: number): string {
+    return this.mode() === 'central' && id === 0 ? 'Coordinador' : 'N' + id;
+  }
+
+  private subLabel(p: Peer): string {
+    if (!p.alive) return 'CAÍDO';
+    if (this.mode() === 'central' && p.id === 0) {
+      return this.queue().length ? 'cola: [' + this.queue().map((q) => 'N' + q).join(', ') + ']' : 'cola vacía';
+    }
+    return p.state === 'cs' ? 'EN LA CS' : p.state === 'want' ? 'ESPERANDO' : 'LIBRE';
+  }
+
+  nodeCls(id: number): string {
+    const p = this.peers()[id];
+    if (!p.alive) return 'dead';
+    if (this.mode() === 'central' && id === 0) return 'coord';
+    return p.state === 'cs' ? 'cs' : p.state === 'want' ? 'want' : '';
+  }
+
+  nodeAction(id: number): string {
+    const p = this.peers()[id];
+    const name = this.label(id);
+    if (!p.alive) return `${name}, caído: click para que vuelva`;
+    if (this.mode() === 'central' && id === 0) return `${name}: click para tirarlo`;
+    if (this.mode() === 'token' && this.tokenAt() === id) return `${name}, tiene el token: click para tirarlo`;
+    return p.state === 'idle' ? `${name}: click para que quiera entrar a la sección crítica` : `${name}`;
+  }
+
+  private shortText(r: Row): string {
+    // el texto corto de un evento local, junto a la línea de vida
+    return r.text.replace(/^(Coordinador|N\d)\s*/, '');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* simulación                                                          */
+  /* ------------------------------------------------------------------ */
 
   private fresh(): Peer[] {
-    return Array.from({ length: N }, (_, id) => ({
-      id,
-      alive: true,
-      state: 'idle' as CState,
-      t: 0,
-      dur: 1500 + Math.random() * 3000,
-    }));
+    return Array.from({ length: N }, (_, id) => ({ id, alive: true, state: 'idle' as CState }));
   }
 
-  /* --- geometría: modo central → 0 en el centro; token → todos en círculo --- */
-  cx(i: number): number {
-    if (this.mode() === 'central') {
-      if (i === 0) return 50;
-      const a = ((i - 1) * Math.PI) / 2 + Math.PI / 4;
-      return 50 + 34 * Math.cos(a);
-    }
-    return 50 + 36 * Math.cos((i * 2 * Math.PI) / N - Math.PI / 2);
-  }
-  cy(i: number): number {
-    if (this.mode() === 'central') {
-      if (i === 0) return 47;
-      const a = ((i - 1) * Math.PI) / 2 + Math.PI / 4;
-      return 47 + 34 * Math.sin(a);
-    }
-    return 50 + 36 * Math.sin((i * 2 * Math.PI) / N - Math.PI / 2);
-  }
-  wx(w: Wire): number {
-    const p = Math.min(w.t / w.dur, 1);
-    return this.cx(w.from) + (this.cx(w.to) - this.cx(w.from)) * p;
-  }
-  wy(w: Wire): number {
-    const p = Math.min(w.t / w.dur, 1);
-    return this.cy(w.from) + (this.cy(w.to) - this.cy(w.from)) * p;
-  }
-  wireColor(w: Wire): string {
-    return w.type === 'REQ' ? '#ffd54f' : w.type === 'GRANT' ? '#7ee787' : w.type === 'REL' ? '#58a6ff' : '#f0883e';
+  private addRow(r: Omit<Row, 'id' | 'states' | 'alive'>): void {
+    const ps = this.peers();
+    const row: Row = { ...r, id: this.nextId++, states: ps.map((p) => p.state), alive: ps.map((p) => p.alive) };
+    this.rows.update((rs) => [...rs.slice(-60), row]);
   }
 
-  nodeFill(p: Peer): string {
-    if (!p.alive) return '#2a1518';
-    if (p.state === 'cs') return '#1b3a24';
-    if (p.state === 'want') return '#3a2f1a';
-    return '#1a2132';
-  }
-  nodeLabel(p: Peer): string {
-    if (!p.alive) return '✖';
-    if (this.mode() === 'central' && p.id === 0) return '🎖';
-    return 'N' + p.id;
-  }
-  nodeSub(p: Peer): string {
-    if (!p.alive) return '';
-    if (this.mode() === 'central' && p.id === 0) return 'coord';
-    if (p.state === 'cs') return 'CS!';
-    if (p.state === 'want') return 'quiere';
-    return '';
+  private setPeer(id: number, patch: Partial<Peer>): void {
+    this.peers.update((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   }
 
-  modeNote(): string {
-    return this.mode() === 'central'
-      ? '<strong>Centralizado</strong>: 3 mensajes por acceso (REQ, GRANT, REL) y cola justa. Simple y eficiente… pero el coordinador es cuello de botella y <strong>single point of failure</strong>.'
-      : '<strong>Token ring</strong>: entra a la CS solo quien tiene el 🎫 — exclusión garantizada sin coordinador. Costo: el token circula <strong>aunque nadie quiera entrar</strong>, y si muere el portador, hay que detectar y regenerar el token (¡y que no queden dos!).';
-  }
-
-  setMode(m: DMode): void {
-    if (this.mode() === m) return;
-    this.mode.set(m);
-    this.softReset();
-    if (m === 'token') {
-      this.tokenAt.set(0);
-      this.logEv('💍 Token ring (como <code>tokenring.rs</code>): el 🎫 arranca en N0 y circula. Solo su portador puede entrar a la CS.');
-    } else {
-      this.logEv('🎖 Centralizado (como <code>centralizedmutex.rs</code>): N0 es el coordinador; los demás le piden permiso.');
-    }
-  }
-
-  clickNode(id: number): void {
-    const ps = this.peers().map((p) => ({ ...p }));
-    const p = ps[id];
-    if (this.mode() === 'central' && id === 0) {
-      // matar/revivir coordinador
-      p.alive = !p.alive;
-      this.peers.set(ps);
-      if (!p.alive) {
-        this.logEv('💀 Murió el coordinador. Los REQ que lleguen se pierden; nadie recibe GRANT.');
-      } else {
-        this.holder = null;
-        this.queue.set([]);
-        this.logEv('💚 El coordinador vuelve (estado limpio). Los clientes con hambre reintentan su REQ.');
-        for (const c of ps) {
-          if (c.id !== 0 && c.alive && c.state === 'want') this.send(c.id, 0, 'REQ');
-        }
-      }
-      if (!this.running()) this.toggleRun();
-      return;
-    }
-    if (this.mode() === 'token' && p.alive && this.tokenAt() === id) {
-      // matar al portador del token
-      p.alive = !p.alive;
-      this.peers.set(ps);
-      this.tokenAt.set(null);
-      this.tokenLost.set(true);
-      this.logEv('💀 Murió N' + id + ' CON el token encima: 🎫 perdido. Sin token, NADIE puede entrar a la CS nunca más.');
-      return;
-    }
-    if (!p.alive) {
-      p.alive = true;
-      this.peers.set(ps);
-      this.logEv(`💚 N${id} revive.`);
-      return;
-    }
-    if (p.state === 'idle') {
-      p.t = p.dur; // fuerza el hambre en el próximo frame
-      this.peers.set(ps);
-      if (!this.running()) this.toggleRun();
-    }
-  }
-
-  regenToken(): void {
-    if (!this.tokenLost()) return;
-    const first = this.peers().find((p) => p.alive);
-    if (!first) return;
-    this.tokenLost.set(false);
-    this.tokenAt.set(first.id);
-    this.logEv(
-      `🎫 Token regenerado en N${first.id} (en la vida real: un algoritmo de elección decide QUIÉN lo regenera, y hay que garantizar que no aparezcan DOS tokens).`,
-    );
-  }
-
-  private send(from: number, to: number, type: Wire['type']): void {
-    const dist = Math.hypot(this.cx(to) - this.cx(from), this.cy(to) - this.cy(from));
-    this.wires.update((ws) => [...ws, { from, to, t: 0, dur: 240 + dist * 9, type }]);
+  private send(from: number, to: number, type: MsgType): void {
+    this.pending.push({ from, to, type });
     this.msgCount.update((m) => m + 1);
+  }
+
+  private pick<T>(xs: T[]): T {
+    return xs[Math.floor(Math.random() * xs.length)];
+  }
+
+  private clients(): Peer[] {
+    return this.peers().filter((p) => p.alive && !(this.mode() === 'central' && p.id === 0));
+  }
+
+  /** un nodo quiere entrar: en centralizado manda REQUEST; en token ring espera el token */
+  private want(id: number): void {
+    this.setPeer(id, { state: 'want' });
+    if (this.mode() === 'central') {
+      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} quiere entrar` });
+      this.send(id, 0, 'REQ');
+    } else {
+      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} quiere entrar, espera el token` });
+    }
+  }
+
+  /** avanza un paso: una fila nueva en el diagrama */
+  step(): void {
+    if (this.mode() === 'central') this.stepCentral();
+    else this.stepToken();
+  }
+
+  private stepCentral(): void {
+    const m = this.pending.shift();
+    if (m) {
+      this.deliverCentral(m);
+      return;
+    }
+    const inCs = this.clients().find((p) => p.state === 'cs');
+    const idle = this.clients().filter((p) => p.state === 'idle');
+    if (inCs) {
+      // mientras alguien está adentro, a veces otro también quiere entrar
+      if (idle.length && Math.random() < 0.5) this.want(this.pick(idle).id);
+      else this.exitCentral(inCs.id);
+    } else if (idle.length) {
+      this.want(this.pick(idle).id);
+    }
+  }
+
+  private exitCentral(id: number): void {
+    this.setPeer(id, { state: 'idle' });
+    this.csCount.update((c) => c + 1);
+    this.addRow({ kind: 'local', from: id, to: id, text: `N${id} sale de la sección crítica` });
+    this.send(id, 0, 'REL');
+  }
+
+  private deliverCentral(m: Msg): void {
+    const coordAlive = this.peers()[0].alive;
+    if (m.to === 0 && !coordAlive) {
+      this.addRow({ kind: 'msg', from: m.from, to: 0, type: m.type, lost: true, text: `${TYPE_LABEL[m.type]} de N${m.from} perdido: el coordinador está caído` });
+      return;
+    }
+    if (m.type === 'REQ') {
+      if (this.holder() === null && this.queue().length === 0) {
+        this.holder.set(m.from);
+        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', text: `REQUEST de N${m.from}: la sección crítica está libre` });
+        this.send(0, m.from, 'GRANT');
+      } else {
+        this.queue.update((q) => [...q, m.from]);
+        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', text: `REQUEST de N${m.from}: está N${this.holder()} adentro, lo encola` });
+      }
+    } else if (m.type === 'GRANT') {
+      const p = this.peers()[m.to];
+      if (p.alive && p.state === 'want') this.setPeer(m.to, { state: 'cs' });
+      this.addRow({ kind: 'msg', from: 0, to: m.to, type: 'GRANT', text: `GRANT a N${m.to}: entra a la sección crítica` });
+    } else if (m.type === 'REL') {
+      const q = [...this.queue()];
+      const next = q.shift();
+      this.queue.set(q);
+      this.holder.set(next ?? null);
+      this.addRow({
+        kind: 'msg',
+        from: m.from,
+        to: 0,
+        type: 'REL',
+        text: next !== undefined ? `RELEASE de N${m.from}: le toca a N${next}, primero en la cola` : `RELEASE de N${m.from}: la sección crítica queda libre`,
+      });
+      if (next !== undefined) this.send(0, next, 'GRANT');
+    }
   }
 
   private nextAlive(after: number): number | null {
@@ -360,45 +655,112 @@ export class DistmutexDetail implements OnDestroy {
     return null;
   }
 
-  private deliver(w: Wire): void {
-    const ps = this.peers().map((p) => ({ ...p }));
-    if (w.type === 'REQ') {
-      if (!ps[0].alive) return; // coordinador muerto: REQ perdido
-      if (this.holder === null && this.queue().length === 0) {
-        this.holder = w.from;
-        this.send(0, w.from, 'GRANT');
-      } else {
-        this.queue.update((q) => [...q, w.from]);
-        this.logEv(`🎖 CS ocupada por N${this.holder}: el coordinador encola a N${w.from}.`);
-      }
-    } else if (w.type === 'GRANT') {
-      const p = ps[w.to];
-      if (p.alive && p.state === 'want') {
-        p.state = 'cs';
-        p.t = 0;
-        p.dur = 1400 + Math.random() * 600;
-      }
-    } else if (w.type === 'REL') {
-      if (!ps[0].alive) return;
-      this.holder = null;
-      const q = [...this.queue()];
-      const next = q.shift();
-      this.queue.set(q);
-      if (next !== undefined) {
-        this.holder = next;
-        this.send(0, next, 'GRANT');
-      }
-    } else if (w.type === 'TOKEN') {
-      if (!ps[w.to].alive) {
-        this.tokenAt.set(null);
-        this.tokenLost.set(true);
-        this.logEv(`💀 El token viajaba hacia N${w.to}… que está muerto. 🎫 perdido.`);
-      } else {
-        this.tokenAt.set(w.to);
-        this.tokenPause = 0;
-      }
+  private stepToken(): void {
+    if (this.tokenLost()) return;
+    const m = this.pending.shift();
+    if (m) {
+      this.deliverToken(m);
+      return;
     }
-    this.peers.set(ps);
+    const at = this.tokenAt();
+    if (at === null) return;
+    const holder = this.peers()[at];
+    const idleOthers = this.clients().filter((p) => p.state === 'idle' && p.id !== at);
+    if (holder.state === 'want') {
+      this.setPeer(at, { state: 'cs' });
+      this.addRow({ kind: 'local', from: at, to: at, text: `N${at} tiene el token: entra a la sección crítica` });
+    } else if (holder.state === 'cs') {
+      if (idleOthers.length && Math.random() < 0.5) {
+        this.want(this.pick(idleOthers).id);
+      } else {
+        this.setPeer(at, { state: 'idle' });
+        this.csCount.update((c) => c + 1);
+        this.addRow({ kind: 'local', from: at, to: at, text: `N${at} sale y pasa el token` });
+        const next = this.nextAlive(at);
+        if (next !== null) {
+          this.tokenAt.set(null);
+          this.send(at, next, 'TOKEN');
+        }
+      }
+    } else if (idleOthers.length && Math.random() < 0.3) {
+      this.want(this.pick(idleOthers).id);
+    } else {
+      // nadie lo usa acá: el token sigue de largo (un mensaje "en vano")
+      const next = this.nextAlive(at);
+      if (next === null) return;
+      this.tokenAt.set(null);
+      this.msgCount.update((c) => c + 1);
+      this.idleHops.update((h) => h + 1);
+      this.deliverToken({ from: at, to: next, type: 'TOKEN' });
+    }
+  }
+
+  private deliverToken(m: Msg): void {
+    const p = this.peers()[m.to];
+    if (!p.alive) {
+      this.tokenAt.set(null);
+      this.tokenLost.set(true);
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', lost: true, text: `El token iba a N${m.to}, que está caído: token perdido` });
+      return;
+    }
+    this.tokenAt.set(m.to);
+    if (p.state === 'want') {
+      this.setPeer(m.to, { state: 'cs' });
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', text: `Token a N${m.to}: quería entrar, entra a la sección crítica` });
+    } else {
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', text: `Token a N${m.to}` });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* interacción                                                         */
+  /* ------------------------------------------------------------------ */
+
+  clickNode(id: number): void {
+    const p = this.peers()[id];
+    if (this.mode() === 'central' && id === 0) {
+      if (p.alive) {
+        this.setPeer(0, { alive: false });
+        this.addRow({ kind: 'local', from: 0, to: 0, text: 'Coordinador se cae' });
+      } else {
+        // vuelve sin estado: no sabe quién estaba adentro ni quién esperaba
+        this.setPeer(0, { alive: true });
+        this.holder.set(this.clients().find((c) => c.state === 'cs')?.id ?? null);
+        this.queue.set([]);
+        this.addRow({ kind: 'local', from: 0, to: 0, text: 'Coordinador vuelve, con la cola vacía' });
+        for (const c of this.clients()) if (c.state === 'want') this.send(c.id, 0, 'REQ');
+      }
+      return;
+    }
+    if (this.mode() === 'token' && p.alive && this.tokenAt() === id) {
+      this.setPeer(id, { alive: false, state: 'idle' });
+      this.tokenAt.set(null);
+      this.tokenLost.set(true);
+      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} se cae con el token encima` });
+      return;
+    }
+    if (!p.alive) {
+      this.setPeer(id, { alive: true, state: 'idle' });
+      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} vuelve` });
+      return;
+    }
+    if (p.state === 'idle') this.want(id);
+  }
+
+  regenToken(): void {
+    if (!this.tokenLost()) return;
+    const first = this.peers().find((p) => p.alive);
+    if (!first) return;
+    this.tokenLost.set(false);
+    this.tokenAt.set(first.id);
+    this.pending = this.pending.filter((m) => m.type !== 'TOKEN');
+    this.addRow({ kind: 'local', from: first.id, to: first.id, text: `N${first.id} regenera el token` });
+  }
+
+  setMode(m: DMode): void {
+    if (this.mode() === m) return;
+    this.mode.set(m);
+    this.reset();
   }
 
   toggleRun(): void {
@@ -408,6 +770,7 @@ export class DistmutexDetail implements OnDestroy {
     } else {
       this.running.set(true);
       this.lastTs = performance.now();
+      this.acc = STEP_MS; // el primer paso sale enseguida
       this.rafId = requestAnimationFrame(this.tick);
     }
   }
@@ -416,97 +779,29 @@ export class DistmutexDetail implements OnDestroy {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
-
-    const ps = this.peers().map((p) => ({ ...p }));
-
-    for (const p of ps) {
-      if (!p.alive) continue;
-      const isCoord = this.mode() === 'central' && p.id === 0;
-      if (isCoord) continue;
-      if (p.state === 'idle') {
-        p.t += dt;
-        if (p.t >= p.dur) {
-          p.state = 'want';
-          if (this.mode() === 'central') this.send(p.id, 0, 'REQ');
-        }
-      } else if (p.state === 'cs') {
-        p.t += dt;
-        if (p.t >= p.dur) {
-          p.state = 'idle';
-          p.t = 0;
-          p.dur = 1500 + Math.random() * 3000;
-          this.csCount.update((c) => c + 1);
-          if (this.mode() === 'central') {
-            this.send(p.id, 0, 'REL');
-          } else {
-            // suelta el token y lo pasa
-            const next = this.nextAlive(p.id);
-            this.logEv(`✅ N${p.id} sale de la CS y pasa el 🎫 a N${next}.`);
-            if (next !== null) {
-              this.tokenAt.set(null);
-              this.send(p.id, next, 'TOKEN');
-            }
-          }
-        }
-      }
+    this.acc += dt;
+    if (this.acc >= STEP_MS) {
+      this.acc = 0;
+      this.step();
     }
-
-    // lógica del token estacionado
-    if (this.mode() === 'token' && this.tokenAt() !== null && !this.tokenLost()) {
-      const at = this.tokenAt()!;
-      const p = ps[at];
-      if (p.alive && p.state === 'want') {
-        p.state = 'cs';
-        p.t = 0;
-        p.dur = 1400 + Math.random() * 600;
-        this.logEv(`🎫 N${at} tenía hambre y le llegó el token: entra a la CS.`);
-      } else if (p.alive && p.state !== 'cs') {
-        this.tokenPause += dt;
-        if (this.tokenPause >= 420) {
-          const next = this.nextAlive(at);
-          if (next !== null) {
-            this.tokenAt.set(null);
-            this.send(at, next, 'TOKEN');
-            this.idleHops.update((h) => h + 1);
-          }
-        }
-      }
-    }
-
-    this.peers.set(ps);
-
-    // mensajes en vuelo
-    const ws = this.wires().map((w) => ({ ...w, t: w.t + dt }));
-    const arrived = ws.filter((w) => w.t >= w.dur);
-    this.wires.set(ws.filter((w) => w.t < w.dur));
-    for (const w of arrived) this.deliver(w);
-
     this.rafId = requestAnimationFrame(this.tick);
   };
-
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
-  }
-
-  private softReset(): void {
-    this.peers.set(this.fresh());
-    this.wires.set([]);
-    this.tokenAt.set(null);
-    this.tokenLost.set(false);
-    this.csCount.set(0);
-    this.msgCount.set(0);
-    this.idleHops.set(0);
-    this.queue.set([]);
-    this.holder = null;
-    this.tokenPause = 0;
-  }
 
   reset(): void {
     this.running.set(false);
     cancelAnimationFrame(this.rafId);
-    this.softReset();
-    if (this.mode() === 'token') this.tokenAt.set(0);
-    this.events.set([]);
+    this.peers.set(this.fresh());
+    this.rows.set([]);
+    this.queue.set([]);
+    this.holder.set(null);
+    this.tokenLost.set(false);
+    this.csCount.set(0);
+    this.msgCount.set(0);
+    this.idleHops.set(0);
+    this.pending = [];
+    this.nextId = 1;
+    this.tokenAt.set(this.mode() === 'token' ? 0 : null);
+    if (this.mode() === 'token') this.addRow({ kind: 'local', from: 0, to: 0, text: 'N0 arranca con el token' });
   }
 
   ngOnDestroy(): void {
