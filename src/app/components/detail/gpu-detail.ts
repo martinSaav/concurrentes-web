@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 const IMG_W = 16;
 const IMG_H = 8;
@@ -30,21 +31,22 @@ type Mode = 'gpu' | 'cpu';
  */
 @Component({
   selector: 'app-gpu-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🟩 GPU: grid → workgroups → threads</div>
-          <div class="caption">Un thread por píxel. Click en un píxel para ver sus índices; ▶ para correr el kernel.</div>
+          <div class="title">GPU: grid → workgroups → threads</div>
+          <div class="caption">Un thread por píxel. Click en un píxel para ver sus índices; Ejecutar corre el kernel.</div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="run()" [disabled]="running()">▶ Ejecutar</button>
-          <div class="modes">
-            <button class="mode" [class.on]="mode() === 'gpu'" (click)="setMode('gpu')">GPU</button>
-            <button class="mode" [class.on]="mode() === 'cpu'" (click)="setMode('cpu')">CPU (1 hilo)</button>
+          <button type="button" class="btn primary" (click)="run()" [disabled]="running()"><app-icon name="play" /> Ejecutar</button>
+          <div class="seg" role="group" aria-label="Dónde corre">
+            <button type="button" [class.on]="mode() === 'gpu'" [attr.aria-pressed]="mode() === 'gpu'" (click)="setMode('gpu')">GPU</button>
+            <button type="button" [class.on]="mode() === 'cpu'" [attr.aria-pressed]="mode() === 'cpu'" (click)="setMode('cpu')">CPU (1 hilo)</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
@@ -85,7 +87,7 @@ type Mode = 'gpu' | 'cpu';
             <code>lineal = x + y × {{ imgW }}</code> = <b>{{ info().lin }}</b>
           </div>
           <div class="p-title t2">tiempo</div>
-          <div class="time" [class.fast]="mode() === 'gpu'">{{ (elapsed() / 1000).toFixed(2) }} s</div>
+          <div class="time">{{ (elapsed() / 1000).toFixed(2) }} s</div>
           <div class="p-note">
             @if (lastGpu() !== null && lastCpu() !== null) {
               GPU <b>{{ (lastGpu()! / 1000).toFixed(2) }} s</b> vs CPU <b>{{ (lastCpu()! / 1000).toFixed(2) }} s</b>
@@ -102,47 +104,27 @@ type Mode = 'gpu' | 'cpu';
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.4; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-    .mode.on { background: #2ea043; color: #fff; }
-
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .imgwrap { flex: 1; min-width: 0; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-    .img { display: grid; grid-template-columns: repeat(16, 1fr); width: 100%; max-width: 560px; border: 2px solid #ffd54f; border-radius: 4px; overflow: hidden; }
+    .imgwrap { flex: 1; min-width: 0; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+    .img { display: grid; grid-template-columns: repeat(16, 1fr); width: 100%; max-width: 480px; border: 2px solid #e6edf3; border-radius: 4px; overflow: hidden; }
     .px { aspect-ratio: 1; border: none; padding: 0; cursor: pointer; border-right: 1px solid rgba(0, 0, 0, 0.25); border-bottom: 1px solid rgba(0, 0, 0, 0.25); transition: background 0.35s; position: relative; }
-    .px.wr { border-right: 2px solid #ffd54f; }
-    .px.wb { border-bottom: 2px solid #ffd54f; }
-    .px.selwg::after { content: ''; position: absolute; inset: 0; background: rgba(88, 166, 255, 0.28); }
+    /* bordes de workgroup en blanco; el workgroup elegido se aclara; ejecutando = azul (activo) */
+    .px.wr { border-right: 2px solid #e6edf3; }
+    .px.wb { border-bottom: 2px solid #e6edf3; }
+    .px.selwg::after { content: ''; position: absolute; inset: 0; background: rgba(230, 237, 243, 0.25); }
     .px.sel { outline: 3px solid #fff; outline-offset: -3px; z-index: 1; }
-    .px.busy::after { content: ''; position: absolute; inset: 0; background: rgba(46, 160, 67, 0.45); }
+    .px.busy::after { content: ''; position: absolute; inset: 0; background: rgba(76, 141, 255, 0.6); }
     .dispatch { font-size: 0.72rem; color: var(--text-dim); text-align: center; }
 
-    .side { width: 270px; flex-shrink: 0; background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 6px; }
+    .side { width: 270px; flex-shrink: 0; display: block; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; }
     .p-title.t2 { margin-top: 12px; }
     .ids { display: flex; flex-direction: column; gap: 4px; }
     .id { display: flex; justify-content: space-between; gap: 6px; font-size: 0.74rem; font-family: Consolas, monospace; color: var(--text-dim); }
-    .id b { font-weight: 800; }
-    .c-wg { color: #79c0ff; }
-    .c-lo { color: #d2b9ff; }
-    .c-gl { color: #ffd54f; }
-    .formula-box { margin-top: 8px; background: #0b0f19; border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font-size: 0.7rem; color: var(--text-dim); line-height: 1.7; }
-    .formula-box b { color: #ffd54f; }
-    .time { font-family: Consolas, monospace; font-size: 1.6rem; font-weight: 800; color: #ef9a9a; }
-    .time.fast { color: #7ee787; }
-    .p-note { font-size: 0.72rem; color: var(--text-dim); }
+    .id b { font-weight: 800; color: #fff; }
+    .formula-box { margin-top: 8px; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 7px; padding: 7px 9px; font-size: 0.7rem; color: var(--text-dim); line-height: 1.7; }
+    .formula-box b { color: #fff; }
+    .time { font-family: Consolas, monospace; font-size: 1.6rem; font-weight: 800; color: #fff; }
     .p-note b { color: var(--text); font-family: Consolas, monospace; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; min-height: 50px; font-size: 0.9rem; line-height: 1.5; }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -211,8 +193,8 @@ export class GpuDetail implements OnDestroy {
     this.running.set(true);
     this.msg.set(
       this.mode() === 'gpu'
-        ? `🟩 La GPU lanza los workgroups. Puede ejecutar <strong>${SLOTS} a la vez</strong>; dentro de cada uno, los ${WG * WG} threads corren <strong>en paralelo, en lockstep</strong> (como los lanes de un registro SIMD).`
-        : '🐢 Un solo hilo de CPU recorre la imagen <strong>píxel por píxel</strong>, como el doble <code>for</code> de <code>base.rs</code>.',
+        ? `La GPU lanza los workgroups. Puede ejecutar <strong>${SLOTS} a la vez</strong>; dentro de cada uno, los ${WG * WG} threads corren <strong>en paralelo, en lockstep</strong> (como los lanes de un registro SIMD).`
+        : 'Un solo hilo de CPU recorre la imagen <strong>píxel por píxel</strong>, como el doble <code>for</code> de <code>base.rs</code>.',
     );
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
@@ -258,8 +240,8 @@ export class GpuDetail implements OnDestroy {
       else this.lastCpu.set(t);
       this.msg.set(
         this.mode() === 'gpu'
-          ? `✅ Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${WG_X * WG_Y} workgroups en ${Math.ceil((WG_X * WG_Y) / SLOTS)} tandas. Cada thread hizo el cálculo de <strong>un</strong> píxel. Ojo: en la realidad hay que sumar el costo de <strong>copiar la imagen a la GPU y traerla de vuelta</strong>, que muchas veces domina.`
-          : `🐢 Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${total} píxeles, uno detrás del otro. Cada uno es independiente: es exactamente el tipo de trabajo que se paraleliza sin sincronizar nada.`,
+          ? `Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${WG_X * WG_Y} workgroups en ${Math.ceil((WG_X * WG_Y) / SLOTS)} tandas. Cada thread hizo el cálculo de <strong>un</strong> píxel. Ojo: en la realidad hay que sumar el costo de <strong>copiar la imagen a la GPU y traerla de vuelta</strong>, que muchas veces domina.`
+          : `Listo en <strong>${(t / 1000).toFixed(2)} s</strong>: ${total} píxeles, uno detrás del otro. Cada uno es independiente: es exactamente el tipo de trabajo que se paraleliza sin sincronizar nada.`,
       );
       return;
     }

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { SteppedAnim } from './stepped';
+import { StepControls } from '../kit/step-controls';
+import { StepFooter } from '../kit/step-footer';
 
 /** 8 píxeles RGB de muestra (como los de totk.jpg del repo) */
 const PIXELS: [number, number, number][] = [
@@ -53,22 +55,19 @@ const SCALAR_STEPS: Step[] = [
 @Component({
   selector: 'app-simd-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [StepControls, StepFooter],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🧮 SIMD: una instrucción, varios datos</div>
+          <div class="title">SIMD: una instrucción, varios datos</div>
           <div class="caption">Escala de grises como en <code>simd.rs</code>: el mismo cómputo sobre los 4 canales de un píxel a la vez.</div>
         </div>
         <div class="controls">
-          <button class="ctl" (click)="prev()" [disabled]="index() < 0">⏮</button>
-          <button class="ctl play" (click)="toggle()">
-            {{ playing() ? '⏸ Pausa' : finished() ? '↺ Repetir' : '▶ Play' }}
-          </button>
-          <button class="ctl" (click)="next()" [disabled]="finished()">⏭</button>
-          <div class="modes">
-            <button class="mode" [class.on]="!simd()" (click)="setSimd(false)">escalar</button>
-            <button class="mode" [class.on]="simd()" (click)="setSimd(true)">SIMD</button>
+          <app-step-controls [anim]="this" />
+          <div class="seg" role="group" aria-label="Modo">
+            <button type="button" [class.on]="!simd()" [attr.aria-pressed]="!simd()" (click)="setSimd(false)">Escalar</button>
+            <button type="button" [class.on]="simd()" [attr.aria-pressed]="simd()" (click)="setSimd(true)">SIMD</button>
           </div>
         </div>
       </div>
@@ -124,7 +123,7 @@ const SCALAR_STEPS: Step[] = [
         <!-- contador -->
         <div class="side">
           <div class="p-title">instrucciones</div>
-          <div class="big" [class.good]="simd()">{{ cur().instr }}</div>
+          <div class="big">{{ cur().instr }}</div>
           <div class="p-note">para <strong>{{ cur().done }}</strong> de 8 píxeles</div>
           <div class="cmp">
             <div class="cmp-row"><span>escalar</span><span class="bar"><span class="fill sc" style="width: 100%"></span></span><b>48</b></div>
@@ -133,81 +132,40 @@ const SCALAR_STEPS: Step[] = [
         </div>
       </div>
 
-      <div class="status" [class.done]="finished()" [class.idle]="index() < 0">
-        @if (index() >= 0 && !finished()) {
-          <span class="stepno">{{ index() + 1 }}/{{ steps().length }}</span>
-        }
-        @if (finished()) { <span class="stepno ok">✔</span> }
-        <span [innerHTML]="statusMsg()"></span>
-      </div>
-
-      <div class="dots">
-        @for (s of steps(); track $index; let i = $index) {
-          <button class="dot" [class.past]="i < index() || finished()" [class.now]="i === index() && !finished()" (click)="jump(i)"></button>
-        }
-      </div>
+      <app-step-footer [anim]="this" [total]="steps().length" [msg]="statusMsg()" />
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.9rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.35; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; margin-left: 6px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; color: #fff; }
-
     .board { display: grid; grid-template-columns: auto 1fr 170px; gap: 12px; align-items: stretch; }
     .board > * { min-width: 0; }
-    .imgs { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+    .imgs { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
     .img-row { display: flex; align-items: center; gap: 4px; }
-    .il { font-size: 0.64rem; color: #5c6a8e; width: 46px; text-transform: uppercase; letter-spacing: 1px; }
-    .px { width: 20px; height: 20px; border-radius: 3px; border: 1px solid #0b0f19; }
-    .px.cur { outline: 2px solid #ffd54f; outline-offset: 1px; }
-    .px.out { background: #1a2132; border: 1px dashed #39445f; transition: background 0.3s; }
+    .il { font-size: 0.64rem; color: var(--st-idle); width: 46px; text-transform: uppercase; letter-spacing: 1px; }
+    .px { width: 20px; height: 20px; border-radius: 3px; border: 1px solid var(--w-stage); }
+    .px.cur { outline: 2px solid var(--st-act); outline-offset: 1px; }
+    .px.out { background: var(--w-card); border: 1px dashed var(--st-idle-line); transition: background 0.3s; }
 
-    .regs { background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+    .regs { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
     .reg-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .rl { font-size: 0.66rem; color: var(--text-dim); width: 96px; font-family: Consolas, monospace; }
-    .lane { min-width: 56px; text-align: center; padding: 5px 4px; background: #0b0f19; border: 1px solid #2d3750; border-radius: 4px; font-family: Consolas, monospace; font-size: 0.74rem; color: #5c6a8e; transition: all 0.3s; }
-    .lane.on { color: var(--text); border-color: #58a6ff88; }
-    .lane.w.on { border-color: #a78bfa88; color: #d2b9ff; }
-    .lane.prod.on { border-color: #ffd54f88; color: #ffd54f; }
-    .lane.result.on { border-color: #2ea043; color: #7ee787; font-weight: 800; }
-    .lane.hot { background: #2a2a1a; border-color: #ffd54f; color: #fff; }
+    .lane { min-width: 56px; text-align: center; padding: 5px 4px; background: var(--w-stage); border: 1px solid var(--st-idle-line); border-radius: 4px; font-family: Consolas, monospace; font-size: 0.74rem; color: var(--st-idle); transition: all 0.3s; }
+    .lane.on { color: var(--text); border-color: #5a6675; background: var(--w-card); }
+    .lane.result.on { border-color: var(--st-ok); background: var(--st-ok-bg); color: var(--st-ok-fg); font-weight: 800; }
+    .lane.hot { background: var(--st-act-bg); border-color: var(--st-act); color: #fff; }
     .lane.dim { opacity: 0.35; }
-    .bits { font-size: 0.6rem; color: #5c6a8e; margin-left: 4px; }
-    .op { font-size: 0.66rem; color: #8b95b5; padding-left: 100px; }
+    .bits { font-size: 0.6rem; color: var(--st-idle); margin-left: 4px; }
+    .op { font-size: 0.66rem; color: var(--text-dim); padding-left: 100px; }
 
-    .side { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; }
-    .big { font-family: Consolas, monospace; font-size: 2rem; font-weight: 800; color: #ef9a9a; line-height: 1.2; }
-    .big.good { color: #7ee787; }
-    .p-note { font-size: 0.72rem; color: var(--text-dim); }
-    .p-note strong { color: var(--text); }
+    .side { display: block; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; }
+    .p-title { margin-bottom: 2px; }
+    .big { font-family: Consolas, monospace; font-size: 2rem; font-weight: 800; color: #fff; line-height: 1.2; }
     .cmp { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
     .cmp-row { display: grid; grid-template-columns: 44px 1fr 22px; gap: 6px; align-items: center; font-size: 0.66rem; color: var(--text-dim); }
     .cmp-row b { font-family: Consolas, monospace; color: var(--text); text-align: right; }
-    .bar { height: 7px; background: #0b0f19; border-radius: 4px; overflow: hidden; display: block; }
+    .bar { height: 7px; background: var(--w-stage); border-radius: 4px; overflow: hidden; display: block; }
     .fill { display: block; height: 100%; }
-    .fill.sc { background: #ef5350; }
-    .fill.sd { background: #2ea043; }
-
-    .status { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; min-height: 50px; font-size: 0.92rem; line-height: 1.5; }
-    .status.done { border-color: #2ea04366; background: rgba(46, 160, 67, 0.1); }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-    .stepno { flex-shrink: 0; background: #1f6feb; color: #fff; border-radius: 6px; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; }
-    .stepno.ok { background: #2ea043; }
-    .dots { display: flex; gap: 6px; margin-top: 10px; justify-content: center; flex-wrap: wrap; }
-    .dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; padding: 0; transition: transform 0.15s; }
-    .dot:hover { transform: scale(1.3); }
-    .dot.past { background: #1f6feb; border-color: #1f6feb; }
-    .dot.now { background: #ffd54f; border-color: #ffd54f; }
+    .fill.sc { background: var(--st-idle); }
+    .fill.sd { background: var(--st-act); }
 
     @media (max-width: 900px) {
       .board { grid-template-columns: 1fr; }
@@ -269,7 +227,7 @@ export class SimdDetail extends SteppedAnim implements OnDestroy {
     const s = this.steps();
     if (this.finished()) return s[s.length - 1].msg;
     const i = this.index();
-    if (i < 0) return 'Presioná ▶ Play. Mirá primero la versión <strong>escalar</strong> y después la <strong>SIMD</strong>: el resultado es idéntico, cambia cuántas instrucciones hacen falta.';
+    if (i < 0) return 'Tocá Reproducir. Mirá primero la versión <strong>escalar</strong> y después la <strong>SIMD</strong>: el resultado es idéntico, cambia cuántas instrucciones hacen falta.';
     return s[i].msg;
   });
 

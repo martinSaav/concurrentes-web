@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Task {
   id: number;
@@ -24,7 +25,6 @@ interface Flying {
 }
 
 const NW = 4;
-const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
 
 /**
  * Work stealing: cada worker tiene su deque; saca del FONDO y roba del
@@ -33,23 +33,26 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
  */
 @Component({
   selector: 'app-workstealing-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🥷 Work stealing: cómo se reparten las tareas</div>
+          <div class="title">Work stealing: cómo se reparten las tareas</div>
           <div class="caption">
             El dueño saca del <strong>fondo</strong>; el ladrón roba del <strong>tope</strong>. Nunca se pisan.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="perWorker()" (click)="setMode(true)">deque por worker</button>
-            <button class="mode danger" [class.on]="!perWorker()" (click)="setMode(false)">cola compartida</button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <div class="seg" role="group" aria-label="Dónde viven las tareas">
+            <button type="button" [class.on]="perWorker()" [attr.aria-pressed]="perWorker()" (click)="setMode(true)">Deque por worker</button>
+            <button type="button" [class.on]="!perWorker()" [attr.aria-pressed]="!perWorker()" (click)="setMode(false)">Cola compartida</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
@@ -58,11 +61,11 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
         @if (!perWorker()) {
           <div class="shared">
             <div class="sh-head">
-              🔒 cola compartida ({{ shared().length }})
+              cola compartida ({{ shared().length }})
               @if (lockOwner() !== null) {
-                <span class="lockby" [style.color]="colors[lockOwner()!]">lock: W{{ lockOwner()! + 1 }}</span>
+                <span class="chip act">LOCK: W{{ lockOwner()! + 1 }}</span>
               } @else {
-                <span class="lockfree">lock libre</span>
+                <span class="chip">LOCK LIBRE</span>
               }
             </div>
             <div class="sh-body">
@@ -77,14 +80,12 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
 
         <div class="workers">
           @for (w of workers(); track w.id) {
-            <div class="worker" [style.--wc]="colors[w.id]" [class.idle]="!w.current" [class.blocked]="isBlocked(w)">
+            <div class="worker" [attr.data-st]="isBlocked(w) ? 'want' : w.current ? 'act' : 'idle'">
               <div class="w-head">
                 <span class="wn">W{{ w.id + 1 }}</span>
-                <span class="ws">
-                  @if (isBlocked(w)) { ⛔ espera el lock }
-                  @else if (w.current) { ⚙ ejecuta }
-                  @else { 💤 sin trabajo }
-                </span>
+                @if (isBlocked(w)) { <span class="chip want">ESPERA EL LOCK</span> }
+                @else if (w.current) { <span class="chip act">EJECUTA</span> }
+                @else { <span class="chip">SIN TRABAJO</span> }
               </div>
 
               @if (perWorker()) {
@@ -110,9 +111,9 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
               </div>
 
               <div class="w-stats">
-                <span>✔ {{ w.done }}</span>
-                @if (perWorker()) { <span>🥷 {{ w.steals }}</span> }
-                @if (!perWorker() && w.blocked > 0) { <span class="bad-t">⏳ {{ (w.blocked / 1000).toFixed(1) }}s</span> }
+                <span>hechas {{ w.done }}</span>
+                @if (perWorker()) { <span>robos {{ w.steals }}</span> }
+                @if (!perWorker() && w.blocked > 0) { <span class="wait-t">esperó {{ (w.blocked / 1000).toFixed(1) }}s</span> }
               </div>
             </div>
           }
@@ -120,14 +121,14 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
 
         <!-- tarea robada en vuelo -->
         @if (flying(); as f) {
-          <div class="fly" [style.left.%]="flyX(f)" [style.top.%]="flyY(f)">🥷 {{ f.task.size }}</div>
+          <div class="fly" [style.left.%]="flyX(f)" [style.top.%]="flyY(f)">robo · {{ f.task.size }}</div>
         }
       </div>
 
       <div class="mets">
         <div class="met"><span class="m-label">tareas completadas</span><span class="m-val">{{ totalDone() }}</span></div>
         <div class="met"><span class="m-label">robos</span><span class="m-val">{{ totalSteals() }}</span></div>
-        <div class="met" [class.alert]="totalBlocked() > 0">
+        <div class="met" [class.bad]="totalBlocked() > 0">
           <span class="m-label">tiempo perdido en contención</span>
           <span class="m-val">{{ (totalBlocked() / 1000).toFixed(1) }}s</span>
         </div>
@@ -145,67 +146,47 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-    .mode.on { background: #2ea043; color: #fff; }
-    .mode.danger.on { background: #c73e3a; }
-
-    .board { position: relative; background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-    .shared { background: #10151f; border: 1px solid #c73e3a55; border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; }
-    .sh-head { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-dim); font-weight: 700; margin-bottom: 6px; }
-    .lockby { font-family: Consolas, monospace; }
-    .lockfree { color: #5c6a8e; font-weight: 400; }
+    .board { position: relative; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 12px; }
+    .shared { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; }
+    .sh-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: var(--text-dim); font-weight: 700; margin-bottom: 6px; }
     .sh-body { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; min-height: 22px; }
 
     .workers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .worker { background: #10151f; border: 1px solid var(--border); border-top: 3px solid var(--wc); border-radius: 9px; padding: 8px; display: flex; flex-direction: column; gap: 6px; transition: opacity 0.2s, border-color 0.2s; }
-    .worker.idle { opacity: 0.72; }
-    .worker.blocked { border-color: #ef535066; }
-    .w-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; flex-wrap: wrap; }
-    .wn { font-weight: 800; font-size: 0.8rem; color: var(--wc); }
-    .ws { font-size: 0.62rem; color: var(--text-dim); }
+    .worker { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.2s; }
+    .worker[data-st='act'] { border-color: var(--st-act); }
+    .worker[data-st='want'] { border-color: var(--st-wait); border-style: dashed; }
+    .w-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .wn { font-weight: 800; font-size: 0.8rem; color: #fff; }
 
-    .deque { background: #0b0f19; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
-    .dq-label { font-size: 0.54rem; color: #5c6a8e; text-align: center; }
-    .dq-label.top { color: #ffab70; }
-    .dq-label.bot { color: #7ee787; }
+    .deque { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 6px; padding: 4px; }
+    .dq-label { font-size: 0.56rem; color: var(--st-idle); text-align: center; }
     .dq-body { display: flex; flex-direction: column; gap: 2px; align-items: center; padding: 3px 0; min-height: 42px; justify-content: center; }
-    .task { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 15px; padding: 0 4px; background: #232b3e; border: 1px solid #3d4a6b; border-radius: 3px; font-size: 0.6rem; font-family: Consolas, monospace; color: var(--text); }
+    .task { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 15px; padding: 0 4px; background: var(--w-card); border: 1px solid var(--st-idle-line); border-radius: 3px; font-size: 0.6rem; font-family: Consolas, monospace; color: var(--text); }
     .task.sm { height: 14px; }
-    .task.tp { border-color: #ffab70; }
-    .task.bt { border-color: #7ee787; }
-    .empty { font-size: 0.6rem; color: #5c6a8e; font-style: italic; }
+    /* tope (de donde roban) punteado; fondo (de donde saca el dueño) sólido y claro */
+    .task.tp { border-style: dashed; border-color: var(--st-idle); }
+    .task.bt { border-color: #e6edf3; }
+    .empty { font-size: 0.6rem; color: var(--st-idle); font-style: italic; }
     .more { font-size: 0.6rem; color: var(--text-dim); font-family: Consolas, monospace; }
 
     .exec { min-height: 26px; }
     .ex-task { font-size: 0.62rem; color: var(--text); margin-bottom: 3px; }
-    .ex-idle { font-size: 0.62rem; color: #5c6a8e; }
-    .bar-track { height: 5px; background: #0b0f19; border-radius: 3px; overflow: hidden; }
-    .bar { height: 100%; background: var(--wc); }
+    .ex-idle { font-size: 0.62rem; color: var(--st-idle); }
+    .bar-track { height: 5px; background: var(--w-stage); border-radius: 3px; overflow: hidden; }
+    .bar { height: 100%; background: var(--st-act); }
     .w-stats { display: flex; gap: 8px; font-size: 0.62rem; color: var(--text-dim); font-family: Consolas, monospace; flex-wrap: wrap; }
 
-    .fly { position: absolute; transform: translate(-50%, -50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid #ffab70; color: #ffab70; border-radius: 6px; padding: 2px 8px; font-size: 0.66rem; font-weight: 700; font-family: Consolas, monospace; z-index: 3; }
+    .fly { position: absolute; transform: translate(-50%, -50%); background: var(--st-act-bg); border: 1.5px solid var(--st-act); color: var(--st-act-fg); border-radius: 6px; padding: 2px 8px; font-size: 0.66rem; font-weight: 700; font-family: Consolas, monospace; z-index: 3; }
 
     .mets { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: stretch; }
-    .met { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 7px 13px; display: flex; flex-direction: column; }
-    .met.alert { border-color: #ef535088; }
-    .met.alert .m-val { color: #ef9a9a; }
+    .met { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 7px 13px; display: flex; flex-direction: column; }
+    .met.bad { border-color: var(--st-wait); }
+    .met.bad .m-val { color: var(--st-wait-fg); }
     .m-label { font-size: 0.64rem; color: var(--text-dim); }
     .m-val { font-family: Consolas, monospace; font-weight: 800; font-size: 1.05rem; color: var(--text); }
     .met-note { flex: 1; min-width: 220px; font-size: 0.74rem; color: var(--text-dim); line-height: 1.5; align-self: center; }
     .met-note strong { color: var(--text); }
-    .bad-t { color: #ef9a9a; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); }
+    .wait-t { color: var(--st-wait-fg); }
 
     @media (max-width: 720px) {
       .workers { grid-template-columns: repeat(2, 1fr); }
@@ -213,8 +194,6 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
   `,
 })
 export class WorkstealingDetail implements OnDestroy {
-  readonly colors = COLORS;
-
   readonly running = signal(false);
   readonly perWorker = signal(true);
   readonly workers = signal<Worker[]>(this.fresh());
@@ -265,8 +244,8 @@ export class WorkstealingDetail implements OnDestroy {
     this.reset();
     this.msg.set(
       v
-        ? '🥷 Deque por worker: cada uno trabaja en el suyo y roba solo cuando se queda sin nada.'
-        : '🔒 Cola compartida: una sola cola para los 4, protegida por un lock. Funciona… pero todos hacen fila.',
+        ? 'Deque por worker: cada uno trabaja en el suyo y roba solo cuando se queda sin nada.'
+        : 'Cola compartida: una sola cola para los 4, protegida por un lock. Funciona… pero todos hacen fila.',
     );
   }
 
@@ -357,7 +336,7 @@ export class WorkstealingDetail implements OnDestroy {
             w.steals++;
             this.flying.set({ task, from: victim.id, to: w.id, t: 0 });
             this.msg.set(
-              `🥷 <strong>W${w.id + 1}</strong> se quedó sin trabajo y le roba una tarea del <strong>tope</strong> del deque de W${victim.id + 1}. ` +
+              `<strong>W${w.id + 1}</strong> se quedó sin trabajo y le roba una tarea del <strong>tope</strong> del deque de W${victim.id + 1}. ` +
                 `El dueño sigue sacando del fondo, así que <strong>no se pisan</strong>.`,
             );
           }
@@ -390,7 +369,7 @@ export class WorkstealingDetail implements OnDestroy {
     if (idle && this.totalDone() > 0) {
       this.running.set(false);
       this.msg.set(
-        `🏁 Terminaron las <strong>${this.totalDone()}</strong> tareas hoja. ` +
+        `Terminaron las <strong>${this.totalDone()}</strong> tareas hoja. ` +
           (this.perWorker()
             ? `Se hicieron <strong>${this.totalSteals()} robos</strong> para balancear la carga, y la sincronización fue mínima.`
             : `Se perdieron <strong>${(this.totalBlocked() / 1000).toFixed(1)}s</strong> esperando el lock de la cola compartida.`),
