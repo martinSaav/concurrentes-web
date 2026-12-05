@@ -1,16 +1,18 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Msg {
   /** número de mensaje (m1, m2, …) */
   n: number;
-  from: string; // 'vos' o nombre de actor
+  /** quién lo mandó: vos (un click), la red (tráfico automático) o el id de otro actor */
+  from: 'you' | 'net' | number;
 }
 
 interface Actor {
   id: number;
-  name: string;
   mailbox: Msg[];
   processing: Msg | null;
   t: number;
@@ -20,6 +22,86 @@ interface Actor {
 
 /** mensajes que entran "de la red" por ronda en tráfico automático */
 const AUTO_MSGS = 10;
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Actores: mailbox + procesamiento secuencial',
+  caption:
+    'Click en un actor para mandarle un mensaje. Al procesar, a veces le escribe a otro actor. Cuando se vacían los mailboxes, se pausa solo.',
+  source: 'Origen de los mensajes',
+  onlyClicks: 'Solo tus clicks',
+  autoTraffic: 'Tráfico automático',
+  names: ['Contador', 'Logger', 'Notificador'],
+  you: 'vos',
+  net: 'red',
+  sendTo: (name: string) => `Mandarle un mensaje a ${name}`,
+  empty: 'vacío',
+  processing: 'procesando',
+  from: 'de',
+  waiting: 'esperando mensajes',
+  state: 'estado interno:',
+  counter: 'contador',
+  noLock: 'sin lock',
+  busy: 'PROCESANDO',
+  queued: 'EN COLA',
+  idle: 'INACTIVO',
+  invariant: `<strong>El invariante clave:</strong> cada actor procesa <strong>un mensaje a la vez</strong> —
+    su estado interno jamás lo tocan dos "manos" a la vez, aunque le lleguen 100 mensajes juntos.
+    La exclusión mutua no viene de un lock: viene de la <strong>secuencialidad del mailbox</strong>.`,
+  logEmpty:
+    'Tocá Reproducir y clickeá actores para cargarles el mailbox. Pasá a tráfico automático para ver actores mandándose mensajes entre ellos.',
+  youSent: (n: number, name: string) =>
+    `Mensaje tuyo <code>m${n}</code> al mailbox de <strong>${name}</strong> (send es asincrónico: no espera respuesta).`,
+  newRound: (k: number) => `Otra ronda: entran ${k} mensajes de la red.`,
+  nothingToRun: 'Los mailboxes están vacíos: click en un actor para mandarle un mensaje.',
+  forwarded: (n: number, from: string, to: string) =>
+    `<code>m${n}</code>: <strong>${from}</strong> → mailbox de <strong>${to}</strong> (los actores colaboran mandándose mensajes).`,
+  paused: (total: number, auto: boolean) =>
+    `<span class="evlog-end"><strong>Se pausó solo</strong>: los mailboxes quedaron vacíos (${total} mensajes procesados). ` +
+    (auto ? 'Reproducir manda otra tanda.' : 'Click en un actor para mandarle otro.') +
+    '</span>',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Actors: mailbox + sequential processing',
+  caption:
+    'Click an actor to send it a message. While processing, it sometimes writes to another actor. When the mailboxes empty out, it pauses by itself.',
+  source: 'Message source',
+  onlyClicks: 'Only your clicks',
+  autoTraffic: 'Automatic traffic',
+  names: ['Counter', 'Logger', 'Notifier'],
+  you: 'you',
+  net: 'network',
+  sendTo: (name) => `Send a message to ${name}`,
+  empty: 'empty',
+  processing: 'processing',
+  from: 'from',
+  waiting: 'waiting for messages',
+  state: 'internal state:',
+  counter: 'counter',
+  noLock: 'no lock',
+  busy: 'PROCESSING',
+  queued: 'QUEUED',
+  idle: 'IDLE',
+  invariant: `<strong>The key invariant:</strong> each actor processes <strong>one message at a time</strong> —
+    its internal state is never touched by two "hands" at once, even if 100 messages arrive together.
+    Mutual exclusion doesn't come from a lock: it comes from the <strong>mailbox being sequential</strong>.`,
+  logEmpty:
+    'Press Play and click actors to fill their mailboxes. Switch to automatic traffic to see actors sending messages to each other.',
+  youSent: (n, name) =>
+    `Your message <code>m${n}</code> to <strong>${name}</strong>'s mailbox (send is asynchronous: it doesn't wait for a reply).`,
+  newRound: (k) => `Another round: ${k} messages come in from the network.`,
+  nothingToRun: 'The mailboxes are empty: click an actor to send it a message.',
+  forwarded: (n, from, to) =>
+    `<code>m${n}</code>: <strong>${from}</strong> → <strong>${to}</strong>'s mailbox (actors cooperate by sending each other messages).`,
+  paused: (total, auto) =>
+    `<span class="evlog-end"><strong>Paused by itself</strong>: the mailboxes are empty (${total} messages processed). ` +
+    (auto ? 'Play sends another batch.' : 'Click an actor to send it another one.') +
+    '</span>',
+};
+
+type Text = typeof ES;
 
 /**
  * Modelo de actores: 3 actores con mailbox. Cada actor procesa DE A UN
@@ -34,29 +116,27 @@ const AUTO_MSGS = 10;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Actores: mailbox + procesamiento secuencial</div>
-          <div class="caption">
-            Click en un actor para mandarle un mensaje. Al procesar, a veces le escribe a otro actor. Cuando se vacían los mailboxes, se pausa solo.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Origen de los mensajes">
-            <button type="button" [class.on]="!auto()" [attr.aria-pressed]="!auto()" (click)="auto() && toggleAuto()">Solo tus clicks</button>
-            <button type="button" [class.on]="auto()" [attr.aria-pressed]="auto()" (click)="!auto() && toggleAuto()">Tráfico automático</button>
+          <div class="seg" role="group" [attr.aria-label]="t().source">
+            <button type="button" [class.on]="!auto()" [attr.aria-pressed]="!auto()" (click)="auto() && toggleAuto()">{{ t().onlyClicks }}</button>
+            <button type="button" [class.on]="auto()" [attr.aria-pressed]="auto()" (click)="!auto() && toggleAuto()">{{ t().autoTraffic }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="board">
         @for (a of actors(); track a.id) {
-          <button type="button" class="actor" [attr.data-st]="stateCls(a)" (click)="inject(a.id, 'vos')"
-                  [attr.aria-label]="'Mandarle un mensaje a ' + a.name">
+          <button type="button" class="actor" [attr.data-st]="stateCls(a)" (click)="inject(a.id, 'you')"
+                  [attr.aria-label]="t().sendTo(t().names[a.id])">
             <div class="a-top">
-              <span class="a-name">{{ a.name }}</span>
+              <span class="a-name">{{ t().names[a.id] }}</span>
               <span [class]="'chip ' + stateCls(a)">{{ stateLabel(a) }}</span>
             </div>
 
@@ -64,7 +144,7 @@ const AUTO_MSGS = 10;
               <div class="mb-label">mailbox ({{ a.mailbox.length }})</div>
               <div class="mb-body">
                 @if (a.mailbox.length === 0) {
-                  <span class="mb-empty">vacío</span>
+                  <span class="mb-empty">{{ t().empty }}</span>
                 }
                 @for (m of mailboxPreview(a); track m.n) {
                   <span class="msg">m{{ m.n }}</span>
@@ -77,34 +157,27 @@ const AUTO_MSGS = 10;
 
             <div class="proc">
               @if (a.processing; as m) {
-                <div class="proc-label">procesando <b>m{{ m.n }}</b><em>&nbsp;de {{ m.from }}</em></div>
+                <div class="proc-label">{{ t().processing }} <b>m{{ m.n }}</b><em>&nbsp;{{ t().from }} {{ sender(t(), m.from) }}</em></div>
                 <div class="bar-track">
                   <div class="bar" [style.width.%]="(a.t / a.dur) * 100"></div>
                 </div>
               } @else {
-                <div class="proc-label idle-t">esperando mensajes</div>
+                <div class="proc-label idle-t">{{ t().waiting }}</div>
               }
             </div>
 
             <div class="state">
-              estado interno: <code>contador = {{ a.processed }}</code>
-              <span class="nolock">sin lock</span>
+              {{ t().state }} <code>{{ t().counter }} = {{ a.processed }}</code>
+              <span class="nolock">{{ t().noLock }}</span>
             </div>
           </button>
         }
       </div>
 
-      <div class="invariant">
-        <strong>El invariante clave:</strong> cada actor procesa <strong>un mensaje a la vez</strong> —
-        su estado interno jamás lo tocan dos "manos" a la vez, aunque le lleguen 100 mensajes juntos.
-        La exclusión mutua no viene de un lock: viene de la <strong>secuencialidad del mailbox</strong>.
-      </div>
+      <div class="invariant" [innerHTML]="t().invariant"></div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir y clickeá actores para cargarles el mailbox. Pasá a tráfico automático para ver
-          actores mandándose mensajes entre ellos.
-        </span>
+        <span empty>{{ t().logEmpty }}</span>
       </app-event-log>
     </div>
   `,
@@ -146,8 +219,13 @@ export class ActorsDetail implements OnDestroy {
   readonly running = signal(false);
   readonly auto = signal(false);
   readonly actors = signal<Actor[]>(this.fresh());
-  readonly events = signal<string[]>([]);
-
+  readonly t = injectText(ES, EN);
+  /** cada línea del registro se arma con los textos del idioma actual */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   private rafId = 0;
   private lastTs = 0;
@@ -156,9 +234,8 @@ export class ActorsDetail implements OnDestroy {
   private seq = 0;
 
   private fresh(): Actor[] {
-    return ['Contador', 'Logger', 'Notificador'].map((name, id) => ({
+    return [0, 1, 2].map((id) => ({
       id,
-      name,
       mailbox: [],
       processing: null,
       t: 0,
@@ -172,8 +249,15 @@ export class ActorsDetail implements OnDestroy {
     return a.mailbox.length > 0 ? 'want' : 'idle';
   }
   stateLabel(a: Actor): string {
-    if (a.processing) return 'PROCESANDO';
-    return a.mailbox.length > 0 ? 'EN COLA' : 'INACTIVO';
+    const t = this.t();
+    if (a.processing) return t.busy;
+    return a.mailbox.length > 0 ? t.queued : t.idle;
+  }
+
+  sender(t: Text, from: Msg['from']): string {
+    if (from === 'you') return t.you;
+    if (from === 'net') return t.net;
+    return t.names[from];
   }
 
   mailboxPreview(a: Actor): Msg[] {
@@ -186,13 +270,13 @@ export class ActorsDetail implements OnDestroy {
     if (this.auto() && !this.running()) this.toggleRun();
   }
 
-  inject(id: number, from: string): void {
+  inject(id: number, from: Msg['from']): void {
     const as = this.actors().map((a) => ({ ...a, mailbox: [...a.mailbox] }));
     const n = ++this.seq;
     as[id].mailbox.push({ n, from });
     this.actors.set(as);
-    if (from === 'vos') {
-      this.logEv(`Mensaje tuyo <code>m${n}</code> al mailbox de <strong>${as[id].name}</strong> (send es asincrónico: no espera respuesta).`);
+    if (from === 'you') {
+      this.logEv((t) => t.youSent(n, t.names[id]));
       if (!this.running()) this.toggleRun();
     }
   }
@@ -205,10 +289,10 @@ export class ActorsDetail implements OnDestroy {
       // en tráfico automático, cada Reproducir con todo quieto es otra ronda de mensajes
       if (this.auto() && this.autoLeft === 0 && this.quiet(this.actors())) {
         this.autoLeft = AUTO_MSGS;
-        this.logEv(`Otra ronda: entran ${AUTO_MSGS} mensajes de la red.`);
+        this.logEv((t) => t.newRound(AUTO_MSGS));
       } else if (!this.auto() && this.quiet(this.actors())) {
         // solo tus clicks y nada en los mailboxes: no hay nada que correr
-        this.logEv('Los mailboxes están vacíos: click en un actor para mandarle un mensaje.');
+        this.logEv((t) => t.nothingToRun);
         return;
       }
       this.running.set(true);
@@ -223,7 +307,7 @@ export class ActorsDetail implements OnDestroy {
     this.lastTs = now;
 
     const as = this.actors().map((a) => ({ ...a, mailbox: [...a.mailbox] }));
-    const outbox: { to: number; from: string }[] = [];
+    const outbox: { to: number; from: number }[] = [];
 
     for (const a of as) {
       if (a.processing) {
@@ -233,7 +317,7 @@ export class ActorsDetail implements OnDestroy {
           // al procesar, a veces le manda un mensaje a otro actor
           if (Math.random() < 0.45) {
             const to = (a.id + 1 + Math.floor(Math.random() * 2)) % 3;
-            outbox.push({ to, from: a.name });
+            outbox.push({ to, from: a.id });
           }
           a.processing = null;
         }
@@ -248,7 +332,7 @@ export class ActorsDetail implements OnDestroy {
     for (const o of outbox) {
       const n = ++this.seq;
       as[o.to].mailbox.push({ n, from: o.from });
-      this.logEv(`<code>m${n}</code>: <strong>${o.from}</strong> → mailbox de <strong>${as[o.to].name}</strong> (los actores colaboran mandándose mensajes).`);
+      this.logEv((t) => t.forwarded(n, t.names[o.from], t.names[o.to]));
     }
 
     // tráfico automático: una tanda acotada de mensajes por ronda
@@ -258,7 +342,7 @@ export class ActorsDetail implements OnDestroy {
         this.autoAcc = 0;
         this.autoLeft--;
         const to = Math.floor(Math.random() * 3);
-        as[to].mailbox.push({ n: ++this.seq, from: 'red' });
+        as[to].mailbox.push({ n: ++this.seq, from: 'net' });
       }
     }
 
@@ -267,11 +351,8 @@ export class ActorsDetail implements OnDestroy {
     if (this.autoLeft === 0 && this.quiet(as)) {
       this.running.set(false);
       const total = as.reduce((n, a) => n + a.processed, 0);
-      this.logEv(
-        `<span class="evlog-end"><strong>Se pausó solo</strong>: los mailboxes quedaron vacíos (${total} mensajes procesados). ` +
-          (this.auto() ? 'Reproducir manda otra tanda.' : 'Click en un actor para mandarle otro.') +
-          '</span>',
-      );
+      const auto = this.auto();
+      this.logEv((t) => t.paused(total, auto));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
@@ -281,8 +362,8 @@ export class ActorsDetail implements OnDestroy {
     return as.every((a) => !a.processing && a.mailbox.length === 0);
   }
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(line: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), line]);
   }
 
   reset(): void {
@@ -290,7 +371,7 @@ export class ActorsDetail implements OnDestroy {
     this.auto.set(false);
     cancelAnimationFrame(this.rafId);
     this.actors.set(this.fresh());
-    this.events.set([]);
+    this.log.set([]);
     this.autoAcc = 0;
     this.autoLeft = 0;
     this.seq = 0;

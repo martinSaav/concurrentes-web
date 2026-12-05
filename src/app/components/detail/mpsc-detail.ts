@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Producer {
   id: number;
@@ -21,6 +23,94 @@ const CAP = 3;
 /** mensajes de cada productor por ronda: después dropea su Sender solo y el canal se cierra */
 const QUOTA = 6;
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Canal mpsc: múltiples productores, un consumidor',
+  caption:
+    'Cada productor manda 6 mensajes y dropea su Sender. Click en uno para <strong>dropearlo</strong> antes. ¿Qué pasa cuando caen los tres?',
+  chanType: 'Tipo de canal',
+  prodSpeed: 'velocidad productores',
+  consSpeed: 'velocidad consumidor',
+  dropAria: (n: number) => `Dropear el Sender de P${n}`,
+  dropped: 'Sender dropeado',
+  sendBlocked: 'send() bloqueado: canal lleno',
+  sending: (n: number) => `tx.send(…) · enviados ${n}`,
+  chan: 'canal',
+  unbounded: '(sin límite)',
+  queued: 'en cola',
+  closed: 'CERRADO',
+  empty: 'vacío',
+  moveNote: 'los mensajes <strong>se mueven</strong> (ownership): el productor ya no los puede tocar',
+  consumer: 'Consumidor',
+  recvErr: 'recv() devolvió Err',
+  processing: (n: number, from: number) => `procesando m${n} (de P${from})`,
+  recvBlocked: 'rx.recv() bloqueado: canal vacío',
+  received: 'recibidos',
+  errNote: 'todos los Senders fueron dropeados y el canal se vació: así se detecta el FIN sin ningún flag compartido.',
+  logEmpty:
+    'Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único — por eso "mpsc". Después probá dropear productores de a uno.',
+  cons: { ok: 'TERMINÓ', idle: 'EN PAUSA', act: 'PROCESANDO', want: 'ESPERANDO' } as Record<string, string>,
+  prod: { dead: 'DROPEADO', want: 'BLOQUEADO', act: 'PRODUCIENDO', idle: 'EN PAUSA' } as Record<string, string>,
+  setBounded: `Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`,
+  setUnbounded: 'Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
+  dropLeft: (p: number, left: number) => `P${p} dropea su <code>Sender</code>. Quedan ${left} — el canal sigue abierto.`,
+  dropLast: (p: number) =>
+    `P${p} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
+  again: `Otra ronda: tres Senders nuevos, ${QUOTA} mensajes cada uno.`,
+  full: (p: number) => `P${p} quiere mandar pero el canal está lleno → <code>send()</code> lo bloquea.`,
+  quotaLeft: (p: number, left: number) => `P${p} mandó sus ${QUOTA} mensajes y su <code>Sender</code> se dropea. Quedan ${left}.`,
+  quotaLast: (p: number) => `P${p} mandó sus ${QUOTA} mensajes y era el último <code>Sender</code>: el canal se cierra.`,
+  gotErr: (n: number) =>
+    `<code>rx.recv()</code> devolvió <code>Err</code>: canal cerrado y vacío. El consumidor procesó <strong>${n}</strong> mensajes y termina limpiamente.`,
+  paused:
+    '<span class="evlog-end"><strong>Se pausó solo</strong>: el canal quedó cerrado y vacío. Reproducir arranca otra ronda.</span>',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'mpsc channel: multiple producers, one consumer',
+  caption:
+    'Each producer sends 6 messages and drops its Sender. Click one to <strong>drop it</strong> earlier. What happens when all three are gone?',
+  chanType: 'Channel type',
+  prodSpeed: 'producer speed',
+  consSpeed: 'consumer speed',
+  dropAria: (n) => `Drop P${n}'s Sender`,
+  dropped: 'Sender dropped',
+  sendBlocked: 'send() blocked: channel full',
+  sending: (n) => `tx.send(…) · sent ${n}`,
+  chan: 'channel',
+  unbounded: '(unbounded)',
+  queued: 'queued',
+  closed: 'CLOSED',
+  empty: 'empty',
+  moveNote: 'messages <strong>are moved</strong> (ownership): the producer can no longer touch them',
+  consumer: 'Consumer',
+  recvErr: 'recv() returned Err',
+  processing: (n, from) => `processing m${n} (from P${from})`,
+  recvBlocked: 'rx.recv() blocked: channel empty',
+  received: 'received',
+  errNote: 'every Sender was dropped and the channel drained: that is how the END is detected without any shared flag.',
+  logEmpty:
+    'Press Play. The <code>Sender</code> is cloned (P1, P2, P3); the <code>Receiver</code> is unique — hence "mpsc". Then try dropping producers one by one.',
+  cons: { ok: 'FINISHED', idle: 'PAUSED', act: 'PROCESSING', want: 'WAITING' },
+  prod: { dead: 'DROPPED', want: 'BLOCKED', act: 'PRODUCING', idle: 'PAUSED' },
+  setBounded: `Bounded channel <code>sync_channel(${CAP})</code>: when it is full, <code>send()</code> BLOCKS the producer (backpressure).`,
+  setUnbounded: "Unbounded channel: send() never blocks… and the queue can grow out of control if the consumer can't keep up.",
+  dropLeft: (p, left) => `P${p} drops its <code>Sender</code>. ${left} left — the channel stays open.`,
+  dropLast: (p) =>
+    `P${p} was the last one: <strong>no Senders left</strong>. The consumer will drain the queue and recv() will return Err.`,
+  again: `Another round: three new Senders, ${QUOTA} messages each.`,
+  full: (p) => `P${p} wants to send but the channel is full → <code>send()</code> blocks it.`,
+  quotaLeft: (p, left) => `P${p} sent its ${QUOTA} messages and its <code>Sender</code> is dropped. ${left} left.`,
+  quotaLast: (p) => `P${p} sent its ${QUOTA} messages and was the last <code>Sender</code>: the channel closes.`,
+  gotErr: (n) =>
+    `<code>rx.recv()</code> returned <code>Err</code>: channel closed and empty. The consumer processed <strong>${n}</strong> messages and exits cleanly.`,
+  paused:
+    '<span class="evlog-end"><strong>It paused by itself</strong>: the channel ended up closed and empty. Play starts another round.</span>',
+};
+
+type Text = typeof ES;
+
 /**
  * Canal mpsc: 3 productores clonan el Sender, un único Receiver consume.
  * Click en un productor lo "dropea"; cuando caen todos y se vacía el canal,
@@ -34,30 +124,28 @@ const QUOTA = 6;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Canal mpsc: múltiples productores, un consumidor</div>
-          <div class="caption">
-            Cada productor manda 6 mensajes y dropea su Sender. Click en uno para <strong>dropearlo</strong> antes. ¿Qué pasa cuando caen los tres?
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Tipo de canal">
+          <div class="seg" role="group" [attr.aria-label]="t().chanType">
             <button type="button" [class.on]="!bounded()" [attr.aria-pressed]="!bounded()" (click)="bounded() && toggleBounded()">channel()</button>
             <button type="button" [class.on]="bounded()" [attr.aria-pressed]="bounded()" (click)="!bounded() && toggleBounded()">sync_channel({{ cap }})</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="sliders">
         <label>
-          velocidad productores
+          {{ t().prodSpeed }}
           <input type="range" min="1" max="10" [value]="prodSpeed()" (input)="setProdSpeed($event)" />
         </label>
         <label>
-          velocidad consumidor
+          {{ t().consSpeed }}
           <input type="range" min="1" max="10" [value]="consSpeed()" (input)="setConsSpeed($event)" />
         </label>
       </div>
@@ -67,13 +155,13 @@ const QUOTA = 6;
         <div class="col">
           @for (p of producers(); track p.id) {
             <button type="button" class="agent prod" [attr.data-st]="prodCls(p)" [disabled]="!p.alive"
-                    [attr.aria-label]="'Dropear el Sender de P' + (p.id + 1)" (click)="dropProducer(p.id)">
+                    [attr.aria-label]="t().dropAria(p.id + 1)" (click)="dropProducer(p.id)">
               <div class="a-head">
                 <span class="a-name">P{{ p.id + 1 }}</span>
                 <span [class]="'chip ' + prodCls(p)">{{ prodLabel(p) }}</span>
               </div>
               <div class="a-state">
-                @if (!p.alive) { Sender dropeado } @else if (p.blocked) { send() bloqueado: canal lleno } @else { tx.send(…) · enviados {{ p.sent }} }
+                @if (!p.alive) { {{ t().dropped }} } @else if (p.blocked) { {{ t().sendBlocked }} } @else { {{ t().sending(p.sent) }} }
               </div>
               <div class="bar-track">
                 @if (p.alive) {
@@ -88,11 +176,11 @@ const QUOTA = 6;
         <!-- canal -->
         <div class="chan" [class.closed]="channelClosed()">
           <div class="chan-label">
-            canal {{ bounded() ? '· cap ' + cap : '(sin límite)' }} · en cola: {{ queue().length }}
+            {{ t().chan }} {{ bounded() ? '· cap ' + cap : t().unbounded }} · {{ t().queued }}: {{ queue().length }}
           </div>
           <div class="chan-body">
             @if (queue().length === 0) {
-              @if (channelClosed()) { <span class="chip dead">CERRADO</span> } @else if (!bounded()) { <span class="chan-empty">vacío</span> }
+              @if (channelClosed()) { <span class="chip dead">{{ t().closed }}</span> } @else if (!bounded()) { <span class="chan-empty">{{ t().empty }}</span> }
             }
             @for (it of queue(); track it.n) {
               <span class="item"><b>m{{ it.n }}</b><small>P{{ it.from + 1 }}</small></span>
@@ -101,42 +189,37 @@ const QUOTA = 6;
               @for (s of freeSlots(); track $index) { <span class="item free"></span> }
             }
           </div>
-          <div class="chan-note">
-            los mensajes <strong>se mueven</strong> (ownership): el productor ya no los puede tocar
-          </div>
+          <div class="chan-note" [innerHTML]="t().moveNote"></div>
         </div>
 
         <!-- consumidor -->
         <div class="col">
           <div class="agent" [attr.data-st]="consCls()">
             <div class="a-head">
-              <span class="a-name">Consumidor</span>
+              <span class="a-name">{{ t().consumer }}</span>
               <span [class]="'chip ' + consCls()">{{ consLabel() }}</span>
             </div>
             <div class="a-state">
-              @if (consumerDone()) { recv() devolvió Err } @else if (processing(); as it) { procesando m{{ it.n }} (de P{{ it.from + 1 }}) } @else { rx.recv() bloqueado: canal vacío }
+              @if (consumerDone()) { {{ t().recvErr }} } @else if (processing(); as it) { {{ t().processing(it.n, it.from + 1) }} } @else { {{ t().recvBlocked }} }
             </div>
             <div class="bar-track">
               @if (processing()) {
                 <div class="bar" [style.width.%]="(consT() / consDur()) * 100"></div>
               }
             </div>
-            <div class="cons-count">recibidos: <strong>{{ received() }}</strong></div>
+            <div class="cons-count">{{ t().received }}: <strong>{{ received() }}</strong></div>
           </div>
           @if (consumerDone()) {
             <div class="err-box">
               <code>rx.recv()</code> → <code>Err(RecvError)</code><br />
-              <span>todos los Senders fueron dropeados y el canal se vació: así se detecta el FIN sin ningún flag compartido.</span>
+              <span>{{ t().errNote }}</span>
             </div>
           }
         </div>
       </div>
 
       <app-event-log [entries]="events()" [done]="consumerDone()">
-        <span empty>
-          Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único —
-          por eso "mpsc". Después probá dropear productores de a uno.
-        </span>
+        <span empty [innerHTML]="t().logEmpty"></span>
       </app-event-log>
     </div>
   `,
@@ -197,22 +280,26 @@ export class MpscDetail implements OnDestroy {
   readonly consDur = signal(1);
   readonly received = signal(0);
   readonly consumerDone = signal(false);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   readonly channelClosed = computed(() => this.producers().every((p) => !p.alive));
   readonly freeSlots = computed(() => Array.from({ length: Math.max(0, CAP - this.queue().length) }));
   readonly consCls = computed(() =>
     this.consumerDone() ? 'ok' : !this.running() ? 'idle' : this.processing() ? 'act' : 'want',
   );
-  readonly consLabel = computed(() =>
-    this.consumerDone() ? 'TERMINÓ' : !this.running() ? 'EN PAUSA' : this.processing() ? 'PROCESANDO' : 'ESPERANDO',
-  );
+  readonly consLabel = computed(() => this.t().cons[this.consCls()]);
 
   prodCls(p: Producer): string {
     return !p.alive ? 'dead' : p.blocked ? 'want' : this.running() ? 'act' : 'idle';
   }
   prodLabel(p: Producer): string {
-    return !p.alive ? 'DROPEADO' : p.blocked ? 'BLOQUEADO' : this.running() ? 'PRODUCIENDO' : 'EN PAUSA';
+    return this.t().prod[this.prodCls(p)];
   }
 
   private rafId = 0;
@@ -246,11 +333,8 @@ export class MpscDetail implements OnDestroy {
 
   toggleBounded(): void {
     this.bounded.update((v) => !v);
-    this.logEv(
-      this.bounded()
-        ? `Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`
-        : 'Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
-    );
+    const b = this.bounded();
+    this.logEv((t) => (b ? t.setBounded : t.setUnbounded));
   }
 
   dropProducer(id: number): void {
@@ -259,11 +343,7 @@ export class MpscDetail implements OnDestroy {
     ps[id].alive = false;
     this.producers.set(ps);
     const left = ps.filter((p) => p.alive).length;
-    this.logEv(
-      left > 0
-        ? `P${id + 1} dropea su <code>Sender</code>. Quedan ${left} — el canal sigue abierto.`
-        : `P${id + 1} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
-    );
+    this.logEv((t) => (left > 0 ? t.dropLeft(id + 1, left) : t.dropLast(id + 1)));
   }
 
   toggleRun(): void {
@@ -286,7 +366,7 @@ export class MpscDetail implements OnDestroy {
     this.consT.set(0);
     this.received.set(0);
     this.consumerDone.set(false);
-    this.logEv(`Otra ronda: tres Senders nuevos, ${QUOTA} mensajes cada uno.`);
+    this.logEv((t) => t.again);
   }
 
   private readonly tick = (now: number): void => {
@@ -303,7 +383,8 @@ export class MpscDetail implements OnDestroy {
         if (full) {
           if (!p.blocked) {
             p.blocked = true;
-            this.logEv(`P${p.id + 1} quiere mandar pero el canal está lleno → <code>send()</code> lo bloquea.`);
+            const n = p.id + 1;
+            this.logEv((t) => t.full(n));
           }
         } else {
           const item: Item = { n: ++this.seq, from: p.id };
@@ -316,11 +397,8 @@ export class MpscDetail implements OnDestroy {
             // terminó lo suyo: el Sender sale de scope y se dropea solo
             p.alive = false;
             const left = ps.filter((x) => x.alive).length;
-            this.logEv(
-              left > 0
-                ? `P${p.id + 1} mandó sus ${QUOTA} mensajes y su <code>Sender</code> se dropea. Quedan ${left}.`
-                : `P${p.id + 1} mandó sus ${QUOTA} mensajes y era el último <code>Sender</code>: el canal se cierra.`,
-            );
+            const n = p.id + 1;
+            this.logEv((t) => (left > 0 ? t.quotaLeft(n, left) : t.quotaLast(n)));
           }
         }
       } else {
@@ -348,12 +426,9 @@ export class MpscDetail implements OnDestroy {
         } else if (this.channelClosed()) {
           this.consumerDone.set(true);
           this.running.set(false);
-          this.logEv(
-            `<code>rx.recv()</code> devolvió <code>Err</code>: canal cerrado y vacío. El consumidor procesó <strong>${this.received()}</strong> mensajes y termina limpiamente.`,
-          );
-          this.logEv(
-            '<span class="evlog-end"><strong>Se pausó solo</strong>: el canal quedó cerrado y vacío. Reproducir arranca otra ronda.</span>',
-          );
+          const n = this.received();
+          this.logEv((t) => t.gotErr(n));
+          this.logEv((t) => t.paused);
           return;
         }
       }
@@ -362,8 +437,8 @@ export class MpscDetail implements OnDestroy {
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   reset(): void {
@@ -375,7 +450,7 @@ export class MpscDetail implements OnDestroy {
     this.consT.set(0);
     this.received.set(0);
     this.consumerDone.set(false);
-    this.events.set([]);
+    this.log.set([]);
     this.seq = 0;
   }
 
