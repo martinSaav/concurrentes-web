@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed } from '@angular/core';
 import { SteppedAnim } from './stepped';
+import { StepControls } from '../kit/step-controls';
+import { StepFooter } from '../kit/step-footer';
 
 interface CvStep {
   cl: number | null; // línea resaltada en el código del consumidor
@@ -77,38 +79,26 @@ const STEPS: CvStep[] = [
 @Component({
   selector: 'app-condvar-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [StepControls, StepFooter],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">💤 Condvar: wait() y notify_one() paso a paso</div>
+          <div class="title">Condvar: wait() y notify_one() paso a paso</div>
           <div class="caption">Seguí quién tiene el lock y cuándo duerme el consumidor.</div>
         </div>
-        <div class="controls">
-          <button class="ctl" (click)="prev()" [disabled]="index() < 0">⏮</button>
-          <button class="ctl play" (click)="toggle()">
-            {{ playing() ? '⏸ Pausa' : finished() ? '↺ Repetir' : '▶ Play' }}
-          </button>
-          <button class="ctl" (click)="next()" [disabled]="finished()">⏭</button>
-          <div class="speeds">
-            @for (s of speedOptions; track s) {
-              <button class="spd" [class.on]="speed() === s" (click)="setSpeed(s)">{{ s }}×</button>
-            }
-          </div>
-        </div>
+        <app-step-controls [anim]="this" />
       </div>
 
       <div class="board">
         <!-- consumidor -->
         <div class="codepanel" [class.holds]="cur()?.lock === 'C'">
           <div class="cp-head">
-            <span class="cp-name c-t">🧵 Consumidor</span>
-            <span class="cp-state">
-              @if (cur()?.sleeping) { 😴 dormido en la condvar }
-              @else if (cur()?.ready) { ⏳ notificado, espera el lock }
-              @else if (cur()?.lock === 'C') { 🔒 tiene el lock }
-              @else { — }
-            </span>
+            <span class="cp-name">Consumidor</span>
+            @if (cur()?.sleeping) { <span class="chip want">DORMIDO EN LA CONDVAR</span> }
+            @else if (cur()?.ready) { <span class="chip want">NOTIFICADO, ESPERA EL LOCK</span> }
+            @else if (cur()?.lock === 'C') { <span class="chip act">TIENE EL LOCK</span> }
+            @else { <span class="chip">LIBRE</span> }
           </div>
           @for (line of cCode; track $index; let i = $index) {
             <div class="cline" [class.hl]="cur()?.cl === i">{{ line }}</div>
@@ -127,22 +117,22 @@ const STEPS: CvStep[] = [
 
         <!-- centro: lock / condvar / dato -->
         <div class="mid">
-          <div class="box lockbox" [class.taken]="cur()?.lock !== null">
+          <div class="box" [class.taken]="cur()?.lock">
             <div class="b-label">Mutex</div>
             <div class="b-val">
-              @if (cur()?.lock === 'C') { 🔒 Consumidor }
-              @else if (cur()?.lock === 'P') { 🔒 Productor }
-              @else { 🔓 libre }
+              @if (cur()?.lock === 'C') { tomado por el consumidor }
+              @else if (cur()?.lock === 'P') { tomado por el productor }
+              @else { <span class="empty">libre</span> }
             </div>
           </div>
-          <div class="box cvbox">
-            <div class="b-label">cola de la Condvar</div>
+          <div class="box" [class.waiting]="cur()?.sleeping">
+            <div class="b-label">Cola de la condvar</div>
             <div class="b-val">
-              @if (cur()?.sleeping) { 😴 [ Consumidor ] }
+              @if (cur()?.sleeping) { [ consumidor ] }
               @else { <span class="empty">[ vacía ]</span> }
             </div>
           </div>
-          <div class="box databox" [class.true]="cur()?.dato">
+          <div class="box" [class.ok]="cur()?.dato">
             <div class="b-label">listo (estado compartido)</div>
             <div class="b-val mono">{{ cur()?.dato ? 'true' : 'false' }}</div>
           </div>
@@ -151,10 +141,9 @@ const STEPS: CvStep[] = [
         <!-- productor -->
         <div class="codepanel" [class.holds]="cur()?.lock === 'P'">
           <div class="cp-head">
-            <span class="cp-name p-t">🧵 Productor</span>
-            <span class="cp-state">
-              @if (cur()?.lock === 'P') { 🔒 tiene el lock } @else { — }
-            </span>
+            <span class="cp-name">Productor</span>
+            @if (cur()?.lock === 'P') { <span class="chip act">TIENE EL LOCK</span> }
+            @else { <span class="chip">LIBRE</span> }
           </div>
           @for (line of pCode; track $index; let i = $index) {
             <div class="cline" [class.hl]="cur()?.pl === i">{{ line }}</div>
@@ -162,78 +151,38 @@ const STEPS: CvStep[] = [
         </div>
       </div>
 
-      <div class="status" [class.done]="finished()" [class.idle]="index() < 0">
-        @if (index() >= 0 && !finished()) {
-          <span class="stepno">{{ index() + 1 }}/{{ steps.length }}</span>
-        }
-        @if (finished()) {
-          <span class="stepno ok">✔</span>
-        }
-        <span [innerHTML]="statusMsg()"></span>
-      </div>
-
-      <div class="dots">
-        @for (st of steps; track $index; let i = $index) {
-          <button class="dot" [class.past]="i < index() || finished()" [class.now]="i === index() && !finished()" (click)="jump(i)"></button>
-        }
-      </div>
+      <app-step-footer [anim]="this" [total]="steps.length" [msg]="statusMsg()" />
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.9rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.35; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .speeds { display: flex; gap: 2px; margin-left: 6px; background: var(--panel-2); border-radius: 8px; padding: 2px; border: 1px solid var(--border); }
-    .spd { background: transparent; color: var(--text-dim); border: none; border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 0.78rem; }
-    .spd.on { background: #1f6feb; color: #fff; font-weight: 700; }
-
     .board { display: grid; grid-template-columns: 1.2fr 0.8fr 1.2fr; gap: 12px; align-items: start; }
     /* sin esto las líneas de código (white-space: pre) ensanchan la columna y desbordan */
     .board > * { min-width: 0; }
-    .codepanel { background: #0b0f19; border: 1px solid var(--border); border-radius: 10px; padding: 10px; transition: border-color 0.25s, box-shadow 0.25s; }
-    .codepanel.holds { border-color: #ffd54f; box-shadow: 0 0 12px rgba(255, 213, 79, 0.18); }
-    .cp-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
-    .cp-name { font-weight: 800; font-size: 0.85rem; }
-    .c-t { color: #58a6ff; }
-    .p-t { color: #7ee787; }
-    .cp-state { font-size: 0.68rem; color: var(--text-dim); }
-    .cline { font-family: Consolas, monospace; font-size: 0.72rem; padding: 3px 8px; border-radius: 5px; color: #8b95b5; white-space: pre; overflow-x: auto; }
-    .cline.hl { background: #2a2a1a; color: #fff; border-left: 3px solid #ffd54f; }
+    .codepanel { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px; transition: border-color 0.25s; }
+    .codepanel.holds { border-color: var(--st-act); }
+    .cp-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; min-height: 22px; }
+    .cp-name { font-weight: 700; font-size: 0.86rem; color: var(--text); }
+    .cline { font-family: Consolas, monospace; font-size: 0.72rem; padding: 3px 8px; border-radius: 5px; color: #8b95b5; white-space: pre; overflow-x: auto; border-left: 3px solid transparent; }
+    .cline.hl { background: var(--st-act-bg); color: #fff; border-left-color: var(--st-act); }
 
     .cpu { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
     .cpu.ghost { opacity: 0.75; margin-top: 4px; }
     .cpu-label { font-size: 0.62rem; color: var(--text-dim); width: 90px; flex-shrink: 0; }
-    .cpu-track { flex: 1; height: 8px; background: #10151f; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
-    .cpu-bar { height: 100%; background: #58a6ff; transition: width 0.4s; }
-    .cpu-bar.bad { background: #ef5350; }
+    .cpu-track { flex: 1; height: 8px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 5px; overflow: hidden; }
+    .cpu-bar { height: 100%; background: var(--st-act); transition: width 0.4s; }
+    .cpu-bar.bad { background: var(--st-dead); }
     .cpu-val { font-family: Consolas, monospace; font-size: 0.66rem; color: var(--text-dim); width: 36px; text-align: right; }
 
     .mid { display: flex; flex-direction: column; gap: 8px; }
-    .box { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; text-align: center; transition: border-color 0.25s; }
-    .box.lockbox.taken { border-color: #ffd54f; }
-    .box.databox.true { border-color: #7ee787; }
-    .b-label { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; }
-    .b-val { font-size: 0.88rem; font-weight: 700; color: var(--text); margin-top: 3px; }
+    .box { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 8px 12px; text-align: center; transition: border-color 0.25s; }
+    .box.taken { border-color: var(--st-act); }
+    .box.waiting { border-color: var(--st-wait); border-style: dashed; }
+    .box.ok { border-color: var(--st-ok); }
+    .box.ok .b-val { color: var(--st-ok-fg); }
+    .b-label { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--st-idle); font-weight: 700; }
+    .b-val { font-size: 0.84rem; font-weight: 700; color: var(--text); margin-top: 3px; }
     .b-val.mono { font-family: Consolas, monospace; }
-    .box.databox.true .b-val { color: #7ee787; }
-    .empty { color: #5c6a8e; font-style: italic; font-weight: 400; }
-
-    .status { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; min-height: 50px; font-size: 0.95rem; line-height: 1.45; }
-    .status.done { border-color: #2ea04366; background: rgba(46, 160, 67, 0.1); }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-    .stepno { flex-shrink: 0; background: #1f6feb; color: #fff; border-radius: 6px; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; }
-    .stepno.ok { background: #2ea043; }
-    .dots { display: flex; gap: 6px; margin-top: 10px; justify-content: center; flex-wrap: wrap; }
-    .dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; padding: 0; transition: transform 0.15s; }
-    .dot:hover { transform: scale(1.3); }
-    .dot.past { background: #1f6feb; border-color: #1f6feb; }
-    .dot.now { background: #ffd54f; border-color: #ffd54f; }
+    .empty { color: var(--st-idle); font-style: italic; font-weight: 400; }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -276,7 +225,7 @@ export class CondvarDetail extends SteppedAnim implements OnDestroy {
     }
     const i = this.index();
     if (i < 0) {
-      return 'Presioná ▶ Play. Escenario: el consumidor necesita esperar a que <code>listo == true</code> sin quemar CPU.';
+      return 'Tocá Reproducir. Escenario: el consumidor necesita esperar a que <code>listo == true</code> sin quemar CPU.';
     }
     return STEPS[i].msg;
   });

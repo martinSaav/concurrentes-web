@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type TState = 'run' | 'wait' | 'cross';
 
@@ -12,7 +13,6 @@ interface Th {
 }
 
 const N = 4;
-const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#a78bfa'];
 const BARRIER_X = 74;
 
 /**
@@ -23,38 +23,41 @@ const BARRIER_X = 74;
 @Component({
   selector: 'app-barrier-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🚧 Barrera: nadie pasa hasta que llegan todos</div>
+          <div class="title">Barrera: nadie pasa hasta que llegan todos</div>
           <div class="caption">
             Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="withBarrier()" (click)="setBarrier(true)">con barrera</button>
-            <button class="mode danger" [class.on]="!withBarrier()" (click)="setBarrier(false)">sin barrera</button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <div class="seg" role="group" aria-label="Barrera">
+            <button type="button" [class.on]="withBarrier()" [attr.aria-pressed]="withBarrier()" (click)="setBarrier(true)">Con barrera</button>
+            <button type="button" [class.on]="!withBarrier()" [attr.aria-pressed]="!withBarrier()" (click)="setBarrier(false)">Sin barrera</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="board">
         <div class="lanes">
           @for (t of threads(); track t.id) {
-            <button class="lane" [style.--tc]="colors[t.id]" (click)="poke(t.id)">
+            <button type="button" class="lane" [attr.data-st]="t.state" (click)="poke(t.id)">
               <div class="lane-head">
-                <span class="ln">🧵 H{{ t.id + 1 }}</span>
+                <span class="ln">H{{ t.id + 1 }}</span>
                 <span class="ls">
+                  @if (leader() === t.id && t.state !== 'run') { <span class="chip leader">LÍDER (is_leader)</span> }
                   @switch (t.state) {
-                    @case ('run') { computando fase {{ t.phase + 1 }} }
-                    @case ('wait') { ⛔ esperando en la barrera }
-                    @case ('cross') { 🚀 cruzando }
+                    @case ('run') { <span class="chip act">COMPUTANDO FASE {{ t.phase + 1 }}</span> }
+                    @case ('wait') { <span class="chip want">ESPERANDO EN LA BARRERA</span> }
+                    @case ('cross') { <span class="chip act">CRUZANDO</span> }
                   }
-                  @if (leader() === t.id && t.state !== 'run') { · 👑 líder }
                 </span>
               </div>
               <div class="track">
@@ -65,9 +68,7 @@ const BARRIER_X = 74;
                   <div class="wall" [style.left.%]="barrierX" [class.open]="t.state === 'cross'"></div>
                 }
                 <!-- el hilo -->
-                <div class="dot" [style.left.%]="t.x" [class.blocked]="t.state === 'wait'">
-                  @if (t.state === 'wait') { ⏸ } @else { ● }
-                </div>
+                <div class="runner" [style.left.%]="t.x"></div>
                 <!-- marcas de fase -->
                 <span class="phase-tag">fase {{ t.phase + 1 }}</span>
               </div>
@@ -87,9 +88,9 @@ const BARRIER_X = 74;
             <div class="p-title">tiempo esperando</div>
             @for (t of threads(); track t.id) {
               <div class="wrow">
-                <span class="wn" [style.color]="colors[t.id]">H{{ t.id + 1 }}</span>
+                <span class="wn">H{{ t.id + 1 }}</span>
                 <div class="wtrack">
-                  <div class="wbar" [style.background]="colors[t.id]" [style.width.%]="waitPct(t)"></div>
+                  <div class="wbar" [style.width.%]="waitPct(t)"></div>
                 </div>
                 <span class="wv">{{ (t.waited / 1000).toFixed(1) }}s</span>
               </div>
@@ -105,7 +106,7 @@ const BARRIER_X = 74;
         @if (msg(); as m) {
           <span [innerHTML]="m"></span>
         } @else if (withBarrier()) {
-          Presioná ▶. Los 4 hilos computan su parte de la fase a distinto ritmo y se frenan en la
+          Tocá Reproducir. Los 4 hilos computan su parte de la fase a distinto ritmo y se frenan en la
           barrera; cuando llega el último, se destraban <strong>todos juntos</strong>.
         } @else {
           Sin barrera cada hilo arranca la fase siguiente apenas termina la suya: mirá cómo se
@@ -115,49 +116,34 @@ const BARRIER_X = 74;
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .mode.on { background: #2ea043; color: #fff; }
-    .mode.danger.on { background: #c73e3a; }
-
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .lanes { flex: 1; display: flex; flex-direction: column; gap: 10px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-    .lane { text-align: left; background: transparent; border: none; padding: 0; cursor: pointer; }
-    .lane-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.76rem; margin-bottom: 4px; flex-wrap: wrap; }
-    .ln { font-weight: 800; color: var(--tc); }
-    .ls { color: var(--text-dim); font-size: 0.7rem; }
-    .track { position: relative; height: 22px; background: #0b0f19; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
-    .fill { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--tc) 26%, transparent); }
-    .wall { position: absolute; top: 0; bottom: 0; width: 3px; background: repeating-linear-gradient(0deg, #ffd54f, #ffd54f 4px, #6b5a1a 4px, #6b5a1a 8px); transform: translateX(-50%); transition: opacity 0.2s; }
+    .lanes { flex: 1; display: flex; flex-direction: column; gap: 10px; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 14px; }
+    .lane { text-align: left; font: inherit; color: var(--text); background: transparent; border: none; padding: 0; cursor: pointer; }
+    .lane-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.76rem; margin-bottom: 4px; flex-wrap: wrap; }
+    .ln { font-weight: 800; }
+    .ls { display: flex; gap: 5px; flex-wrap: wrap; }
+    .chip.leader { border-color: #e6edf3; color: #e6edf3; }
+    .track { position: relative; height: 22px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 5px; overflow: hidden; }
+    .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--st-act-bg); }
+    .lane[data-st='wait'] .fill { background: var(--st-wait-bg); }
+    /* el hilo: azul mientras computa, ámbar mientras espera en la barrera */
+    .runner { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--st-act); }
+    .lane[data-st='wait'] .runner { background: var(--st-wait); }
+    .wall { position: absolute; top: 0; bottom: 0; width: 3px; background: repeating-linear-gradient(0deg, var(--st-wait-fg), var(--st-wait-fg) 4px, #6b5a1a 4px, #6b5a1a 8px); transform: translateX(-50%); transition: opacity 0.2s; }
     .wall.open { opacity: 0.25; }
-    .dot { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 0.8rem; color: var(--tc); transition: none; }
-    .dot.blocked { color: #ef9a9a; }
-    .phase-tag { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font-size: 0.6rem; color: #5c6a8e; font-family: Consolas, monospace; }
+    .phase-tag { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font-size: 0.6rem; color: var(--st-idle); font-family: Consolas, monospace; }
 
     .side { width: 232px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 6px; }
     .cmp { display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--text-dim); padding: 2px 0; }
     .cmp strong { font-family: Consolas, monospace; color: var(--text); }
-    .bad-t { color: #ef9a9a !important; }
+    .bad-t { color: var(--st-dead-fg) !important; }
     .wrow { display: grid; grid-template-columns: 26px 1fr 34px; gap: 6px; align-items: center; margin-bottom: 3px; }
     .wn { font-family: Consolas, monospace; font-weight: 800; font-size: 0.72rem; }
-    .wtrack { height: 7px; background: #0b0f19; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-    .wbar { height: 100%; transition: width 0.2s; }
+    .wtrack { height: 7px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .wbar { height: 100%; background: var(--st-wait); transition: width 0.2s; }
     .wv { font-family: Consolas, monospace; font-size: 0.66rem; color: var(--text-dim); text-align: right; }
     .p-note { margin-top: 7px; font-size: 0.68rem; color: var(--text-dim); line-height: 1.5; }
     .p-note strong { color: var(--text); }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -167,7 +153,6 @@ const BARRIER_X = 74;
 })
 export class BarrierDetail implements OnDestroy {
   readonly n = N;
-  readonly colors = COLORS;
   readonly barrierX = BARRIER_X;
   readonly Math = Math;
 
@@ -208,8 +193,8 @@ export class BarrierDetail implements OnDestroy {
     this.reset();
     this.msg.set(
       v
-        ? '🚧 Con barrera: nadie arranca la fase siguiente hasta que TODOS terminaron la actual.'
-        : '🏃 Sin barrera: cada hilo sigue de largo. Van a desincronizarse — si la fase k+1 depende de resultados de la fase k, eso es un bug.',
+        ? 'Con barrera: nadie arranca la fase siguiente hasta que TODOS terminaron la actual.'
+        : 'Sin barrera: cada hilo sigue de largo. Van a desincronizarse — si la fase k+1 depende de resultados de la fase k, eso es un bug.',
     );
   }
 
@@ -267,7 +252,7 @@ export class BarrierDetail implements OnDestroy {
       this.leader.set(lead.id);
       for (const t of ts) t.state = 'cross';
       this.msg.set(
-        `🚧 Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
+        `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
           `El último en llegar fue <strong>H${lead.id + 1}</strong> → su <code>wait()</code> devuelve ` +
           `<code>is_leader() == true</code> (los otros reciben false). Arranca la fase ${lead.phase + 2}.`,
       );

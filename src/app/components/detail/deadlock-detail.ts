@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type Mode = 'naive' | 'orden' | 'mozo';
 type PState = 'think' | 'seat' | 'f1' | 'f2' | 'eat';
@@ -12,7 +13,6 @@ interface Phil {
 }
 
 const N = 5;
-const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
 
 /**
  * Filósofos comensales: simulación con 3 estrategias (naïve → deadlock,
@@ -22,38 +22,35 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
 @Component({
   selector: 'app-deadlock-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🍝 Filósofos comensales: deadlock en vivo y cómo romperlo</div>
-          <div class="caption">Click en un filósofo pensando para darle hambre YA.</div>
+          <div class="title">Filósofos comensales: deadlock en vivo y cómo romperlo</div>
+          <div class="caption">Click en un filósofo que está pensando para darle hambre ya.</div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <button class="ctl hungry" (click)="allHungry()">🍽 todos con hambre</button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <button type="button" class="btn" (click)="allHungry()">Todos con hambre</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
-      <div class="modes">
-        <button class="mode" [class.on]="mode() === 'naive'" (click)="setMode('naive')">
-          😈 naïve: todos agarran el mismo lado
-        </button>
-        <button class="mode" [class.on]="mode() === 'orden'" (click)="setMode('orden')">
-          🔢 orden global de recursos
-        </button>
-        <button class="mode" [class.on]="mode() === 'mozo'" (click)="setMode('mozo')">
-          🤵 mozo: máx {{ n - 1 }} sentados
-        </button>
+      <div class="seg strat" role="group" aria-label="Estrategia">
+        <button type="button" [class.on]="mode() === 'naive'" [attr.aria-pressed]="mode() === 'naive'" (click)="setMode('naive')">Naïve: todos agarran el mismo lado</button>
+        <button type="button" [class.on]="mode() === 'orden'" [attr.aria-pressed]="mode() === 'orden'" (click)="setMode('orden')">Orden global de recursos</button>
+        <button type="button" [class.on]="mode() === 'mozo'" [attr.aria-pressed]="mode() === 'mozo'" (click)="setMode('mozo')">Mozo: máx {{ n - 1 }} sentados</button>
       </div>
 
       <div class="board">
         <div class="table-wrap" [class.dead]="deadlocked()">
           <svg viewBox="0 0 100 100">
             <!-- mesa -->
-            <circle cx="50" cy="50" r="20" fill="#232b3e" stroke="#39445f" stroke-width="0.8" />
-            <text x="50" y="48" text-anchor="middle" font-size="5">🍝</text>
+            <circle cx="50" cy="50" r="20" fill="#161c24" stroke="#2f3a48" stroke-width="0.8" />
+            <text x="50" y="49" text-anchor="middle" font-size="3.2" fill="#8b97a6">mesa</text>
             @if (mode() === 'mozo') {
               <text x="50" y="56" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
                 asientos {{ seats() }}/{{ n - 1 }}
@@ -80,14 +77,14 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
             <!-- tenedores -->
             @for (f of forkArr(); track $index; let i = $index) {
               <g>
+                <!-- tenedor libre: hueco · tomado: lleno -->
                 <circle
                   class="fork"
-                  [attr.cx]="fcx(i)" [attr.cy]="fcy(i)" r="3.4"
-                  [attr.fill]="f === null ? '#10151f' : colors[f]"
-                  [attr.stroke]="f === null ? '#39445f' : '#fff'"
+                  [attr.cx]="fcx(i)" [attr.cy]="fcy(i)" r="2.6"
+                  [attr.fill]="f === null ? '#121820' : '#e6edf3'"
+                  stroke="#e6edf3"
                   stroke-width="0.5"
                 />
-                <text class="fork" [attr.x]="fcx(i)" [attr.y]="fcy(i) + 1.4" text-anchor="middle" font-size="3.6">🍴</text>
               </g>
             }
 
@@ -97,19 +94,18 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
                 <circle
                   [attr.cx]="px(p.id)" [attr.cy]="py(p.id)" r="8"
                   [attr.fill]="philFill(p)"
-                  [attr.stroke]="colors[p.id]"
-                  stroke-width="1.4"
+                  [attr.stroke]="philStroke(p)"
+                  [attr.stroke-dasharray]="philDash(p)"
+                  stroke-width="0.9"
                 />
-                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) + 1.6" text-anchor="middle" font-size="6">{{ philEmoji(p) }}</text>
-                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) - 10.5" text-anchor="middle" font-size="3.4" fill="#9aa4bf">
-                  F{{ p.id }}
-                </text>
+                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) - 0.6" text-anchor="middle" font-size="3.6" font-weight="800" fill="#e6edf3">F{{ p.id }}</text>
+                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) + 3.6" text-anchor="middle" font-size="2.3" font-weight="700" [attr.fill]="philStroke(p)">{{ philLabel(p) }}</text>
               </g>
             }
           </svg>
           @if (deadlocked()) {
             <div class="dead-banner">
-              💀 DEADLOCK: los 5 tienen un tenedor y esperan el otro — ciclo de espera perfecto
+              DEADLOCK: los 5 tienen un tenedor y esperan el otro, un ciclo de espera perfecto
             </div>
           }
         </div>
@@ -117,11 +113,12 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
         <div class="side">
           <!-- Coffman -->
           <div class="coffman">
-            <div class="cf-title">Condiciones de Coffman</div>
+            <div class="p-title">Condiciones de Coffman</div>
             @for (c of coffman(); track $index) {
               <div class="cf-row" [class.broken]="c.broken" [class.hot]="deadlocked() && !c.broken">
-                <span class="cf-mark">{{ c.broken ? '✂️' : deadlocked() ? '🔥' : '✓' }}</span>
                 <span class="cf-name">{{ c.name }}</span>
+                @if (c.broken) { <span class="chip ok">ROTA</span> }
+                @else { <span class="chip" [class.dead]="deadlocked()">SE CUMPLE</span> }
               </div>
             }
             <div class="cf-note" [innerHTML]="modeNote()"></div>
@@ -129,12 +126,12 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
 
           <!-- métricas -->
           <div class="meals">
-            <div class="cf-title">🍽 comidas</div>
+            <div class="p-title">Comidas</div>
             @for (p of phils(); track p.id) {
               <div class="meal-row">
-                <span class="meal-name" [style.color]="colors[p.id]">F{{ p.id }}</span>
+                <span class="meal-name">F{{ p.id }}</span>
                 <div class="meal-track">
-                  <div class="meal-bar" [style.background]="colors[p.id]" [style.width.%]="mealPct(p)"></div>
+                  <div class="meal-bar" [style.width.%]="mealPct(p)"></div>
                 </div>
                 <span class="meal-n">{{ p.meals }}</span>
               </div>
@@ -146,7 +143,7 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
-          Presioná ▶ y después <strong>🍽 todos con hambre</strong> en modo naïve para ver el deadlock:
+          Tocá Reproducir y después <strong>Todos con hambre</strong> en modo naïve para ver el deadlock:
           los 5 agarran su primer tenedor a la vez.
         }
         @for (e of lastEvents(); track $index) {
@@ -156,49 +153,30 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .ctl.hungry { border-color: #f68c1f88; color: #ffab70; }
-
-    .modes { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .mode { background: var(--panel-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-
+    .strat { flex-wrap: wrap; margin-bottom: 12px; }
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .table-wrap { position: relative; flex: 1; min-height: 340px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
-    .table-wrap.dead { border-color: #ef5350; box-shadow: 0 0 20px rgba(239, 83, 80, 0.25); }
+    .table-wrap { position: relative; flex: 1; min-height: 340px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
+    .table-wrap.dead { border-color: var(--st-dead); }
     .table-wrap svg { width: 100%; height: 100%; position: absolute; inset: 0; }
     .phil { cursor: pointer; }
     .fork { transition: cx 0.35s, cy 0.35s, x 0.35s, y 0.35s, fill 0.25s; }
-    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid #ef5350; color: #ef9a9a; border-radius: 9px; padding: 6px 14px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: var(--st-dead-bg); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 6px 14px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
 
     .side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
-    .coffman, .meals { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .cf-title { font-weight: 700; font-size: 0.82rem; margin-bottom: 8px; color: #ffd54f; }
-    .cf-row { display: flex; gap: 8px; align-items: center; font-size: 0.78rem; padding: 4px 6px; border-radius: 6px; color: var(--text); }
-    .cf-row.broken { color: #7ee787; }
-    .cf-row.broken .cf-name { text-decoration: line-through; opacity: 0.8; }
-    .cf-row.hot { background: rgba(239, 83, 80, 0.12); color: #ef9a9a; }
-    .cf-mark { width: 20px; text-align: center; }
+    .coffman, .meals { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; }
+    .cf-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 0.78rem; padding: 4px 6px; border-radius: 6px; color: var(--text); }
+    .cf-row.broken .cf-name { text-decoration: line-through; color: var(--text-dim); }
+    .cf-row.hot { background: var(--st-dead-bg); }
     .cf-note { margin-top: 8px; font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; }
     .cf-note strong { color: var(--text); }
 
     .meal-row { display: grid; grid-template-columns: 26px 1fr 26px; gap: 8px; align-items: center; margin-bottom: 4px; }
     .meal-name { font-family: Consolas, monospace; font-weight: 800; font-size: 0.76rem; }
-    .meal-track { height: 8px; background: #0b0f19; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
-    .meal-bar { height: 100%; transition: width 0.3s; }
+    .meal-track { height: 8px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+    .meal-bar { height: 100%; background: #9aa7b5; transition: width 0.3s; }
     .meal-n { font-family: Consolas, monospace; font-size: 0.74rem; color: var(--text-dim); text-align: right; }
     .meal-total { margin-top: 6px; font-size: 0.76rem; color: var(--text-dim); }
-    .meal-total strong { color: #ef9a9a; font-family: Consolas, monospace; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
+    .meal-total strong { color: var(--st-dead-fg); font-family: Consolas, monospace; }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -208,7 +186,6 @@ const COLORS = ['#58a6ff', '#ef5350', '#7ee787', '#ffd54f', '#a78bfa'];
 })
 export class DeadlockDetail implements OnDestroy {
   readonly n = N;
-  readonly colors = COLORS;
 
   readonly running = signal(false);
   readonly mode = signal<Mode>('naive');
@@ -294,21 +271,28 @@ export class DeadlockDetail implements OnDestroy {
     return this.forkB(id);
   }
 
-  philEmoji(p: Phil): string {
-    if (this.deadlocked()) return '💀';
-    switch (p.state) {
-      case 'think': return '🤔';
-      case 'seat': return '🪑';
-      case 'f1':
-      case 'f2': return '🖐';
-      case 'eat': return '😋';
-    }
+  /* estado: pensando (gris) · esperando tenedores (ámbar) · comiendo (azul) · en deadlock (rojo) */
+  private st(p: Phil): 'idle' | 'want' | 'act' | 'dead' {
+    if (this.deadlocked()) return 'dead';
+    if (p.state === 'eat') return 'act';
+    if (p.state === 'think') return 'idle';
+    return 'want';
+  }
+
+  philLabel(p: Phil): string {
+    return { idle: 'PIENSA', want: 'ESPERA', act: 'COME', dead: 'BLOQUEADO' }[this.st(p)];
   }
 
   philFill(p: Phil): string {
-    if (p.state === 'eat') return '#1b3a24';
-    if (p.state === 'f1' || p.state === 'f2' || p.state === 'seat') return '#3a2224';
-    return '#1a2132';
+    return { idle: '#161c24', want: '#241c0c', act: '#13254a', dead: '#2a1518' }[this.st(p)];
+  }
+
+  philStroke(p: Phil): string {
+    return { idle: '#8b97a6', want: '#e0a43a', act: '#4c8dff', dead: '#ef5350' }[this.st(p)];
+  }
+
+  philDash(p: Phil): string | null {
+    return this.st(p) === 'want' ? '2 1.4' : null;
   }
 
   mealPct(p: Phil): number {
@@ -321,9 +305,9 @@ export class DeadlockDetail implements OnDestroy {
       case 'naive':
         return 'Las 4 condiciones se cumplen → el deadlock es <strong>posible</strong> (no seguro: hace falta el timing exacto).';
       case 'orden':
-        return 'Todos toman los tenedores en <strong>orden global creciente</strong> (F4 invierte su orden natural) → no puede cerrarse el ciclo. ✂️ espera circular.';
+        return 'Todos toman los tenedores en <strong>orden global creciente</strong> (F4 invierte su orden natural) → no puede cerrarse el ciclo: se rompe la espera circular.';
       case 'mozo':
-        return 'Un semáforo con <strong>' + (N - 1) + ' permisos</strong>: nunca están los 5 sentados a la vez → siempre alguno consigue ambos tenedores. ✂️ espera circular.';
+        return 'Un semáforo con <strong>' + (N - 1) + ' permisos</strong>: nunca están los 5 sentados a la vez → siempre alguno consigue ambos tenedores: se rompe la espera circular.';
     }
   }
 
@@ -333,10 +317,10 @@ export class DeadlockDetail implements OnDestroy {
     this.softReset();
     this.logEv(
       m === 'naive'
-        ? '😈 Modo naïve: cada filósofo agarra primero SU tenedor derecho. Con el timing justo… 💀'
+        ? 'Modo naïve: cada filósofo agarra primero SU tenedor derecho. Con el timing justo… deadlock.'
         : m === 'orden'
-          ? '🔢 Orden global: los recursos se piden siempre en el mismo orden (jerarquía). Adiós ciclo.'
-          : '🤵 Mozo: a lo sumo ' + (N - 1) + ' filósofos con hambre a la mesa (semáforo con N−1 permisos).',
+          ? 'Orden global: los recursos se piden siempre en el mismo orden (jerarquía). Adiós ciclo.'
+          : 'Mozo: a lo sumo ' + (N - 1) + ' filósofos con hambre a la mesa (semáforo con N−1 permisos).',
     );
   }
 
@@ -352,7 +336,7 @@ export class DeadlockDetail implements OnDestroy {
   allHungry(): void {
     const ps = this.phils().map((p) => (p.state === 'think' ? { ...p, t: p.dur } : { ...p }));
     this.phils.set(ps);
-    this.logEv('🍽 Todos con hambre a la vez: el escenario perfecto para el ciclo.');
+    this.logEv('Todos con hambre a la vez: el escenario perfecto para el ciclo.');
     if (!this.running()) this.toggleRun();
   }
 
@@ -435,8 +419,8 @@ export class DeadlockDetail implements OnDestroy {
       this.deadlocked.set(true);
       this.deadlocks.update((d) => d + 1);
       this.logEv(
-        '💀 <strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
-          'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o ↺ Reset.',
+        '<strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
+          'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reiniciar.',
       );
     } else if (!dead && this.deadlocked()) {
       this.deadlocked.set(false);

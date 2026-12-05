@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type Kind = 'prod' | 'cons';
 // fases: 0 = trabajando/idle, 1 = adquirir sem1, 2 = adquirir sem2, 3 = op sobre el buffer
@@ -12,7 +13,7 @@ interface Agent {
 }
 
 const CAP = 5;
-const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
+const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 /**
  * Productor-consumidor con buffer acotado: dos semáforos (vacios/llenos) + mutex.
@@ -22,36 +23,36 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
 @Component({
   selector: 'app-sem-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🚦 Semáforos: productor-consumidor con buffer acotado (N = {{ cap }})</div>
+          <div class="title">Semáforos: productor-consumidor con buffer acotado (N = {{ cap }})</div>
           <div class="caption">
             vacios cuenta lugares libres, llenos cuenta ítems. El mutex solo protege el push/pop.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <button
-            class="ctl"
-            [class.badon]="wrongOrder()"
-            (click)="toggleOrder()"
-            title="El consumidor toma el mutex antes de esperar 'llenos'"
-          >
-            {{ wrongOrder() ? '💀 orden incorrecto ON' : 'probar orden incorrecto' }}
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
           </button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <div class="seg" role="group" aria-label="Orden en el consumidor">
+            <button type="button" [class.on]="!wrongOrder()" [attr.aria-pressed]="!wrongOrder()" (click)="wrongOrder() && toggleOrder()">Orden correcto</button>
+            <button type="button" [class.on]="wrongOrder()" [attr.aria-pressed]="wrongOrder()" (click)="!wrongOrder() && toggleOrder()"
+                    title="El consumidor toma el mutex antes de esperar 'llenos'">Orden incorrecto</button>
+          </div>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="sliders">
         <label>
-          🏭 velocidad productores
+          Velocidad de los productores
           <input type="range" min="1" max="10" [value]="prodSpeed()" (input)="setProdSpeed($event)" />
         </label>
         <label>
-          🍽 velocidad consumidores
+          Velocidad de los consumidores
           <input type="range" min="1" max="10" [value]="consSpeed()" (input)="setConsSpeed($event)" />
         </label>
       </div>
@@ -60,10 +61,10 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
         <!-- productores -->
         <div class="col">
           @for (a of producers(); track a.id) {
-            <div class="agent prod" [class.blocked]="a.blockedOn !== null">
+            <div class="agent" [attr.data-st]="stateCls(a)">
               <div class="a-head">
-                <span class="a-name">🏭 {{ a.id }}</span>
-                <span class="a-state">{{ stateLabel(a) }}</span>
+                <span class="a-name">{{ a.id }}</span>
+                <span [class]="'chip ' + stateCls(a)">{{ stateLabel(a) }}</span>
               </div>
               <div class="bar-track">
                 <div class="bar" [class.blockbar]="a.blockedOn !== null"
@@ -82,36 +83,36 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
           </div>
           <div class="sems">
             <div class="sem">
-              <span class="sem-name green-t">vacios</span>
-              <span class="dots">
+              <span class="sem-name">vacios</span>
+              <span class="toks" [attr.aria-label]="vacios() + ' lugares libres'">
                 @for (d of dots(vacios()); track $index) {
-                  <span class="dot green-d"></span>
+                  <span class="tok empty"></span>
                 }
                 @if (vacios() === 0) { <span class="zero">0</span> }
               </span>
               @if (semWaiters('vacios'); as w) {
-                @if (w.length > 0) { <span class="waiters">⛔ {{ w.join(', ') }}</span> }
+                @if (w.length > 0) { <span class="waiters">esperan: {{ w.join(', ') }}</span> }
               }
             </div>
             <div class="sem">
-              <span class="sem-name orange-t">llenos</span>
-              <span class="dots">
+              <span class="sem-name">llenos</span>
+              <span class="toks" [attr.aria-label]="llenos() + ' ítems'">
                 @for (d of dots(llenos()); track $index) {
-                  <span class="dot orange-d"></span>
+                  <span class="tok full"></span>
                 }
                 @if (llenos() === 0) { <span class="zero">0</span> }
               </span>
               @if (semWaiters('llenos'); as w) {
-                @if (w.length > 0) { <span class="waiters">⛔ {{ w.join(', ') }}</span> }
+                @if (w.length > 0) { <span class="waiters">esperan: {{ w.join(', ') }}</span> }
               }
             </div>
             <div class="sem">
               <span class="sem-name">mutex</span>
               <span class="mutex-holder">
-                @if (mutexHolder(); as h) { 🔒 {{ h }} } @else { 🔓 libre }
+                @if (mutexHolder(); as h) { <span class="chip act">lo tiene {{ h }}</span> } @else { <span class="chip">libre</span> }
               </span>
               @if (semWaiters('mutex'); as w) {
-                @if (w.length > 0) { <span class="waiters">⛔ {{ w.join(', ') }}</span> }
+                @if (w.length > 0) { <span class="waiters">esperan: {{ w.join(', ') }}</span> }
               }
             </div>
           </div>
@@ -120,10 +121,10 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
         <!-- consumidores -->
         <div class="col">
           @for (a of consumers(); track a.id) {
-            <div class="agent cons" [class.blocked]="a.blockedOn !== null">
+            <div class="agent" [attr.data-st]="stateCls(a)">
               <div class="a-head">
-                <span class="a-name">🍽 {{ a.id }}</span>
-                <span class="a-state">{{ stateLabel(a) }}</span>
+                <span class="a-name">{{ a.id }}</span>
+                <span [class]="'chip ' + stateCls(a)">{{ stateLabel(a) }}</span>
               </div>
               <div class="bar-track">
                 <div class="bar" [class.blockbar]="a.blockedOn !== null"
@@ -136,10 +137,10 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
 
       @if (deadlocked()) {
         <div class="dead">
-          💀 <strong>DEADLOCK</strong>: un consumidor se durmió esperando <code>llenos</code>
+          <strong>DEADLOCK</strong>: un consumidor se durmió esperando <code>llenos</code>
           <strong>con el mutex tomado</strong>. Los productores tienen lugares (<code>vacios</code> &gt; 0)
           pero no pueden tocar el buffer sin el mutex. Nadie puede avanzar jamás.
-          Fijate que hay hold&nbsp;and&nbsp;wait + espera circular. Tocá ↺ Reset o apagá el orden incorrecto.
+          Fijate que hay hold&nbsp;and&nbsp;wait + espera circular. Tocá Reiniciar o volvé al orden correcto.
         </div>
       }
 
@@ -151,7 +152,7 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
         </div>
         <div class="status" [class.idle]="events().length === 0">
           @if (events().length === 0) {
-            Presioná ▶. Subí la velocidad de los productores para llenar el buffer (vacios → 0),
+            Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (vacios → 0),
             o la de los consumidores para vaciarlo (llenos → 0), y mirá quién se bloquea.
           }
           @for (e of lastEvents(); track $index) {
@@ -162,60 +163,45 @@ const ITEMS = ['📦', '🍕', '📨', '🧮', '🎁', '🔧'];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .ctl.badon { background: #c73e3a; border-color: #c73e3a; color: #fff; font-weight: 700; }
-
     .sliders { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
     .sliders label { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--text-dim); }
-    .sliders input { accent-color: var(--accent); width: 140px; }
+    .sliders input { accent-color: var(--st-act); width: 140px; }
 
     .board { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 12px; align-items: start; }
     .col { display: flex; flex-direction: column; gap: 8px; }
-    .agent { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; transition: opacity 0.2s; }
-    .agent.prod { border-left: 4px solid #7ee787; }
-    .agent.cons { border-left: 4px solid #ffab70; }
-    .agent.blocked { opacity: 0.7; border-color: #ef535066; }
-    .a-head { display: flex; justify-content: space-between; gap: 6px; font-size: 0.78rem; margin-bottom: 5px; }
+    .agent { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 10px; }
+    .agent[data-st='want'] { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .agent[data-st='act'] { border-color: var(--st-act); background: var(--st-act-bg); }
+    .a-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.78rem; margin-bottom: 6px; }
     .a-name { font-weight: 800; }
     .a-state { color: var(--text-dim); font-size: 0.7rem; text-align: right; }
-    .bar-track { height: 6px; background: #0b0f19; border-radius: 4px; overflow: hidden; }
-    .bar { height: 100%; background: #58a6ff; }
-    .agent.prod .bar { background: #7ee787; }
-    .agent.cons .bar { background: #ffab70; }
-    .bar.blockbar { background: repeating-linear-gradient(45deg, #3a2224, #3a2224 6px, #55282b 6px, #55282b 12px) !important; }
+    .bar-track { height: 6px; background: var(--w-stage); border-radius: 4px; overflow: hidden; }
+    .bar { height: 100%; background: var(--st-idle); }
+    .agent[data-st='act'] .bar { background: var(--st-act); }
+    .bar.blockbar { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 6px, #5a4416 6px, #5a4416 12px) !important; }
 
-    .center { display: flex; flex-direction: column; gap: 10px; background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .center { display: flex; flex-direction: column; gap: 10px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
     .buffer { display: flex; gap: 6px; justify-content: center; }
-    .slot { width: 44px; height: 44px; border: 2px dashed #39445f; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; background: #0b0f19; transition: border-color 0.2s; }
-    .slot.full { border-style: solid; border-color: #7ee787; }
+    .slot { width: 44px; height: 44px; border: 2px dashed var(--st-idle-line); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: Consolas, monospace; font-size: 1rem; font-weight: 800; background: var(--w-stage); transition: border-color 0.2s; }
+    .slot.full { border-style: solid; border-color: #e6edf3; background: var(--w-card); color: #e6edf3; }
     .sems { display: flex; flex-direction: column; gap: 6px; }
-    .sem { display: flex; align-items: center; gap: 8px; background: #10151f; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; min-height: 34px; flex-wrap: wrap; }
+    .sem { display: flex; align-items: center; gap: 8px; background: var(--w-card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; min-height: 34px; flex-wrap: wrap; }
     .sem-name { font-family: Consolas, monospace; font-weight: 700; width: 52px; }
-    .green-t { color: #7ee787; }
-    .orange-t { color: #ffab70; }
-    .dots { display: flex; gap: 3px; align-items: center; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .green-d { background: #7ee787; }
-    .orange-d { background: #ffab70; }
-    .zero { color: #ef9a9a; font-weight: 800; font-family: Consolas, monospace; }
+    /* fichas del contador: vacios = lugares libres (huecas), llenos = ítems (llenas) */
+    .toks { display: flex; gap: 3px; align-items: center; }
+    .tok { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #e6edf3; }
+    .tok.full { background: #e6edf3; }
+    .zero { color: var(--st-dead-fg); font-weight: 800; font-family: Consolas, monospace; }
     .mutex-holder { font-family: Consolas, monospace; font-size: 0.76rem; color: var(--text); }
-    .waiters { margin-left: auto; color: #ef9a9a; font-size: 0.7rem; font-family: Consolas, monospace; }
+    .waiters { margin-left: auto; color: var(--st-wait-fg); font-size: 0.7rem; font-family: Consolas, monospace; }
 
-    .dead { margin-top: 12px; background: rgba(239, 83, 80, 0.12); border: 1px solid #ef5350; border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; line-height: 1.55; }
+    .dead { margin-top: 12px; background: var(--st-dead-bg); border: 1px solid var(--st-dead); border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; line-height: 1.55; }
 
     .foot { margin-top: 12px; display: flex; gap: 12px; align-items: stretch; }
+    .foot .status { flex: 1; margin-top: 0; }
     .metrics { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
-    .metric { background: #10151f; border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; font-size: 0.76rem; color: var(--text-dim); }
+    .metric { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 8px; padding: 5px 12px; font-size: 0.76rem; color: var(--text-dim); }
     .metric strong { color: var(--text); font-family: Consolas, monospace; margin-left: 6px; }
-    .status { flex: 1; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 0.85rem; line-height: 1.55; min-height: 46px; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -284,10 +270,16 @@ export class SemDetail implements OnDestroy {
   }
 
   stateLabel(a: Agent): string {
-    if (a.blockedOn) return `⛔ esperando ${a.blockedOn}`;
-    if (a.phase === 0) return a.kind === 'prod' ? '⚙ produciendo' : '😋 consumiendo';
-    if (a.phase === 3) return a.kind === 'prod' ? '📥 push al buffer' : '📤 pop del buffer';
-    return '…';
+    if (a.blockedOn) return `ESPERA ${a.blockedOn.toUpperCase()}`;
+    if (a.phase === 0) return a.kind === 'prod' ? 'PRODUCIENDO' : 'CONSUMIENDO';
+    if (a.phase === 3) return a.kind === 'prod' ? 'PUSH AL BUFFER' : 'POP DEL BUFFER';
+    return 'ADQUIRIENDO';
+  }
+
+  /** bloqueado (ámbar) · tocando el buffer con el mutex (azul) · trabajando afuera (gris) */
+  stateCls(a: Agent): string {
+    if (a.blockedOn) return 'want';
+    return a.phase === 3 ? 'act' : '';
   }
 
   setProdSpeed(ev: Event): void {
@@ -301,8 +293,8 @@ export class SemDetail implements OnDestroy {
     this.wrongOrder.update((v) => !v);
     this.logEv(
       this.wrongOrder()
-        ? '💀 Orden incorrecto activado: ahora los consumidores hacen <code>mutex.acquire()</code> ANTES de <code>llenos.acquire()</code>. Cuando el buffer quede vacío…'
-        : '✅ Orden correcto restaurado: semáforo primero, mutex después.',
+        ? 'Orden incorrecto activado: ahora los consumidores hacen <code>mutex.acquire()</code> ANTES de <code>llenos.acquire()</code>. Cuando el buffer quede vacío…'
+        : 'Orden correcto restaurado: semáforo primero, mutex después.',
     );
   }
 
@@ -378,7 +370,7 @@ export class SemDetail implements OnDestroy {
         this.advancePhase(a, agents);
       } else {
         a.blockedOn = sem;
-        this.logEv(`${a.id} se bloquea en <code>${sem}.acquire()</code>${sem === 'mutex' ? ' 🔒' : ' (contador en 0)'}.`);
+        this.logEv(`${a.id} se bloquea en <code>${sem}.acquire()</code>${sem === 'mutex' ? ' (lo tiene otro)' : ' (contador en 0)'}.`);
       }
     } else if (a.phase === 1) {
       a.phase = 2;
@@ -402,7 +394,7 @@ export class SemDetail implements OnDestroy {
         this.produced.update((p) => p + 1);
         this.release('mutex', agents);
         this.release('llenos', agents);
-        this.logEv(`${a.id} pushea ${item} → <code>mutex.release(); llenos.release()</code>.`);
+        this.logEv(`${a.id} pushea el ítem ${item} → <code>mutex.release(); llenos.release()</code>.`);
       } else {
         let item = '';
         this.buffer.update((b) => {
@@ -412,7 +404,7 @@ export class SemDetail implements OnDestroy {
         this.consumed.update((c) => c + 1);
         this.release('mutex', agents);
         this.release('vacios', agents);
-        this.logEv(`${a.id} saca ${item} → <code>mutex.release(); vacios.release()</code>.`);
+        this.logEv(`${a.id} saca el ítem ${item} → <code>mutex.release(); vacios.release()</code>.`);
       }
       a.phase = 0;
       a.t = 0;
@@ -438,7 +430,7 @@ export class SemDetail implements OnDestroy {
     const allBlocked = agents.every((a) => a.blockedOn !== null);
     if (allBlocked && !this.deadlocked()) {
       this.deadlocked.set(true);
-      this.logEv('💀 <strong>Deadlock detectado</strong>: los 4 agentes están bloqueados y nadie puede liberar a nadie.');
+      this.logEv('<strong>Deadlock detectado</strong>: los 4 agentes están bloqueados y nadie puede liberar a nadie.');
     } else if (!allBlocked && this.deadlocked()) {
       this.deadlocked.set(false);
     }
