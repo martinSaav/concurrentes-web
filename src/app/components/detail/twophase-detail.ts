@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type PState = 'init' | 'ready' | 'committed' | 'aborted';
 type MsgType = 'PREPARE' | 'VOTE-YES' | 'VOTE-NO' | 'COMMIT' | 'ABORT' | 'ACK';
+type St = 'idle' | 'want' | 'ok' | 'bad' | 'dead';
 
 interface Part {
   id: number; // 1..3
@@ -17,6 +19,8 @@ interface Wire {
   t: number;
   dur: number;
   type: MsgType;
+  /** id del mensaje en el historial de la secuencia */
+  hid: number;
 }
 
 interface Timer {
@@ -24,158 +28,255 @@ interface Timer {
   fn: () => void;
 }
 
-const PX = [50, 16, 50, 84]; // 0 = coord, 1..3 participantes
-const PY = [16, 74, 82, 74];
+/** mensaje dibujado en la secuencia (tiempos en ms de simulación) */
+interface HMsg {
+  id: number;
+  from: number;
+  to: number;
+  type: MsgType;
+  t0: number;
+  t1: number;
+  lost: boolean;
+}
+
+/** evento local: cae, revive, escribe la decisión… */
+interface HEv {
+  node: number;
+  t: number;
+  label: string;
+  cls: 'dead' | 'ok' | 'bad' | 'idle';
+}
+
+/** tramo en el que un participante quedó READY (incierto) */
+interface HBar {
+  node: number;
+  t0: number;
+  t1: number | null;
+}
+
+/** topología: coordinador arriba, los tres participantes abajo */
+const POS = [
+  { x: 240, y: 52 },
+  { x: 90, y: 232 },
+  { x: 240, y: 232 },
+  { x: 390, y: 232 },
+];
+const NW = 124;
+const NH = 46;
+/** secuencia: una columna por nodo, el tiempo hacia abajo */
+const COLS = [96, 208, 320, 432];
+const SEQ_TOP = 58;
+const SEQ_AVAIL = 214;
+const SEQ_K = 0.075;
+const FLIGHT = 900;
+
+const KIND: Record<MsgType, string> = {
+  PREPARE: 'req',
+  'VOTE-YES': 'yes',
+  ACK: 'yes',
+  'VOTE-NO': 'no',
+  COMMIT: 'commit',
+  ABORT: 'abort',
+};
 
 /**
  * Two-phase commit (twophase_coordinator.rs / twophase_stakeholder.rs):
  * PREPARE/votos + COMMIT/ABORT. Inyectá fallas: voto NO, participante caído,
  * o matá al coordinador tras los votos para ver el problema del BLOQUEO.
+ * El reloj de la secuencia solo corre mientras pasa algo (mensajes o timeouts).
  */
 @Component({
   selector: 'app-twophase-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🤝 Two-Phase Commit: todos o ninguno</div>
+          <div class="title">Two-Phase Commit: todos o ninguno</div>
           <div class="caption">
             Configurá fallas en los participantes y lanzá la transacción. Lo interesante es cuando falla.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="start()" [disabled]="phase() === 'prepare' || !coordAlive()">
-            🚀 iniciar transacción
+          <button type="button" class="btn primary" (click)="start()" [disabled]="phase() === 'prepare' || !coordAlive()">
+            <app-icon name="play" /> Iniciar transacción
           </button>
-          <button class="ctl" [class.badon]="killAfterVotes()" (click)="toggleKill()"
-                  title="El coordinador muere después de recibir los votos, antes de mandar la decisión">
-            {{ killAfterVotes() ? '💀 coord. morirá tras los votos' : 'matar coord. tras los votos' }}
-          </button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <div class="seg" role="group" aria-label="Qué hace el coordinador">
+            <button type="button" [class.on]="!killAfterVotes()" [attr.aria-pressed]="!killAfterVotes()" (click)="killAfterVotes() && toggleKill()">Coordinador estable</button>
+            <button type="button" [class.on]="killAfterVotes()" [class.bad]="killAfterVotes()" [attr.aria-pressed]="killAfterVotes()"
+                    (click)="!killAfterVotes() && toggleKill()"
+                    title="El coordinador muere después de recibir los votos, antes de mandar la decisión">Muere tras los votos</button>
+          </div>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="board">
-        <div class="arena">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-            @for (i of [1, 2, 3]; track i) {
-              <line [attr.x1]="px[0]" [attr.y1]="py[0]" [attr.x2]="px[i]" [attr.y2]="py[i]" class="edge" />
-            }
-          </svg>
-
-          @for (w of wires(); track $index) {
-            <div class="msg" [style.left.%]="wx(w)" [style.top.%]="wy(w)"
-                 [style.border-color]="wireColor(w)" [style.color]="wireColor(w)">
-              {{ w.type }}
+        <div class="stage">
+          <div class="stage-top">
+            <div class="tabs" role="tablist" aria-label="Vista">
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
             </div>
-          }
+            <span [class]="'chip ' + phaseChip().cls">{{ phaseChip().text }}</span>
+          </div>
 
-          <!-- coordinador -->
-          <div class="cnode" [class.dead]="!coordAlive()" [style.left.%]="px[0]" [style.top.%]="py[0]">
-            <div class="n-name">🎖 Coordinador {{ coordAlive() ? '' : '💀' }}</div>
-            <div class="n-state">
-              @if (!coordAlive()) { caído }
-              @else {
-                @switch (phase()) {
-                  @case ('idle') { esperando }
-                  @case ('prepare') { fase 1: juntando votos ({{ votesIn() }}/{{ aliveParts() }}) }
-                  @case ('done') { transacción terminada }
+          <div class="scroll">
+            @if (view() === 'topo') {
+              <svg class="topo" viewBox="0 0 480 290">
+                @for (i of [1, 2, 3]; track i) {
+                  <line [attr.x1]="pos[0].x" [attr.y1]="pos[0].y" [attr.x2]="pos[i].x" [attr.y2]="pos[i].y" class="link" />
                 }
-              }
+                @for (w of wires(); track w.hid) {
+                  <line [attr.x1]="pos[w.from].x" [attr.y1]="pos[w.from].y" [attr.x2]="wx(w)" [attr.y2]="wy(w)" [attr.class]="'msg ' + kind[w.type]" />
+                }
+                @for (i of [0, 1, 2, 3]; track i) {
+                  <rect [attr.x]="pos[i].x - nw / 2" [attr.y]="pos[i].y - nh / 2" [attr.width]="nw" [attr.height]="nh" rx="8"
+                        [attr.class]="'box ' + nodeSt(i)" />
+                  <text [attr.x]="pos[i].x" [attr.y]="pos[i].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
+                  <text [attr.x]="pos[i].x" [attr.y]="pos[i].y + 13" text-anchor="middle" [attr.class]="'bx-s ' + nodeSt(i)">{{ nodeLabel(i) }}</text>
+                }
+                @for (w of wires(); track w.hid) {
+                  <circle [attr.cx]="wx(w)" [attr.cy]="wy(w)" r="5" [attr.class]="'dot ' + kind[w.type]" />
+                  <text [attr.x]="wx(w)" [attr.y]="wy(w) - 9" text-anchor="middle" [attr.class]="'mlabel ' + kind[w.type]">{{ w.type }}</text>
+                }
+              </svg>
+            } @else {
+              <svg class="seq" viewBox="0 0 480 290">
+                <defs>
+                  @for (k of markerKinds; track k) {
+                    <marker [attr.id]="'tp-' + k" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4">
+                      <path d="M0 0 L8 4 L0 8 Z" [attr.fill]="headFill[k]" />
+                    </marker>
+                  }
+                </defs>
+                @for (x of cols; track $index; let i = $index) {
+                  <line [attr.x1]="x" [attr.x2]="x" y1="44" y2="284" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                }
+                @for (b of seq().bars; track $index) {
+                  <rect [attr.x]="b.x - 4" [attr.y]="b.y0" width="8" [attr.height]="b.h" rx="2" class="bar want" />
+                }
+                @if (seq().msgs.length === 0) {
+                  <text x="264" y="170" text-anchor="middle" class="seq-empty">Iniciá una transacción para verla en el tiempo.</text>
+                }
+                @for (m of seq().msgs; track $index) {
+                  <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
+                        [attr.marker-end]="'url(#tp-' + m.cls + ')'" />
+                  @if (m.label) {
+                    <text [attr.x]="m.lx" [attr.y]="m.y1 - 4" [attr.text-anchor]="m.anchor" [attr.class]="'mlabel sm ' + m.cls">{{ m.label }}</text>
+                  }
+                }
+                @for (e of seq().evs; track $index) {
+                  <circle [attr.cx]="e.x" [attr.cy]="e.y" r="4" [attr.class]="'ev ' + e.cls" />
+                  <text [attr.x]="e.x + (e.left ? -8 : 8)" [attr.y]="e.y + 4" [attr.text-anchor]="e.left ? 'end' : 'start'" [attr.class]="'ev-t ' + e.cls">{{ e.label }}</text>
+                }
+                @for (x of cols; track $index; let i = $index) {
+                  <rect [attr.x]="x - 46" y="8" width="92" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
+                  <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t sm ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
+                }
+              </svg>
+            }
+          </div>
+
+          <div class="legend">
+            <span class="lg"><i class="sw req"></i>PREPARE</span>
+            <span class="lg"><i class="sw yes"></i>VOTE-YES / ACK</span>
+            <span class="lg"><i class="sw no"></i>VOTE-NO</span>
+            <span class="lg"><i class="sw commit"></i>COMMIT</span>
+            <span class="lg"><i class="sw abort"></i>ABORT</span>
+            @if (view() === 'seq') { <span class="lg"><i class="sw bar"></i>READY (incierto)</span> }
+          </div>
+        </div>
+
+        <aside class="side">
+          <div class="panel node" [attr.data-st]="nodeSt(0)">
+            <div class="r-head">
+              <strong>Coordinador</strong>
+              <span [class]="'chip ' + chipCls(nodeSt(0))">{{ nodeLabel(0) }}</span>
             </div>
             <div class="wal">
-              <span class="wal-t">log:</span>
+              <span class="wal-t">log</span>
               @for (l of coordLog(); track $index) { <span class="wal-e">{{ l }}</span> }
               @if (coordLog().length === 0) { <span class="wal-empty">vacío</span> }
             </div>
             @if (!coordAlive()) {
-              <button class="revive" (click)="reviveCoord()">💚 recuperar coordinador</button>
+              <button type="button" class="btn small" (click)="reviveCoord()"><app-icon name="power" /> Recuperar coordinador</button>
             }
           </div>
 
-          <!-- participantes -->
           @for (p of parts(); track p.id) {
-            <div class="pnode" [class.dead]="!p.alive" [class.uncertain]="isUncertain(p)"
-                 [class.committed]="p.state === 'committed'" [class.aborted]="p.state === 'aborted'"
-                 [style.left.%]="px[p.id]" [style.top.%]="py[p.id]">
-              <div class="n-name">🗄 P{{ p.id }} {{ p.alive ? '' : '💀' }}</div>
-              <div class="n-state">
-                @if (!p.alive) { caído — no vota }
-                @else {
-                  @switch (p.state) {
-                    @case ('init') { esperando PREPARE }
-                    @case ('ready') { READY — <strong>incierto</strong> 🔒 }
-                    @case ('committed') { ✔ COMMIT aplicado }
-                    @case ('aborted') { ✘ abortado / rollback }
-                  }
-                }
+            <div class="panel node" [attr.data-st]="nodeSt(p.id)">
+              <div class="r-head">
+                <strong>P{{ p.id }}</strong>
+                <span [class]="'chip ' + chipCls(nodeSt(p.id))">{{ nodeLabel(p.id) }}</span>
               </div>
               <div class="wal">
-                <span class="wal-t">log:</span>
+                <span class="wal-t">log</span>
                 @for (l of p.log; track $index) { <span class="wal-e">{{ l }}</span> }
                 @if (p.log.length === 0) { <span class="wal-empty">vacío</span> }
               </div>
               <div class="pbtns">
-                <button class="pb" [class.no]="p.voteNo" (click)="toggleVote(p.id)" [disabled]="phase() === 'prepare'">
-                  {{ p.voteNo ? 'votará NO' : 'votará SÍ' }}
-                </button>
-                <button class="pb" (click)="togglePart(p.id)" [disabled]="phase() === 'prepare' && p.alive">
-                  {{ p.alive ? '💀 matar' : '💚 revivir' }}
+                <div class="seg sm" role="group" [attr.aria-label]="'Voto de P' + p.id">
+                  <button type="button" [class.on]="!p.voteNo" [disabled]="phase() === 'prepare'" (click)="p.voteNo && toggleVote(p.id)">vota SÍ</button>
+                  <button type="button" [class.on]="p.voteNo" [class.bad]="p.voteNo" [disabled]="phase() === 'prepare'" (click)="!p.voteNo && toggleVote(p.id)">vota NO</button>
+                </div>
+                <button type="button" class="btn small" [class.danger]="p.alive" (click)="togglePart(p.id)"
+                        [disabled]="phase() === 'prepare' && p.alive">
+                  <app-icon name="power" /> {{ p.alive ? 'Matar' : 'Revivir' }}
                 </button>
               </div>
             </div>
           }
-
-        </div>
-
-        <div class="side">
-          <div class="panel">
-            <div class="p-title">el protocolo</div>
-            <ol class="proto">
-              <li [class.now]="phase() === 'prepare'">
-                <strong>Fase 1 (votación):</strong> PREPARE → cada participante escribe en su log y vota SÍ/NO.
-                Votar SÍ = promesa: "puedo commitear aunque me caiga".
-              </li>
-              <li>
-                <strong>Fase 2 (decisión):</strong> todos SÍ → COMMIT; algún NO o timeout → ABORT.
-                La decisión se escribe en el log ANTES de enviarse.
-              </li>
-            </ol>
-          </div>
-          <div class="panel">
-            <div class="p-title">reglas de oro</div>
-            <div class="p-note">
-              · El que vota NO puede abortar solo.<br />
-              · El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar
-              hasta saber la decisión — con los locks tomados.<br />
-              · Un caído sin votar = NO (timeout).
-            </div>
-          </div>
-        </div>
+        </aside>
       </div>
 
       @if (result(); as r) {
         <div class="result" [class.ok]="r === 'commit'">
-          {{ r === 'commit' ? '✔ COMMIT global: los 3 aplicaron los cambios' : '✘ ABORT global: nadie aplicó nada' }}
+          {{ r === 'commit' ? 'COMMIT global: los 3 aplicaron los cambios' : 'ABORT global: nadie aplicó nada' }}
           — atomicidad preservada
         </div>
       }
 
       @if (blocked()) {
         <div class="blocked">
-          🔒 <strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron
+          <strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron
           READY, pero el coordinador murió antes de comunicar la decisión. No pueden abortar (quizá
           la decisión fue COMMIT) ni commitear (quizá fue ABORT) → quedan <strong>bloqueados con los
           locks tomados</strong> hasta que el coordinador vuelva. Esta es LA debilidad de 2PC
-          (3PC y los protocolos de consenso existen por esto). Tocá "recuperar coordinador".
+          (3PC y los protocolos de consenso existen por esto). Tocá "Recuperar coordinador".
         </div>
       }
+
+      <div class="notes">
+        <div class="panel">
+          <div class="p-title">el protocolo</div>
+          <ol class="proto">
+            <li [class.now]="phase() === 'prepare'">
+              <strong>Fase 1 (votación):</strong> PREPARE → cada participante escribe en su log y vota SÍ/NO.
+              Votar SÍ = promesa: "puedo commitear aunque me caiga".
+            </li>
+            <li [class.now]="phase() === 'done' && !!result()">
+              <strong>Fase 2 (decisión):</strong> todos SÍ → COMMIT; algún NO o timeout → ABORT.
+              La decisión se escribe en el log ANTES de enviarse.
+            </li>
+          </ol>
+        </div>
+        <div class="panel">
+          <div class="p-title">reglas de oro</div>
+          <div class="p-note">
+            · El que vota NO puede abortar solo.<br />
+            · El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar
+            hasta saber la decisión — con los locks tomados.<br />
+            · Un caído sin votar = NO (timeout).
+          </div>
+        </div>
+      </div>
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
           Probá primero la transacción feliz. Después: un participante que vota NO, uno caído,
-          y el gran final: matar al coordinador tras los votos.
+          y el gran final: el coordinador que muere tras los votos.
         }
         @for (e of lastEvents(); track $index) {
           <div [innerHTML]="e"></div>
@@ -184,79 +285,126 @@ const PY = [16, 74, 82, 74];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover:not(:disabled) { background: #2d3750; }
-    .ctl:disabled { opacity: 0.4; cursor: default; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; }
-    .ctl.badon { background: #c73e3a; border-color: #c73e3a; color: #fff; font-weight: 700; }
-
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 380px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-    .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .edge { stroke: #39445f; stroke-width: 0.5; stroke-dasharray: 1 1.6; vector-effect: non-scaling-stroke; }
-    .msg { position: absolute; transform: translate(-50%, -50%); z-index: 3; background: rgba(8, 12, 22, 0.95); border: 1.5px solid; border-radius: 7px; padding: 2px 8px; font-family: Consolas, monospace; font-size: 0.62rem; font-weight: 700; white-space: nowrap; }
+    .stage { flex: 1; }
+    .side { width: 270px; flex-shrink: 0; gap: 8px; }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 4px; }
+    .tabs button { background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); padding: 4px 8px 6px; cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 600; }
+    .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
+    .scroll { flex: 1; display: flex; align-items: center; }
+    .topo, .seq { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; }
+    .seg button.on.bad { background: var(--st-dead); color: #fff; }
 
-    .cnode, .pnode { position: absolute; transform: translate(-50%, -50%); z-index: 2; background: #10151f; border: 1.5px solid var(--border); border-radius: 10px; padding: 7px 10px; width: 190px; display: flex; flex-direction: column; gap: 4px; transition: border-color 0.25s, opacity 0.25s; }
-    .cnode { border-color: #f0883e; }
-    .cnode.dead, .pnode.dead { opacity: 0.7; border-color: #5c3a3e; background: #1c1216; }
-    .pnode.uncertain { border-color: #ffd54f; box-shadow: 0 0 14px rgba(255, 213, 79, 0.25); }
-    .pnode.committed { border-color: #2ea043; }
-    .pnode.aborted { border-color: #ef5350; }
-    .n-name { font-weight: 800; font-size: 0.78rem; color: #fff; }
-    .n-state { font-size: 0.68rem; color: var(--text-dim); min-height: 16px; }
-    .n-state strong { color: #ffd54f; }
-    .wal { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; background: #0b0f19; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; min-height: 22px; }
-    .wal-t { font-size: 0.58rem; color: #5c6a8e; font-weight: 700; }
-    .wal-e { font-family: Consolas, monospace; font-size: 0.6rem; color: #7ee787; background: #1a2132; border-radius: 4px; padding: 0 5px; }
-    .wal-empty { font-size: 0.6rem; color: #5c6a8e; font-style: italic; }
-    .pbtns { display: flex; gap: 4px; }
-    .pb { flex: 1; background: var(--panel-2); color: var(--text-dim); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; cursor: pointer; font-size: 0.62rem; font-weight: 700; }
-    .pb:hover:not(:disabled) { color: var(--text); }
-    .pb:disabled { opacity: 0.4; cursor: default; }
-    .pb.no { background: #c73e3a; border-color: #c73e3a; color: #fff; }
-    .revive { background: #2ea043; border: none; color: #fff; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 0.66rem; font-weight: 700; }
+    svg text { paint-order: stroke; stroke: var(--w-stage); stroke-width: 3px; stroke-linejoin: round; }
+    .link { stroke: #2f3a48; stroke-width: 1.5; stroke-dasharray: 2 5; }
+    .lifeline { stroke: #3a4554; stroke-width: 1.5; stroke-dasharray: 3 5; }
+    .lifeline.dead { stroke: var(--st-dead); opacity: 0.45; }
 
-    .result { margin-top: 12px; background: rgba(239, 83, 80, 0.1); border: 1px solid #ef5350; color: #ef9a9a; border-radius: 10px; padding: 9px 14px; font-size: 0.88rem; font-weight: 700; text-align: center; }
-    .result.ok { background: rgba(46, 160, 67, 0.1); border-color: #2ea043; color: #7ee787; }
+    .msg { stroke-width: 2; fill: none; }
+    .seq .msg { stroke-width: 1.6; }
+    .msg.req { stroke: #9aa7b5; }
+    .msg.yes { stroke: var(--st-act); stroke-dasharray: 6 5; }
+    .msg.no { stroke: var(--st-dead); stroke-dasharray: 6 5; }
+    .msg.commit { stroke: var(--st-ok); }
+    .msg.abort { stroke: var(--st-dead); }
+    .msg.lost { stroke: var(--st-dead); stroke-dasharray: 2 4; opacity: 0.8; }
+    .dot { stroke: var(--w-stage); stroke-width: 2; }
+    .dot.req { fill: #9aa7b5; }
+    .dot.yes { fill: var(--st-act); }
+    .dot.no, .dot.abort { fill: var(--st-dead); }
+    .dot.commit { fill: var(--st-ok); }
+    .mlabel { font-family: Consolas, monospace; font-size: 10.5px; font-weight: 700; }
+    .mlabel.sm { font-size: 9.5px; }
+    .mlabel.req { fill: #c3ccd6; }
+    .mlabel.yes { fill: #7fb0ff; }
+    .mlabel.no, .mlabel.abort, .mlabel.lost { fill: var(--st-dead-fg); }
+    .mlabel.commit { fill: var(--st-ok-fg); }
 
-    .side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 5px; }
-    .proto { margin: 0; padding-left: 16px; font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; }
+    .box { fill: var(--w-card); stroke: var(--st-idle-line); stroke-width: 1; }
+    .box.want { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-dasharray: 4 3; stroke-width: 1.5; }
+    .box.ok { fill: var(--st-ok-bg); stroke: var(--st-ok); stroke-width: 1.5; }
+    .box.bad { fill: var(--st-dead-bg); stroke: var(--st-dead); stroke-width: 1.5; }
+    .box.dead { fill: var(--st-dead-bg); stroke: var(--st-dead); stroke-dasharray: 3 3; }
+    .bx-t { fill: #e6edf3; font-size: 14px; font-weight: 700; stroke: none; }
+    .bx-t.sm { font-size: 12.5px; }
+    .bx-t.dead { fill: var(--st-dead-fg); }
+    .bx-s { fill: var(--st-idle); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; stroke: none; }
+    .bx-s.want { fill: var(--st-wait-fg); }
+    .bx-s.ok { fill: var(--st-ok-fg); }
+    .bx-s.bad, .bx-s.dead { fill: var(--st-dead-fg); }
+
+    .bar.want { fill: var(--st-wait); opacity: 0.8; }
+    .ev { stroke: var(--w-stage); stroke-width: 2; fill: #e6edf3; }
+    .ev.dead, .ev.bad { fill: var(--st-dead); }
+    .ev.ok { fill: var(--st-ok); }
+    .ev-t { font-size: 10px; font-weight: 700; fill: #a8b3c0; }
+    .ev-t.dead, .ev-t.bad { fill: var(--st-dead-fg); }
+    .ev-t.ok { fill: var(--st-ok-fg); }
+    .seq-empty { fill: var(--st-idle); font-size: 12px; font-style: italic; }
+
+    .legend { justify-content: center; gap: 12px; margin-top: 6px; }
+    .lg { display: inline-flex; align-items: center; gap: 6px; font-size: 0.66rem; color: var(--text-dim); font-family: Consolas, monospace; }
+    .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid #9aa7b5; }
+    .sw.yes { border-top: 2px dashed var(--st-act); }
+    .sw.no { border-top: 2px dashed var(--st-dead); }
+    .sw.commit { border-top-color: var(--st-ok); }
+    .sw.abort { border-top-color: var(--st-dead); }
+    .sw.bar { width: 8px; height: 12px; border: none; border-radius: 2px; background: var(--st-wait); }
+
+    .node[data-st='want'] { border-color: var(--st-wait); border-style: dashed; }
+    .node[data-st='ok'] { border-color: var(--st-ok); }
+    .node[data-st='bad'] { border-color: var(--st-dead); }
+    .node[data-st='dead'] { border-color: var(--st-dead); border-style: dashed; }
+    .r-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.8rem; margin-bottom: 6px; }
+    .r-head strong { color: #fff; }
+    .wal { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 6px; padding: 3px 6px; min-height: 24px; }
+    .wal-t { font-size: 0.58rem; color: var(--st-idle); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-right: 2px; }
+    .wal-e { font-family: Consolas, monospace; font-size: 0.62rem; color: #e6edf3; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 4px; padding: 0 5px; }
+    .wal-empty { font-size: 0.6rem; color: var(--st-idle); font-style: italic; }
+    .pbtns { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-top: 7px; }
+    .seg.sm { padding: 2px; }
+    .seg.sm button { height: 24px; padding: 0 8px; font-size: 0.7rem; }
+    .seg.sm button:disabled { opacity: 0.5; cursor: default; }
+    .node > .btn.small { margin-top: 7px; }
+
+    .result { margin-top: 12px; background: var(--st-dead-bg); border: 1px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 10px; padding: 9px 14px; font-size: 0.88rem; font-weight: 700; text-align: center; }
+    .result.ok { background: var(--st-ok-bg); border-color: var(--st-ok); color: var(--st-ok-fg); }
+    .blocked { margin-top: 12px; background: var(--st-wait-bg); border: 1px dashed var(--st-wait); border-radius: 10px; padding: 12px 14px; font-size: 0.88rem; line-height: 1.55; }
+    .blocked strong { color: var(--st-wait-fg); }
+
+    .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .proto { margin: 0; padding-left: 16px; font-size: 0.74rem; color: var(--text-dim); line-height: 1.5; }
     .proto li { margin-bottom: 6px; padding: 2px 4px; border-radius: 5px; }
-    .proto li.now { background: rgba(255, 213, 79, 0.08); color: var(--text); }
+    .proto li.now { background: var(--st-act-bg); color: var(--text); }
     .proto strong { color: var(--text); }
-    .p-note { font-size: 0.7rem; color: var(--text-dim); line-height: 1.6; }
-    .p-note strong { color: #ffd54f; }
 
-    .blocked { margin-top: 12px; background: rgba(255, 213, 79, 0.08); border: 1px solid #ffd54f; border-radius: 10px; padding: 12px 14px; font-size: 0.88rem; line-height: 1.55; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-
-    @media (max-width: 720px) {
+    @media (max-width: 760px) {
       .board { flex-direction: column; }
       .side { width: 100%; }
-      .arena { min-height: 470px; }
-      /* en pantalla angosta: tres columnas que no se pisan (17% / 50% / 83% ± 15%) */
-      .cnode { width: 62%; }
-      .pnode { width: 30%; padding: 6px; }
-      .n-name { font-size: 0.72rem; }
-      .n-state { font-size: 0.6rem; }
-      .pbtns { flex-direction: column; }
-      .pb { padding: 4px 2px; }
+      .scroll { overflow-x: auto; }
+      .topo, .seq { min-width: 440px; }
+      .notes { grid-template-columns: 1fr; }
     }
   `,
 })
 export class TwophaseDetail implements OnDestroy {
-  readonly px = PX;
-  readonly py = PY;
+  readonly pos = POS;
+  readonly nw = NW;
+  readonly nh = NH;
+  readonly cols = COLS;
+  readonly kind = KIND;
+  readonly markerKinds = ['req', 'yes', 'no', 'commit', 'abort', 'lost'];
+  readonly headFill: Record<string, string> = {
+    req: '#9aa7b5',
+    yes: '#4c8dff',
+    no: '#ef5350',
+    commit: '#3fb950',
+    abort: '#ef5350',
+    lost: '#ef5350',
+  };
 
+  readonly view = signal<'topo' | 'seq'>('topo');
   readonly running = signal(false);
   readonly phase = signal<'idle' | 'prepare' | 'done'>('idle');
   readonly coordAlive = signal(true);
@@ -266,6 +414,21 @@ export class TwophaseDetail implements OnDestroy {
   readonly wires = signal<Wire[]>([]);
   readonly result = signal<'commit' | 'abort' | null>(null);
   readonly events = signal<string[]>([]);
+
+  /* historial para la secuencia */
+  readonly simT = signal(0);
+  readonly hist = signal<HMsg[]>([]);
+  readonly hev = signal<HEv[]>([]);
+  readonly hbars = signal<HBar[]>([]);
+  private readonly seqT0 = signal(0);
+
+  private readonly _votesTick = signal(0);
+  private votes: Record<number, boolean> = {};
+  private acks = 0;
+  private timers: Timer[] = [];
+  private rafId = 0;
+  private lastTs = 0;
+  private msgSeq = 0;
 
   readonly lastEvents = computed(() => this.events().slice(-3));
   readonly aliveParts = computed(() => this.parts().filter((p) => p.alive).length);
@@ -277,35 +440,111 @@ export class TwophaseDetail implements OnDestroy {
     () => !this.coordAlive() && this.parts().some((p) => p.alive && p.state === 'ready'),
   );
 
-  private readonly _votesTick = signal(0);
-  private votes: Record<number, boolean> = {};
-  private acks = 0;
-  private timers: Timer[] = [];
-  private rafId = 0;
-  private lastTs = 0;
+  readonly phaseChip = computed<{ cls: string; text: string }>(() => {
+    if (this.blocked()) return { cls: 'want', text: 'BLOQUEADA' };
+    if (this.phase() === 'prepare') return { cls: 'want', text: `FASE 1 · VOTOS ${this.votesIn()}/${this.parts().length}` };
+    const r = this.result();
+    if (r === 'commit') return { cls: 'ok', text: 'COMMIT GLOBAL' };
+    if (r === 'abort') return { cls: 'dead', text: 'ABORT GLOBAL' };
+    return { cls: '', text: 'SIN TRANSACCIÓN' };
+  });
+
+  /** la transacción dibujada en el tiempo */
+  readonly seq = computed(() => {
+    const now = this.simT();
+    const t0 = this.seqT0();
+    const hist = this.hist();
+    const idle = this.wires().length === 0;
+    const last = Math.max(t0, ...hist.map((m) => m.t1), ...this.hev().map((e) => e.t));
+    const end = idle ? Math.min(now, last) + 150 : now;
+    const k = Math.min(SEQ_K, SEQ_AVAIL / Math.max(1, end - t0));
+    const y = (t: number) => SEQ_TOP + (t - t0) * k;
+    const seen = new Set<string>();
+    const msgs = hist.map((m) => {
+      const tEnd = Math.min(now, m.t1);
+      const p = m.t1 > m.t0 ? (tEnd - m.t0) / (m.t1 - m.t0) : 1;
+      const x1 = COLS[m.from];
+      const x2 = x1 + (COLS[m.to] - x1) * p;
+      // en un abanico (mismo emisor, tipo e instante) se rotula solo la primera flecha
+      const key = m.from + m.type + Math.round(m.t0);
+      const first = !seen.has(key);
+      seen.add(key);
+      const right = COLS[m.to] > x1;
+      return {
+        x1,
+        y1: y(m.t0),
+        x2,
+        y2: y(tEnd),
+        cls: m.lost ? 'lost' : KIND[m.type],
+        label: first ? m.type : '',
+        lx: x1 + (right ? 6 : -6),
+        anchor: right ? 'start' : 'end',
+      };
+    });
+    const evs = this.hev()
+      .filter((e) => e.t >= t0)
+      // las notas del coordinador van a su izquierda, donde no pasan flechas
+      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: e.label, cls: e.cls, left: e.node === 0 || e.node === 3 }));
+    const bars = this.hbars().map((b) => {
+      const y0 = y(b.t0);
+      return { x: COLS[b.node], y0, h: Math.max(2, y(b.t1 ?? end) - y0) };
+    });
+    return { msgs, evs, bars };
+  });
 
   private fresh(): Part[] {
     return [1, 2, 3].map((id) => ({ id, alive: true, voteNo: false, state: 'init' as PState, log: [] }));
   }
 
-  isUncertain(p: Part): boolean {
-    return p.alive && p.state === 'ready';
+  /* --- estado de cada nodo con el código de color del kit --- */
+  nodeSt(i: number): St {
+    if (i === 0) {
+      if (!this.coordAlive()) return 'dead';
+      if (this.phase() === 'prepare') return 'want';
+      const r = this.result();
+      return r === 'commit' ? 'ok' : r === 'abort' ? 'bad' : 'idle';
+    }
+    const p = this.parts()[i - 1];
+    if (!p.alive) return 'dead';
+    const map: Record<PState, St> = { init: 'idle', ready: 'want', committed: 'ok', aborted: 'bad' };
+    return map[p.state];
+  }
+  nodeLabel(i: number): string {
+    const st = this.nodeSt(i);
+    if (i === 0) {
+      const map: Record<St, string> = {
+        idle: 'ESPERANDO',
+        want: `JUNTA VOTOS ${this.votesIn()}/${this.parts().length}`,
+        ok: 'DECIDIÓ COMMIT',
+        bad: 'DECIDIÓ ABORT',
+        dead: 'CAÍDO',
+      };
+      return map[st];
+    }
+    if (st === 'want') return this.blocked() ? 'BLOQUEADO' : 'READY · INCIERTO';
+    const map: Record<St, string> = { idle: 'ESPERANDO', ok: 'COMMIT', bad: 'ABORT', dead: 'CAÍDO', want: '' };
+    return map[st];
+  }
+  chipCls(st: St): string {
+    return st === 'bad' ? 'dead' : st;
   }
 
   wx(w: Wire): number {
     const p = Math.min(w.t / w.dur, 1);
-    return PX[w.from] + (PX[w.to] - PX[w.from]) * p;
+    return POS[w.from].x + (POS[w.to].x - POS[w.from].x) * p;
   }
   wy(w: Wire): number {
     const p = Math.min(w.t / w.dur, 1);
-    return PY[w.from] + (PY[w.to] - PY[w.from]) * p;
+    return POS[w.from].y + (POS[w.to].y - POS[w.from].y) * p;
   }
-  wireColor(w: Wire): string {
-    if (w.type === 'PREPARE') return '#ffd54f';
-    if (w.type === 'VOTE-YES' || w.type === 'ACK') return '#7ee787';
-    if (w.type === 'VOTE-NO') return '#ef5350';
-    if (w.type === 'COMMIT') return '#2ea043';
-    return '#ef5350';
+
+  private note(node: number, label: string, cls: HEv['cls']): void {
+    this.hev.update((es) => [...es, { node, t: this.simT(), label, cls }]);
+  }
+
+  private closeBar(node: number): void {
+    const t = this.simT();
+    this.hbars.update((bs) => bs.map((b) => (b.node === node && b.t1 === null ? { ...b, t1: t } : b)));
   }
 
   toggleVote(id: number): void {
@@ -317,7 +556,9 @@ export class TwophaseDetail implements OnDestroy {
     const ps = this.parts().map((p) => (p.id === id ? { ...p, alive: !p.alive } : p));
     this.parts.set(ps);
     const p = ps.find((x) => x.id === id)!;
-    this.logEv(p.alive ? `💚 P${id} revive.` : `💀 P${id} se cae: no va a responder al PREPARE.`);
+    this.note(id, p.alive ? 'revive' : 'cae', p.alive ? 'idle' : 'dead');
+    if (!p.alive) this.closeBar(id);
+    this.logEv(p.alive ? `P${id} revive.` : `P${id} se cae: no va a responder al PREPARE.`);
   }
 
   toggleKill(): void {
@@ -326,14 +567,21 @@ export class TwophaseDetail implements OnDestroy {
 
   start(): void {
     if (this.phase() === 'prepare' || !this.coordAlive()) return;
+    // la secuencia arranca de cero: se conservan las caídas previas (el reloj está quieto)
+    const now = this.simT();
+    this.hist.set([]);
+    this.hbars.set([]);
+    this.hev.update((es) => es.filter((e) => e.t >= now - 1));
+    this.seqT0.set(now - 120);
     // limpiar la transacción anterior
     this.parts.update((ps) => ps.map((p) => ({ ...p, state: 'init' as PState, log: [] })));
-    this.coordLog.set(['begin ✍']);
+    this.coordLog.set(['begin']);
     this.result.set(null);
     this.votes = {};
+    this._votesTick.update((v) => v + 1);
     this.acks = 0;
     this.phase.set('prepare');
-    this.logEv('📤 <strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.');
+    this.logEv('<strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.');
     for (const p of this.parts()) {
       this.send(0, p.id, 'PREPARE');
     }
@@ -345,8 +593,9 @@ export class TwophaseDetail implements OnDestroy {
         const missing = this.parts().filter((p) => this.votes[p.id] === undefined);
         if (missing.length > 0) {
           this.logEv(
-            `⏰ Timeout: ${missing.map((p) => 'P' + p.id).join(', ')} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
+            `Timeout: ${missing.map((p) => 'P' + p.id).join(', ')} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
           );
+          this.note(0, 'timeout', 'bad');
           for (const m of missing) this.votes[m.id] = false;
           this.decide();
         }
@@ -359,9 +608,10 @@ export class TwophaseDetail implements OnDestroy {
     if (this.coordAlive()) return;
     this.coordAlive.set(true);
     // recovery: el log no tiene decisión → abortar es lo único seguro
-    this.coordLog.update((l) => [...l, 'recovery', 'abort ✍']);
+    this.coordLog.update((l) => [...l, 'recovery', 'abort']);
+    this.note(0, 'vuelve → abort', 'bad');
     this.logEv(
-      '💚 El coordinador vuelve y lee su log: hay <code>begin</code> pero NO hay decisión escrita → ' +
+      'El coordinador vuelve y lee su log: hay <code>begin</code> pero NO hay decisión escrita → ' +
         'lo único seguro es <strong>ABORT</strong>. Avisa a los participantes bloqueados.',
     );
     for (const p of this.parts()) {
@@ -373,13 +623,23 @@ export class TwophaseDetail implements OnDestroy {
   }
 
   private send(from: number, to: number, type: MsgType): void {
-    this.wires.update((ws) => [...ws, { from, to, t: 0, dur: 900, type }]);
+    const hid = ++this.msgSeq;
+    const t0 = this.simT();
+    this.hist.update((h) => [...h, { id: hid, from, to, type, t0, t1: t0 + FLIGHT, lost: false }]);
+    this.wires.update((ws) => [...ws, { from, to, t: 0, dur: FLIGHT, type, hid }]);
+  }
+
+  private markLost(w: Wire): void {
+    this.hist.update((h) => h.map((m) => (m.id === w.hid ? { ...m, lost: true } : m)));
   }
 
   private deliver(w: Wire): void {
     if (w.to === 0) {
       // llega al coordinador
-      if (!this.coordAlive()) return;
+      if (!this.coordAlive()) {
+        this.markLost(w);
+        return;
+      }
       if (w.type === 'VOTE-YES' || w.type === 'VOTE-NO') {
         this.votes[w.from] = w.type === 'VOTE-YES';
         this._votesTick.update((v) => v + 1);
@@ -391,26 +651,32 @@ export class TwophaseDetail implements OnDestroy {
     }
     const ps = this.parts().map((p) => ({ ...p, log: [...p.log] }));
     const p = ps.find((x) => x.id === w.to)!;
-    if (!p.alive) return;
+    if (!p.alive) {
+      this.markLost(w);
+      return;
+    }
     if (w.type === 'PREPARE') {
       if (p.voteNo) {
-        p.log.push('abort ✍');
+        p.log.push('abort');
         p.state = 'aborted';
         this.send(p.id, 0, 'VOTE-NO');
-        this.logEv(`🗳 P${p.id} vota <strong>NO</strong> y aborta local: el que vota NO puede abortar solo.`);
+        this.logEv(`P${p.id} vota <strong>NO</strong> y aborta local: el que vota NO puede abortar solo.`);
       } else {
-        p.log.push('prepared ✍');
+        p.log.push('prepared');
         p.state = 'ready';
+        this.hbars.update((bs) => [...bs, { node: p.id, t0: this.simT(), t1: null }]);
         this.send(p.id, 0, 'VOTE-YES');
       }
     } else if (w.type === 'COMMIT') {
-      p.log.push('commit ✍');
+      p.log.push('commit');
       p.state = 'committed';
+      this.closeBar(p.id);
       this.send(p.id, 0, 'ACK');
     } else if (w.type === 'ABORT') {
       if (p.state === 'ready') {
         p.log.push('rollback');
         p.state = 'aborted';
+        this.closeBar(p.id);
       }
     }
     this.parts.set(ps);
@@ -419,25 +685,28 @@ export class TwophaseDetail implements OnDestroy {
   private decide(): void {
     if (this.phase() !== 'prepare') return;
     if (this.killAfterVotes()) {
+      // el modo queda elegido: la falla se repite en cada transacción hasta cambiarlo o reiniciar
       this.coordAlive.set(false);
-      this.killAfterVotes.set(false);
+      this.note(0, 'muere', 'dead');
       this.logEv(
-        '💥 <strong>El coordinador MUERE</strong> justo después de juntar los votos, ANTES de escribir ' +
+        '<strong>El coordinador MUERE</strong> justo después de juntar los votos, ANTES de escribir ' +
           'y comunicar la decisión. Mirá a los que votaron SÍ…',
       );
       return;
     }
     const allYes = this.parts().every((p) => this.votes[p.id] === true);
     if (allYes) {
-      this.coordLog.update((l) => [...l, 'commit ✍']);
-      this.logEv('✅ <strong>Fase 2</strong>: todos votaron SÍ → el coordinador escribe <code>commit</code> y lo comunica.');
+      this.coordLog.update((l) => [...l, 'commit']);
+      this.note(0, 'escribe commit', 'ok');
+      this.logEv('<strong>Fase 2</strong>: todos votaron SÍ → el coordinador escribe <code>commit</code> y lo comunica.');
       for (const p of this.parts()) {
         if (p.alive && p.state === 'ready') this.send(0, p.id, 'COMMIT');
       }
       this.result.set('commit');
     } else {
-      this.coordLog.update((l) => [...l, 'abort ✍']);
-      this.logEv('🛑 <strong>Fase 2</strong>: hubo al menos un NO (o timeout) → ABORT global. Los READY hacen rollback.');
+      this.coordLog.update((l) => [...l, 'abort']);
+      this.note(0, 'escribe abort', 'bad');
+      this.logEv('<strong>Fase 2</strong>: hubo al menos un NO (o timeout) → ABORT global. Los READY hacen rollback.');
       for (const p of this.parts()) {
         if (p.alive && p.state === 'ready') this.send(0, p.id, 'ABORT');
       }
@@ -461,6 +730,9 @@ export class TwophaseDetail implements OnDestroy {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
+    // el reloj de la secuencia solo avanza si hay algo en curso: así la espera del
+    // bloqueo (lo que tardes en tocar "Recuperar") no aplasta el diagrama
+    if (this.wires().length > 0 || this.timers.length > 0) this.simT.update((t) => t + dt);
 
     const ws = this.wires().map((w) => ({ ...w, t: w.t + dt }));
     const arrived = ws.filter((w) => w.t >= w.dur);
@@ -496,7 +768,12 @@ export class TwophaseDetail implements OnDestroy {
     this.wires.set([]);
     this.result.set(null);
     this.events.set([]);
+    this.hist.set([]);
+    this.hev.set([]);
+    this.hbars.set([]);
+    this.seqT0.set(this.simT());
     this.votes = {};
+    this._votesTick.update((v) => v + 1);
     this.acks = 0;
     this.timers = [];
   }

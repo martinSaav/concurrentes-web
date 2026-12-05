@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 type LMode = 'ring' | 'bully';
 type MsgType = 'ELECTION' | 'COORD' | 'OK';
@@ -16,6 +17,8 @@ interface Wire {
   type: MsgType;
   label: string;
   payload?: { list?: number[]; starter?: number; leader?: number };
+  /** id del mensaje en el historial del diagrama de secuencia */
+  hid: number;
 }
 
 interface Timer {
@@ -23,98 +26,174 @@ interface Timer {
   fn: () => void;
 }
 
+/** un mensaje tal como queda en el diagrama de secuencia (tiempos en ms de simulación) */
+interface HMsg {
+  id: number;
+  from: number;
+  to: number;
+  type: MsgType;
+  label: string;
+  t0: number;
+  t1: number;
+  lost: boolean;
+}
+
+/** evento local de un nodo: cae, revive o se proclama líder */
+interface HEv {
+  node: number;
+  t: number;
+  label: string;
+  cls: 'dead' | 'cs' | 'idle';
+}
+
 const N = 6;
-const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#ef5350', '#a78bfa', '#4dd0e1'];
+/** topología: los 6 nodos sobre una elipse, el 0 arriba */
+const POS = Array.from({ length: N }, (_, i) => {
+  const a = (i * 2 * Math.PI) / N - Math.PI / 2;
+  return { x: Math.round(240 + 170 * Math.cos(a)), y: Math.round(170 + 120 * Math.sin(a)) };
+});
+const NW = 92;
+const NH = 42;
+/** secuencia: una columna por nodo y el tiempo hacia abajo */
+const COLS = Array.from({ length: N }, (_, i) => 40 + i * 80);
+const SEQ_TOP = 56;
+const SEQ_AVAIL = 268;
+/** px por ms mientras entra; si la elección es más larga, se comprime para que entre */
+const SEQ_K = 0.07;
+
+const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
 
 /**
  * Elección de líder: anillo (Chang-Roberts, como ring.rs) vs bully (bully.rs).
  * Click en un nodo lo mata/revive. Matá al líder y mirá la elección correr;
- * comparó cuántos mensajes cuesta cada algoritmo.
+ * compará cuántos mensajes cuesta cada algoritmo. La vista de secuencia dibuja
+ * cada mensaje en el tiempo: sale del emisor y llega al receptor más abajo.
  */
 @Component({
   selector: 'app-leader-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">👑 Elección de líder: anillo vs bully</div>
+          <div class="title">Elección de líder: anillo vs bully</div>
           <div class="caption">
-            Click en un nodo para matarlo o revivirlo. Matá al líder 👑 y arranca la elección.
+            Click en un nodo para matarlo o revivirlo. Matá al líder y arranca la elección.
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <div class="modes">
-            <button class="mode" [class.on]="mode() === 'ring'" (click)="setMode('ring')">💍 anillo</button>
-            <button class="mode" [class.on]="mode() === 'bully'" (click)="setMode('bully')">💪 bully</button>
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          </button>
+          <div class="seg" role="group" aria-label="Algoritmo">
+            <button type="button" [class.on]="mode() === 'ring'" [attr.aria-pressed]="mode() === 'ring'" (click)="setMode('ring')">Anillo</button>
+            <button type="button" [class.on]="mode() === 'bully'" [attr.aria-pressed]="mode() === 'bully'" (click)="setMode('bully')">Bully</button>
           </div>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="board">
-        <div class="arena" [class.electing]="electing()">
-          <svg viewBox="0 0 100 100">
-            <!-- aristas del anillo -->
-            @if (mode() === 'ring') {
-              @for (n of nodes(); track n.id) {
-                <line
-                  [attr.x1]="nx(n.id)" [attr.y1]="ny(n.id)"
-                  [attr.x2]="nx((n.id + 1) % count)" [attr.y2]="ny((n.id + 1) % count)"
-                  class="edge"
-                />
-              }
+        <div class="stage">
+          <div class="stage-top">
+            <div class="tabs" role="tablist" aria-label="Vista">
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+            </div>
+            @if (allDead()) {
+              <span class="chip dead">NADIE VIVO</span>
+            } @else if (electing()) {
+              <span class="chip want">ELECCIÓN EN CURSO · {{ msgCount() }} MSGS</span>
+            } @else {
+              <span class="chip">ESTABLE</span>
             }
+          </div>
 
-            <!-- mensajes en vuelo -->
-            @for (w of wires(); track $index) {
-              <g>
-                <circle [attr.cx]="wx(w)" [attr.cy]="wy(w)" r="2.6" [attr.fill]="wireColor(w)" />
-                <text [attr.x]="wx(w)" [attr.y]="wy(w) - 4" text-anchor="middle" font-size="3.2"
-                      [attr.fill]="wireColor(w)">{{ w.label }}</text>
-              </g>
-            }
-
-            <!-- nodos -->
-            @for (n of nodes(); track n.id) {
-              <g class="node" (click)="toggleNode(n.id)">
-                <circle [attr.cx]="nx(n.id)" [attr.cy]="ny(n.id)" r="8"
-                        [attr.fill]="n.alive ? '#1a2132' : '#2a1518'"
-                        [attr.stroke]="n.alive ? colors[n.id] : '#5c3a3e'"
-                        stroke-width="1.5" [attr.opacity]="n.alive ? 1 : 0.75" />
-                <text [attr.x]="nx(n.id)" [attr.y]="ny(n.id) + 2" text-anchor="middle" font-size="5.4"
-                      [attr.fill]="n.alive ? '#e6e9f0' : '#5c3a3e'" font-weight="800">
-                  {{ n.alive ? n.id : '✖' }}
-                </text>
-                @if (leader() === n.id && n.alive) {
-                  <text [attr.x]="nx(n.id)" [attr.y]="ny(n.id) - 10.5" text-anchor="middle" font-size="6">👑</text>
+          <div class="scroll">
+            @if (view() === 'topo') {
+              <svg class="topo" viewBox="0 0 480 340">
+                @if (mode() === 'ring') {
+                  @for (p of pos; track $index; let i = $index) {
+                    <line [attr.x1]="p.x" [attr.y1]="p.y" [attr.x2]="pos[(i + 1) % count].x" [attr.y2]="pos[(i + 1) % count].y" class="link" />
+                  }
                 }
-              </g>
+
+                @for (w of wires(); track w.hid) {
+                  <line [attr.x1]="pos[w.from].x" [attr.y1]="pos[w.from].y" [attr.x2]="wx(w)" [attr.y2]="wy(w)" [attr.class]="'msg ' + kind[w.type]" />
+                }
+
+                @for (n of nodes(); track n.id) {
+                  <g class="node" role="button" tabindex="0" [attr.aria-label]="(n.alive ? 'Matar' : 'Revivir') + ' al nodo ' + n.id"
+                     (click)="toggleNode(n.id)" (keydown.enter)="toggleNode(n.id)">
+                    <rect [attr.x]="pos[n.id].x - nw / 2" [attr.y]="pos[n.id].y - nh / 2" [attr.width]="nw" [attr.height]="nh" rx="8"
+                          [attr.class]="'box ' + nodeSt(n.id)" />
+                    <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(n.id)">Nodo {{ n.id }}</text>
+                    <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y + 13" text-anchor="middle" [attr.class]="'bx-s ' + nodeSt(n.id)">{{ nodeLabel(n.id) }}</text>
+                  </g>
+                }
+
+                @for (w of wires(); track w.hid) {
+                  <circle [attr.cx]="wx(w)" [attr.cy]="wy(w)" r="5" [attr.class]="'dot ' + kind[w.type]" />
+                  <text [attr.x]="wx(w)" [attr.y]="wy(w) - 9" text-anchor="middle" [attr.class]="'mlabel ' + kind[w.type]">{{ w.label }}</text>
+                }
+              </svg>
+            } @else {
+              <svg class="seq" viewBox="0 0 480 340">
+                <defs>
+                  @for (k of markerKinds; track k) {
+                    <marker [attr.id]="'le-' + k" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4">
+                      <path d="M0 0 L8 4 L0 8 Z" [attr.fill]="headFill[k]" />
+                    </marker>
+                  }
+                </defs>
+                @for (x of cols; track $index; let i = $index) {
+                  <line [attr.x1]="x" [attr.x2]="x" y1="44" y2="334" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                }
+                @if (seq().msgs.length === 0) {
+                  <text x="240" y="190" text-anchor="middle" class="seq-empty">Matá al líder: acá vas a ver la elección en el tiempo.</text>
+                }
+                @for (m of seq().msgs; track $index) {
+                  <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
+                        [attr.marker-end]="'url(#le-' + m.cls + ')'" />
+                  @if (m.label) {
+                    <text [attr.x]="m.lx" [attr.y]="m.y1 - 4" [attr.text-anchor]="m.anchor" [attr.class]="'mlabel sm ' + m.cls">{{ m.label }}</text>
+                  }
+                }
+                @for (e of seq().evs; track $index) {
+                  <circle [attr.cx]="e.x" [attr.cy]="e.y" r="4" [attr.class]="'ev ' + e.cls" />
+                  <text [attr.x]="e.x + (e.x > 400 ? -8 : 8)" [attr.y]="e.y + 4" [attr.text-anchor]="e.x > 400 ? 'end' : 'start'" [attr.class]="'ev-t ' + e.cls">{{ e.label }}</text>
+                }
+                @for (x of cols; track $index; let i = $index) {
+                  <g class="node" (click)="toggleNode(i)">
+                    <rect [attr.x]="x - 32" y="8" width="64" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
+                    <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">N{{ i }}</text>
+                  </g>
+                }
+              </svg>
             }
-          </svg>
-          @if (electing()) {
-            <div class="elec-banner">🗳 elección en curso · {{ msgCount() }} mensajes</div>
-          }
-          @if (allDead()) {
-            <div class="elec-banner dead-b">💀 no queda nadie vivo</div>
-          }
+          </div>
+
+          <div class="legend">
+            <span class="lg"><i class="sw el"></i>ELECTION</span>
+            <span class="lg"><i class="sw ok"></i>OK</span>
+            <span class="lg"><i class="sw co"></i>COORDINATOR</span>
+            <span class="lg"><i class="sw lost"></i>perdido</span>
+          </div>
         </div>
 
-        <div class="side">
+        <aside class="side">
           <div class="panel">
             <div class="p-title">líder actual</div>
-            <div class="p-big">
-              @if (leader() !== null && isAlive(leader()!)) {
-                👑 nodo {{ leader() }}
-              } @else {
-                <span class="nolider">— sin líder —</span>
-              }
-            </div>
+            @if (leader() !== null && isAlive(leader()!)) {
+              <span class="chip act">NODO {{ leader() }}</span>
+            } @else {
+              <span class="chip dead">SIN LÍDER</span>
+            }
           </div>
           @if (mode() === 'ring' && ringList(); as rl) {
             <div class="panel hot">
-              <div class="p-title">🗳 candidatos en el ELECTION</div>
+              <div class="p-title">candidatos en el ELECTION</div>
               <div class="cand">[ {{ rl.join(' → ') }} ]</div>
               <div class="p-note">
                 cada nodo vivo se agrega a la lista al reenviar; cuando la vuelta se cierra,
@@ -125,11 +204,11 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#ef5350', '#a78bfa', '#4dd0e1'
           <div class="panel">
             <div class="p-title">costo de la última elección</div>
             <div class="cmp">
-              <span class="cmp-mode">💍 anillo</span>
+              <span class="cmp-mode">anillo</span>
               <span class="cmp-val">{{ lastRing() === null ? '—' : lastRing() + ' msgs' }}</span>
             </div>
             <div class="cmp">
-              <span class="cmp-mode">💪 bully</span>
+              <span class="cmp-mode">bully</span>
               <span class="cmp-val">{{ lastBully() === null ? '—' : lastBully() + ' msgs' }}</span>
             </div>
             <div class="p-note">
@@ -141,12 +220,12 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#ef5350', '#a78bfa', '#4dd0e1'
             <div class="p-title">reglas del modo</div>
             <div class="p-note" [innerHTML]="modeRules()"></div>
           </div>
-        </div>
+        </aside>
       </div>
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
-          Presioná ▶ y matá al nodo 👑 {{ leader() }}. Un nodo detecta el silencio (timeout) e inicia la elección.
+          Tocá Reproducir y matá al líder (nodo {{ leader() }}). Un nodo detecta el silencio (timeout) e inicia la elección.
         }
         @for (e of lastEvents(); track $index) {
           <div [innerHTML]="e"></div>
@@ -155,52 +234,92 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#ef5350', '#a78bfa', '#4dd0e1'
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .modes { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-    .mode { background: transparent; border: none; color: var(--text-dim); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
-    .mode.on { background: #1f6feb; color: #fff; }
-
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 330px; background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
-    .arena.electing { border-color: #ffd54f66; }
-    .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .edge { stroke: #39445f; stroke-width: 0.4; stroke-dasharray: 1.4 1.4; }
-    .node { cursor: pointer; }
-    .elec-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid #ffd54f; color: #ffd54f; border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
-    .elec-banner.dead-b { border-color: #ef5350; color: #ef9a9a; }
+    .stage { flex: 1; }
+    .side { width: 250px; flex-shrink: 0; }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 4px; }
+    .tabs button { background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); padding: 4px 8px 6px; cursor: pointer; font: inherit; font-size: 0.8rem; font-weight: 600; }
+    .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
+    .scroll { flex: 1; display: flex; align-items: center; }
+    .topo, .seq { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; }
 
-    .side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-    .panel.hot { border-color: #ffd54f; }
-    .cand { font-family: Consolas, monospace; font-weight: 800; font-size: 0.95rem; color: #ffd54f; margin-bottom: 4px; }
-    .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; margin-bottom: 5px; }
-    .p-big { font-size: 1.05rem; font-weight: 800; color: #ffd54f; }
-    .nolider { color: #ef9a9a; font-style: italic; font-size: 0.9rem; }
+    svg text { paint-order: stroke; stroke: var(--w-stage); stroke-width: 3px; stroke-linejoin: round; }
+    .link { stroke: #2f3a48; stroke-width: 1.5; stroke-dasharray: 2 5; }
+    .lifeline { stroke: #3a4554; stroke-width: 1.5; stroke-dasharray: 3 5; }
+    .lifeline.dead { stroke: var(--st-dead); opacity: 0.45; }
+    .node { cursor: pointer; outline: none; }
+    .node:focus-visible .box { stroke: #e6edf3; stroke-width: 2; }
+
+    .msg { stroke-width: 2; fill: none; }
+    .msg.el { stroke: #9aa7b5; }
+    .msg.ok { stroke: var(--st-act); stroke-dasharray: 6 5; }
+    .msg.co { stroke: var(--st-ok); }
+    .msg.lost { stroke: var(--st-dead); stroke-dasharray: 3 4; }
+    .seq .msg { stroke-width: 1.6; }
+    .dot { stroke: var(--w-stage); stroke-width: 2; }
+    .dot.el { fill: #9aa7b5; }
+    .dot.ok { fill: var(--st-act); }
+    .dot.co { fill: var(--st-ok); }
+    .mlabel { font-family: Consolas, monospace; font-size: 11px; font-weight: 700; }
+    .mlabel.sm { font-size: 9.5px; }
+    .mlabel.el { fill: #c3ccd6; }
+    .mlabel.ok { fill: #7fb0ff; }
+    .mlabel.co { fill: var(--st-ok-fg); }
+    .mlabel.lost { fill: var(--st-dead-fg); }
+
+    .box { fill: var(--w-card); stroke: var(--st-idle-line); stroke-width: 1; }
+    .box.want { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-dasharray: 4 3; stroke-width: 1.5; }
+    .box.cs { fill: var(--st-act-bg); stroke: var(--st-act); stroke-width: 2; }
+    .box.dead { fill: var(--st-dead-bg); stroke: var(--st-dead); stroke-dasharray: 3 3; }
+    .bx-t { fill: #e6edf3; font-size: 14px; font-weight: 700; stroke: none; }
+    .bx-t.dead { fill: var(--st-dead-fg); }
+    .bx-s { fill: var(--st-idle); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; stroke: none; }
+    .bx-s.want { fill: var(--st-wait-fg); }
+    .bx-s.cs { fill: var(--st-act-fg); }
+    .bx-s.dead { fill: var(--st-dead-fg); }
+
+    .ev { stroke: var(--w-stage); stroke-width: 2; fill: #e6edf3; }
+    .ev.dead { fill: var(--st-dead); }
+    .ev.cs { fill: var(--st-act); }
+    .ev-t { font-size: 10px; font-weight: 700; fill: #a8b3c0; }
+    .ev-t.dead { fill: var(--st-dead-fg); }
+    .ev-t.cs { fill: var(--st-act-fg); }
+    .seq-empty { fill: var(--st-idle); font-size: 12px; font-style: italic; }
+
+    .legend { justify-content: center; gap: 14px; margin-top: 6px; }
+    .lg { display: inline-flex; align-items: center; gap: 6px; font-size: 0.68rem; color: var(--text-dim); font-family: Consolas, monospace; }
+    .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid #9aa7b5; }
+    .sw.ok { border-top: 2px dashed var(--st-act); }
+    .sw.co { border-top-color: var(--st-ok); }
+    .sw.lost { border-top: 2px dotted var(--st-dead); }
+
+    .panel.hot { border-color: var(--st-wait); border-style: dashed; }
+    .cand { font-family: Consolas, monospace; font-weight: 800; font-size: 0.95rem; color: var(--st-wait-fg); margin-bottom: 4px; }
     .cmp { display: flex; justify-content: space-between; font-size: 0.8rem; padding: 3px 0; }
     .cmp-mode { color: var(--text-dim); }
     .cmp-val { font-family: Consolas, monospace; font-weight: 800; color: var(--text); }
-    .p-note { font-size: 0.7rem; color: var(--text-dim); line-height: 1.5; margin-top: 4px; }
-    .p-note strong { color: var(--text); }
+    .p-note { margin-top: 4px; }
 
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
-
-    @media (max-width: 720px) {
+    @media (max-width: 760px) {
       .board { flex-direction: column; }
       .side { width: 100%; }
+      .scroll { overflow-x: auto; }
+      .topo, .seq { min-width: 440px; }
     }
   `,
 })
 export class LeaderDetail implements OnDestroy {
   readonly count = N;
-  readonly colors = COLORS;
+  readonly pos = POS;
+  readonly nw = NW;
+  readonly nh = NH;
+  readonly cols = COLS;
+  readonly kind = KIND;
+  readonly markerKinds = ['el', 'ok', 'co', 'lost'];
+  readonly headFill: Record<string, string> = { el: '#9aa7b5', ok: '#4c8dff', co: '#3fb950', lost: '#ef5350' };
+
+  readonly view = signal<'topo' | 'seq'>('topo');
 
   readonly running = signal(false);
   readonly mode = signal<LMode>('ring');
@@ -214,6 +333,17 @@ export class LeaderDetail implements OnDestroy {
   /** lista de candidatos que va juntando el ELECTION (solo modo anillo) */
   readonly ringList = signal<number[] | null>(null);
   readonly events = signal<string[]>([]);
+  /** bully: nodos que arrancaron su propia elección en esta ronda (para pintarlos) */
+  readonly bullyIn = signal<number[]>([]);
+
+  /* --- historial para el diagrama de secuencia --- */
+  /** reloj de la simulación en ms (solo avanza mientras corre) */
+  readonly simT = signal(0);
+  readonly hist = signal<HMsg[]>([]);
+  readonly hev = signal<HEv[]>([]);
+  /** tiempo en que arranca y termina el episodio que se dibuja */
+  private readonly seqT0 = signal(0);
+  private readonly seqEnd = signal<number | null>(null);
 
   readonly lastEvents = computed(() => this.events().slice(-3));
   readonly allDead = computed(() => this.nodes().every((n) => !n.alive));
@@ -225,31 +355,84 @@ export class LeaderDetail implements OnDestroy {
   private awaitingOk = new Set<number>();
   private rafId = 0;
   private lastTs = 0;
+  private msgSeq = 0;
 
   private fresh(): DNode[] {
     return Array.from({ length: N }, (_, id) => ({ id, alive: true }));
   }
 
   /* --- geometría --- */
-  private angle(i: number): number {
-    return (i * 2 * Math.PI) / N - Math.PI / 2;
-  }
-  nx(i: number): number {
-    return 50 + 36 * Math.cos(this.angle(i));
-  }
-  ny(i: number): number {
-    return 50 + 36 * Math.sin(this.angle(i));
-  }
   wx(w: Wire): number {
     const p = Math.min(w.t / w.dur, 1);
-    return this.nx(w.from) + (this.nx(w.to) - this.nx(w.from)) * p;
+    return POS[w.from].x + (POS[w.to].x - POS[w.from].x) * p;
   }
   wy(w: Wire): number {
     const p = Math.min(w.t / w.dur, 1);
-    return this.ny(w.from) + (this.ny(w.to) - this.ny(w.from)) * p;
+    return POS[w.from].y + (POS[w.to].y - POS[w.from].y) * p;
   }
-  wireColor(w: Wire): string {
-    return w.type === 'ELECTION' ? '#ffd54f' : w.type === 'COORD' ? '#7ee787' : '#58a6ff';
+
+  /** estado del nodo con el código de color del kit */
+  nodeSt(id: number): 'idle' | 'want' | 'cs' | 'dead' {
+    if (!this.nodes()[id].alive) return 'dead';
+    if (this.leader() === id) return 'cs';
+    if (!this.electing()) return 'idle';
+    const inIt = this.mode() === 'ring' ? (this.ringList() ?? []).includes(id) : this.bullyIn().includes(id);
+    return inIt ? 'want' : 'idle';
+  }
+  nodeLabel(id: number): string {
+    return { idle: 'VIVO', want: 'ELIGIENDO', cs: 'LÍDER', dead: 'CAÍDO' }[this.nodeSt(id)];
+  }
+
+  /** el episodio actual dibujado en el tiempo: flechas inclinadas de emisor a receptor */
+  readonly seq = computed(() => {
+    const now = this.simT();
+    const t0 = this.seqT0();
+    const end = this.seqEnd() ?? now;
+    const k = Math.min(SEQ_K, SEQ_AVAIL / Math.max(1, end - t0));
+    const y = (t: number) => SEQ_TOP + (t - t0) * k;
+    const seen = new Set<string>();
+    const msgs = this.hist().map((m) => {
+      const tEnd = Math.min(now, m.t1);
+      const p = m.t1 > m.t0 ? (tEnd - m.t0) / (m.t1 - m.t0) : 1;
+      const x1 = COLS[m.from];
+      const x2 = x1 + (COLS[m.to] - x1) * p;
+      // en un abanico (mismo emisor, tipo e instante) se rotula solo la primera flecha
+      const key = m.from + m.type + Math.round(m.t0);
+      const first = !seen.has(key);
+      seen.add(key);
+      const right = COLS[m.to] > x1;
+      return {
+        x1, y1: y(m.t0), x2, y2: y(tEnd),
+        cls: m.lost ? 'lost' : KIND[m.type],
+        label: first ? m.label : '',
+        lx: x1 + (right ? 6 : -6),
+        anchor: right ? 'start' : 'end',
+      };
+    });
+    const evs = this.hev()
+      .filter((e) => e.t >= t0 && e.t <= end)
+      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: e.label, cls: e.cls }));
+    return { msgs, evs };
+  });
+
+  /** arranca un episodio nuevo en la secuencia (se conserva el evento que lo disparó) */
+  private beginEpisode(): void {
+    const now = this.simT();
+    const kept = this.hev().filter((e) => e.t >= now - 2500);
+    this.hev.set(kept);
+    this.hist.set([]);
+    this.seqT0.set(Math.min(now, ...kept.map((e) => e.t)) - 150);
+    this.seqEnd.set(null);
+  }
+
+  /** el eje de tiempo termina con la última entrega, no con el timeout que cierra la elección */
+  private endEpisode(): void {
+    const last = Math.max(0, ...this.hist().map((m) => m.t1), ...this.hev().map((e) => e.t));
+    this.seqEnd.set(Math.min(this.simT(), last) + 150);
+  }
+
+  private note(node: number, label: string, cls: HEv['cls']): void {
+    this.hev.update((es) => [...es, { node, t: this.simT(), label, cls }]);
   }
 
   isAlive(id: number): boolean {
@@ -268,8 +451,8 @@ export class LeaderDetail implements OnDestroy {
     this.softReset();
     this.logEv(
       m === 'ring'
-        ? '💍 Modo anillo (Chang-Roberts, como <code>ring.rs</code>): mensajes solo al vecino siguiente.'
-        : '💪 Modo bully (como <code>bully.rs</code>): mensajes directos a los ids mayores.',
+        ? 'Modo anillo (Chang-Roberts, como <code>ring.rs</code>): mensajes solo al vecino siguiente.'
+        : 'Modo bully (como <code>bully.rs</code>): mensajes directos a los ids mayores.',
     );
   }
 
@@ -277,9 +460,10 @@ export class LeaderDetail implements OnDestroy {
     const ns = this.nodes().map((n) => ({ ...n }));
     ns[id].alive = !ns[id].alive;
     this.nodes.set(ns);
+    this.note(id, ns[id].alive ? 'revive' : 'cae', ns[id].alive ? 'idle' : 'dead');
     if (!ns[id].alive) {
       if (this.leader() === id) {
-        this.logEv(`💀 Murió el nodo ${id}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`);
+        this.logEv(`Murió el nodo ${id}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`);
         this.timers.push({
           t: 1200,
           fn: () => {
@@ -288,15 +472,15 @@ export class LeaderDetail implements OnDestroy {
           },
         });
       } else {
-        this.logEv(`💀 Murió el nodo ${id} (no era el líder: nadie se inmuta).`);
+        this.logEv(`Murió el nodo ${id} (no era el líder: nadie se inmuta).`);
       }
     } else {
-      this.logEv(`💚 El nodo ${id} revive.`);
+      this.logEv(`El nodo ${id} revive.`);
       if (this.mode() === 'bully' && (this.leader() === null || id > this.leader()!)) {
         this.timers.push({
           t: 900,
           fn: () => {
-            this.logEv(`💪 El nodo ${id} tiene id mayor que el líder actual: inicia una elección para "apurarlo".`);
+            this.logEv(`El nodo ${id} tiene id mayor que el líder actual: inicia una elección para "apurarlo".`);
             this.startElection(id);
           },
         });
@@ -323,20 +507,25 @@ export class LeaderDetail implements OnDestroy {
   }
 
   private send(from: number, to: number, type: MsgType, label: string, payload?: Wire['payload']): void {
-    const dist = Math.hypot(this.nx(to) - this.nx(from), this.ny(to) - this.ny(from));
-    this.wires.update((ws) => [...ws, { from, to, t: 0, dur: 260 + dist * 9, type, label, payload }]);
+    const dist = Math.hypot(POS[to].x - POS[from].x, POS[to].y - POS[from].y);
+    const dur = 260 + dist * 1.9;
+    const hid = ++this.msgSeq;
+    const t0 = this.simT();
+    this.hist.update((h) => [...h, { id: hid, from, to, type, label, t0, t1: t0 + dur, lost: false }]);
+    this.wires.update((ws) => [...ws, { from, to, t: 0, dur, type, label, payload, hid }]);
     this.msgCount.update((m) => m + 1);
   }
 
   private startElection(starter: number): void {
     if (this.mode() === 'ring') {
       if (this.electing()) return;
+      this.beginEpisode();
       this.electing.set(true);
       this.msgCount.set(0);
       this.ringList.set([starter]);
       const next = this.nextAlive(starter);
       if (next === null) return;
-      this.logEv(`🗳 El nodo ${starter} inicia la elección: manda ELECTION[${starter}] a su vecino.`);
+      this.logEv(`El nodo ${starter} inicia la elección: manda ELECTION[${starter}] a su vecino.`);
       if (next === starter) {
         // está solo
         this.finishElection(starter);
@@ -346,16 +535,18 @@ export class LeaderDetail implements OnDestroy {
     } else {
       if (this.inElection.has(starter) || !this.isAlive(starter)) return;
       if (!this.electing()) {
+        this.beginEpisode();
         this.electing.set(true);
         this.msgCount.set(0);
       }
       this.inElection.add(starter);
+      this.bullyIn.set([...this.inElection]);
       const higher = this.aliveIds().filter((id) => id > starter);
       if (higher.length === 0) {
         this.becomeLeader(starter);
         return;
       }
-      this.logEv(`🗳 El nodo ${starter} manda ELECTION a los mayores: {${higher.join(', ')}}.`);
+      this.logEv(`El nodo ${starter} manda ELECTION a los mayores: {${higher.join(', ')}}.`);
       this.awaitingOk.add(starter);
       for (const h of higher) this.send(starter, h, 'ELECTION', 'ELEC');
       this.timers.push({
@@ -372,7 +563,8 @@ export class LeaderDetail implements OnDestroy {
 
   private becomeLeader(id: number): void {
     this.leader.set(id);
-    this.logEv(`👑 El nodo ${id} no recibió OK de nadie mayor: SE PROCLAMA líder y manda COORDINATOR a todos.`);
+    this.note(id, 'líder', 'cs');
+    this.logEv(`El nodo ${id} no recibió OK de nadie mayor: SE PROCLAMA líder y manda COORDINATOR a todos.`);
     for (const m of this.aliveIds()) {
       if (m !== id) this.send(id, m, 'COORD', 'COORD');
     }
@@ -384,8 +576,10 @@ export class LeaderDetail implements OnDestroy {
     this.electing.set(false);
     this.inElection.clear();
     this.awaitingOk.clear();
+    this.bullyIn.set([]);
     this.lastBully.set(this.msgCount());
-    this.logEv(`✅ Elección bully terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${this.leader()}.`);
+    this.endEpisode();
+    this.logEv(`Elección bully terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${this.leader()}.`);
   }
 
   private finishElection(leaderId: number): void {
@@ -393,12 +587,15 @@ export class LeaderDetail implements OnDestroy {
     this.electing.set(false);
     this.ringList.set(null);
     this.lastRing.set(this.msgCount());
-    this.logEv(`✅ Elección en anillo terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${leaderId} 👑.`);
+    this.note(leaderId, 'líder', 'cs');
+    this.endEpisode();
+    this.logEv(`Elección en anillo terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${leaderId}.`);
   }
 
   private deliver(w: Wire): void {
     const to = w.to;
     if (!this.isAlive(to)) {
+      this.hist.update((h) => h.map((m) => (m.id === w.hid ? { ...m, lost: true } : m)));
       // el destino murió en vuelo: se re-rutea al siguiente vivo (anillo) o se pierde (bully)
       if (this.mode() === 'ring' && (w.type === 'ELECTION' || w.type === 'COORD')) {
         const next = this.nextAlive(to);
@@ -412,7 +609,7 @@ export class LeaderDetail implements OnDestroy {
         const { list = [], starter = 0 } = w.payload ?? {};
         if (to === starter) {
           const max = Math.max(...list);
-          this.logEv(`🔁 ELECTION dio la vuelta completa: el máximo de [${list.join(', ')}] es ${max}. Segunda vuelta: COORDINATOR.`);
+          this.logEv(`ELECTION dio la vuelta completa: el máximo de [${list.join(', ')}] es ${max}. Segunda vuelta: COORDINATOR.`);
           const next = this.nextAlive(to);
           if (next === null || next === to) {
             this.finishElection(max);
@@ -444,7 +641,7 @@ export class LeaderDetail implements OnDestroy {
       } else if (w.type === 'OK') {
         if (this.awaitingOk.has(to)) {
           this.awaitingOk.delete(to);
-          this.logEv(`🙇 El nodo ${to} recibió OK de ${w.from}: se baja de la elección (hay uno más grande).`);
+          this.logEv(`El nodo ${to} recibió OK de ${w.from}: se baja de la elección (hay uno más grande).`);
         }
       } else if (w.type === 'COORD') {
         this.leader.set(w.from);
@@ -467,6 +664,7 @@ export class LeaderDetail implements OnDestroy {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
+    this.simT.update((t) => t + dt);
 
     // mensajes en vuelo
     const ws = this.wires().map((w) => ({ ...w, t: w.t + dt }));
@@ -503,6 +701,11 @@ export class LeaderDetail implements OnDestroy {
     this.timers = [];
     this.inElection.clear();
     this.awaitingOk.clear();
+    this.bullyIn.set([]);
+    this.hist.set([]);
+    this.hev.set([]);
+    this.seqT0.set(this.simT());
+    this.seqEnd.set(null);
   }
 
   reset(): void {
