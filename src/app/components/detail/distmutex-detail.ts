@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
 
 type DMode = 'central' | 'token';
@@ -32,21 +32,39 @@ interface Row {
 }
 
 const N = 5;
-const VISIBLE = 9; // filas visibles del diagrama de secuencia
+const VISIBLE = 9; // filas visibles a la vez del diagrama de secuencia (el resto se scrollea)
 const ROW_H = 34;
-const TOP = 56; // debajo de los encabezados de cada nodo
+const PAD = 6; // margen arriba y abajo de las filas
 const SEQ_W = 640;
-const SEQ_H = TOP + VISIBLE * ROW_H + 12;
+const HEAD_H = 46; // la franja fija con los nodos
+const BODY_MIN_H = PAD * 2 + VISIBLE * ROW_H;
 const STEP_MS = 1100;
 
 const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', REL: 'RELEASE', TOKEN: 'TOKEN' };
+
+/** un pedido del guion: el nodo quiere entrar; whenCs = espera a que haya alguien adentro */
+interface Cue {
+  id: number;
+  whenCs?: boolean;
+}
+
+/**
+ * La ronda de demostración que corre Reproducir y que termina sola. Centralizado: N1 entra y,
+ * mientras está adentro, N2 y N3 se encolan y pasan en orden FIFO. Token ring: N3 espera a que
+ * le llegue el token (pases en vano) y N1 pide mientras N3 está adentro.
+ */
+const SCRIPT: Record<DMode, Cue[]> = {
+  central: [{ id: 1 }, { id: 2, whenCs: true }, { id: 3, whenCs: true }],
+  token: [{ id: 3 }, { id: 1, whenCs: true }],
+};
 
 /**
  * Exclusión mutua distribuida (centralizedmutex.rs / tokenring.rs), paso a paso:
  * cada paso entrega un mensaje o es un evento local, y queda como una fila del
  * diagrama de secuencia (el formato de los finales). La vista de topología muestra
  * el mismo estado sobre la red. Se puede tirar al coordinador (SPOF) o al nodo que
- * tiene el token (token perdido).
+ * tiene el token (token perdido). Reproducir corre una ronda guionada y se pausa solo
+ * cuando no queda nada en curso.
  */
 @Component({
   selector: 'app-distmutex-detail',
@@ -83,13 +101,28 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
       <div class="board">
         <div class="stage">
           <div class="tabs" role="tablist" aria-label="Vista">
-            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
-            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
+            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
           </div>
 
           <div class="scroll">
           @if (view() === 'seq') {
-            <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + seqH">
+            <div class="seqwrap">
+            <!-- encabezados fijos (clickeables): no se van al scrollear -->
+            <div class="seq-head">
+              <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + headH">
+                @for (c of columns(); track c.id) {
+                  <g class="head-node" role="button" tabindex="0" [attr.aria-label]="nodeAction(c.id)"
+                     (click)="clickNode(c.id)" (keydown.enter)="clickNode(c.id)" (keydown.space)="clickNode(c.id); $event.preventDefault()">
+                    <rect [attr.x]="c.x - 48" y="8" width="96" height="34" rx="7" [attr.class]="'hn ' + nodeCls(c.id)" />
+                    <text [attr.x]="c.x" y="30" text-anchor="middle" [attr.class]="'hn-t ' + nodeCls(c.id)">{{ c.label }}</text>
+                  </g>
+                }
+              </svg>
+            </div>
+            <!-- todas las filas: alto fijo y scroll vertical, sigue a la más nueva -->
+            <div class="seq-body" #seqBody (scroll)="onSeqScroll()" [style.aspect-ratio]="seqW + ' / ' + bodyMinH">
+            <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + bodyH()">
               <defs>
                 <marker id="dm-h-REQ" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#9aa7b5" /></marker>
                 <marker id="dm-h-REL" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4"><path d="M0 0 L8 4 L0 8 Z" fill="#9aa7b5" /></marker>
@@ -99,7 +132,7 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
 
               <!-- líneas de vida -->
               @for (c of columns(); track c.id) {
-                <line [attr.x1]="c.x" [attr.x2]="c.x" y1="44" [attr.y2]="seqH - 6" class="lifeline" />
+                <line [attr.x1]="c.x" [attr.x2]="c.x" y1="0" [attr.y2]="bodyH()" class="lifeline" />
               }
 
               <!-- barras de estado: en la CS (llena) o esperando (fina) -->
@@ -128,21 +161,14 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
                 </g>
               }
 
-              <!-- encabezados (clickeables) -->
-              @for (c of columns(); track c.id) {
-                <g class="head-node" role="button" tabindex="0" [attr.aria-label]="nodeAction(c.id)"
-                   (click)="clickNode(c.id)" (keydown.enter)="clickNode(c.id)" (keydown.space)="clickNode(c.id); $event.preventDefault()">
-                  <rect [attr.x]="c.x - 48" y="8" width="96" height="34" rx="7" [attr.class]="'hn ' + nodeCls(c.id)" />
-                  <text [attr.x]="c.x" y="30" text-anchor="middle" [attr.class]="'hn-t ' + nodeCls(c.id)">{{ c.label }}</text>
-                </g>
-              }
-
               @if (rows().length === 0) {
-                <text [attr.x]="seqW / 2" [attr.y]="TOP + 60" text-anchor="middle" class="empty">
+                <text [attr.x]="seqW / 2" y="60" text-anchor="middle" class="empty">
                   Tocá Paso o Reproducir: cada paso agrega una fila.
                 </text>
               }
             </svg>
+            </div>
+            </div>
           } @else {
             <svg class="topo" viewBox="0 0 480 260">
               <defs>
@@ -176,6 +202,11 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
           }
           </div>
 
+          @if (roundOver() && !alert()) {
+            <div class="hint" role="status">
+              Se pausó solo: no queda nada en curso. Click en un nodo para pedir la sección crítica, o Reproducir para otra ronda.
+            </div>
+          }
           @if (alert(); as al) {
             <div class="alert" role="status">
               <span>{{ al }}</span>
@@ -218,11 +249,11 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
 
           <div class="panel">
             <div class="p-title">Registro</div>
-            <ol class="log">
+            <ol class="log" #log (scroll)="onLogScroll()">
               @if (rows().length === 0) {
-                <li class="empty-log">Todavía no pasó nada.</li>
+                <li>Todavía no pasó nada.</li>
               }
-              @for (r of logRows(); track r.id; let last = $last) {
+              @for (r of rows(); track r.id; let last = $last) {
                 <li [class.now]="last">
                   <span class="l-n">{{ r.id }}</span>
                   <span>{{ r.text }}</span>
@@ -263,7 +294,11 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
     .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
     /* tamaño natural (o apenas más): estirados a todo el ancho quedaban gigantes */
     .seq, .topo { display: block; width: 100%; height: auto; margin: 0 auto; }
-    .seq { max-width: 660px; }
+    .seqwrap { width: 100%; max-width: 660px; margin: 0 auto; }
+    /* la cabecera reserva el mismo hueco que la barra de scroll del cuerpo: las columnas coinciden */
+    .seq-head, .seq-body { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #3a4554 transparent; }
+    .seq-head { overflow: hidden; }
+    .seq-body { overflow-x: hidden; overflow-y: auto; }
     .topo { max-width: 520px; }
 
     .lifeline { stroke: #3a4554; stroke-width: 1.5; stroke-dasharray: 3 5; }
@@ -319,13 +354,13 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
     .muted { color: var(--text-dim); font-size: 0.8rem; }
     .muted.small { font-size: 0.74rem; margin-top: 6px; }
     .chips { display: flex; flex-wrap: wrap; gap: 5px; }
-    /* alto fijo: el widget no cambia de tamaño mientras corre. Lo más nuevo queda abajo
-       y lo viejo se corta arriba (sigue completo en el diagrama de secuencia) */
-    .log { list-style: none; margin: 0; padding: 0; height: 196px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
-    .log li.empty-log { margin-bottom: auto; }
-    .log li { flex-shrink: 0; display: flex; gap: 8px; padding: 3px 6px; margin: 0 -6px; border-radius: 5px; font-size: 0.74rem; line-height: 1.35; color: var(--text-dim); }
+    /* alto fijo: el widget no cambia de tamaño mientras corre. Se scrollea para ver lo
+       anterior y sigue solo a lo más nuevo, salvo que hayas subido a leer */
+    .log { list-style: none; margin: 0 -6px; padding: 0; height: 196px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; scrollbar-color: #3a4554 transparent; }
+    .log li { flex-shrink: 0; display: flex; gap: 8px; padding: 3px 6px; border-radius: 5px; font-size: 0.74rem; line-height: 1.35; color: var(--text-dim); }
     .log li.now { background: #1d2635; color: var(--text); }
     .l-n { font-family: Consolas, monospace; color: #8b97a6; min-width: 18px; text-align: right; }
+    .hint { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--w-card); font-size: 0.8rem; line-height: 1.45; color: var(--text-dim); }
     .note { font-size: 0.72rem; line-height: 1.5; color: var(--text-dim); }
     .note b { color: var(--text); }
 
@@ -335,16 +370,16 @@ const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', RE
       .toolbar .seg { margin-left: 0; }
       /* en el celular el diagrama no se achica hasta ser ilegible: se scrollea de costado */
       .scroll { overflow-x: auto; }
-      .seq { min-width: 560px; }
+      .seqwrap { min-width: 560px; }
       .topo { min-width: 440px; }
     }
   `,
 })
 export class DistmutexDetail implements OnDestroy {
   readonly seqW = SEQ_W;
-  readonly seqH = SEQ_H;
+  readonly headH = HEAD_H;
+  readonly bodyMinH = BODY_MIN_H;
   readonly rowH = ROW_H;
-  readonly TOP = TOP;
 
   readonly running = signal(false);
   readonly mode = signal<DMode>('central');
@@ -358,8 +393,26 @@ export class DistmutexDetail implements OnDestroy {
   readonly csCount = signal(0);
   readonly msgCount = signal(0);
   readonly idleHops = signal(0);
+  /** la corrida se pausó sola porque no quedaba nada en curso */
+  readonly roundOver = signal(false);
 
   private pending: Msg[] = []; // mensajes enviados que todavía no llegaron
+  private script: Cue[] = []; // lo que falta del guion de la ronda
+  private stickLog = true; // el registro sigue a la última fila
+  private stickSeq = true; // el diagrama de secuencia también
+  private readonly logRef = viewChild<ElementRef<HTMLOListElement>>('log');
+  private readonly seqRef = viewChild<ElementRef<HTMLDivElement>>('seqBody');
+
+  constructor() {
+    afterRenderEffect(() => {
+      this.rows();
+      const log = this.logRef()?.nativeElement;
+      if (log && this.stickLog) log.scrollTop = log.scrollHeight;
+      // seqRef cambia al abrir la pestaña: arranca mostrando lo más nuevo
+      const body = this.seqRef()?.nativeElement;
+      if (body && this.stickSeq) body.scrollTop = body.scrollHeight;
+    });
+  }
   private nextId = 1;
   private rafId = 0;
   private lastTs = 0;
@@ -379,12 +432,14 @@ export class DistmutexDetail implements OnDestroy {
     return this.columns().find((c) => c.id === id)!.x;
   }
 
+  /** alto del cuerpo: como mínimo VISIBLE filas, y crece con cada fila nueva */
+  readonly bodyH = computed(() => PAD * 2 + Math.max(VISIBLE, this.rows().length) * ROW_H);
+
   readonly seqRows = computed(() => {
     const all = this.rows();
-    const vis = all.slice(-VISIBLE);
     const newest = all.length ? all[all.length - 1].id : -1;
-    return vis.map((r, v) => {
-      const y = TOP + v * ROW_H + ROW_H / 2;
+    return all.map((r, v) => {
+      const y = PAD + v * ROW_H + ROW_H / 2;
       const xa = this.colX(r.from);
       const xb = this.colX(r.to);
       const right = xb > xa;
@@ -411,16 +466,14 @@ export class DistmutexDetail implements OnDestroy {
   /** un segmento por fila y nodo: en la CS, esperando o caído */
   readonly bars = computed(() => {
     const out: { x: number; y: number; w: number; cls: string }[] = [];
-    this.rows()
-      .slice(-VISIBLE)
-      .forEach((r, v) => {
-        const y = TOP + v * ROW_H;
-        for (const c of this.columns()) {
-          if (!r.alive[c.id]) out.push({ x: c.x - 2, y, w: 4, cls: 'dead' });
-          else if (r.states[c.id] === 'cs') out.push({ x: c.x - 5, y, w: 10, cls: 'cs' });
-          else if (r.states[c.id] === 'want') out.push({ x: c.x - 2, y, w: 4, cls: 'want' });
-        }
-      });
+    this.rows().forEach((r, v) => {
+      const y = PAD + v * ROW_H;
+      for (const c of this.columns()) {
+        if (!r.alive[c.id]) out.push({ x: c.x - 2, y, w: 4, cls: 'dead' });
+        else if (r.states[c.id] === 'cs') out.push({ x: c.x - 5, y, w: 10, cls: 'cs' });
+        else if (r.states[c.id] === 'want') out.push({ x: c.x - 2, y, w: 4, cls: 'want' });
+      }
+    });
     return out;
   });
 
@@ -493,7 +546,6 @@ export class DistmutexDetail implements OnDestroy {
   /* vistas derivadas                                                    */
   /* ------------------------------------------------------------------ */
 
-  readonly logRows = computed(() => this.rows().slice(-7));
   readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', ',')));
   readonly holderView = computed(() => (this.holder() === null ? 'nadie' : 'N' + this.holder()));
 
@@ -551,7 +603,7 @@ export class DistmutexDetail implements OnDestroy {
   private addRow(r: Omit<Row, 'id' | 'states' | 'alive'>): void {
     const ps = this.peers();
     const row: Row = { ...r, id: this.nextId++, states: ps.map((p) => p.state), alive: ps.map((p) => p.alive) };
-    this.rows.update((rs) => [...rs.slice(-60), row]);
+    this.rows.update((rs) => [...rs.slice(-199), row]);
   }
 
   private setPeer(id: number, patch: Partial<Peer>): void {
@@ -561,10 +613,6 @@ export class DistmutexDetail implements OnDestroy {
   private send(from: number, to: number, type: MsgType): void {
     this.pending.push({ from, to, type });
     this.msgCount.update((m) => m + 1);
-  }
-
-  private pick<T>(xs: T[]): T {
-    return xs[Math.floor(Math.random() * xs.length)];
   }
 
   private clients(): Peer[] {
@@ -582,10 +630,55 @@ export class DistmutexDetail implements OnDestroy {
     }
   }
 
-  /** avanza un paso: una fila nueva en el diagrama */
+  /**
+   * avanza un paso: una fila nueva en el diagrama. Si no quedaba nada en curso arranca otra
+   * ronda del guion, y si después del paso ya no queda nada, la corrida se pausa sola.
+   */
   step(): void {
+    if (!this.canProgress()) this.newRound();
+    this.roundOver.set(false);
     if (this.mode() === 'central') this.stepCentral();
     else this.stepToken();
+    if (!this.canProgress()) this.finishRound();
+  }
+
+  /** queda algo por hacer: un mensaje en viaje, un pedido del guion o alguien adentro o esperando */
+  private canProgress(): boolean {
+    if (this.mode() === 'token' && this.tokenLost()) return false;
+    if (this.pending.length > 0) return true;
+    if (this.mode() === 'central') {
+      // con el coordinador caído, los que esperan no avanzan solos
+      return this.script.length > 0 || this.clients().some((p) => p.state === 'cs');
+    }
+    if (this.tokenAt() === null) return false;
+    return this.script.length > 0 || this.clients().some((p) => p.state !== 'idle');
+  }
+
+  private newRound(): void {
+    if (this.mode() === 'token' && this.tokenLost()) return;
+    this.script = SCRIPT[this.mode()].map((c) => ({ ...c }));
+  }
+
+  private finishRound(): void {
+    this.roundOver.set(true);
+    if (this.running()) this.toggleRun();
+  }
+
+  /** el próximo pedido del guion, si ya le toca (o si no hay otra cosa para hacer) */
+  private takeCue(force: boolean): boolean {
+    const someoneIn = this.clients().some((p) => p.state === 'cs');
+    while (this.script.length) {
+      const c = this.script[0];
+      if (c.whenCs && !someoneIn && !force) return false;
+      this.script.shift();
+      // si ya lo pediste vos con un click (o está caído), ese pedido se saltea
+      const p = this.peers()[c.id];
+      if (p.alive && p.state === 'idle') {
+        this.want(c.id);
+        return true;
+      }
+    }
+    return false;
   }
 
   private stepCentral(): void {
@@ -594,15 +687,13 @@ export class DistmutexDetail implements OnDestroy {
       this.deliverCentral(m);
       return;
     }
+    if (this.takeCue(false)) return;
     const inCs = this.clients().find((p) => p.state === 'cs');
-    const idle = this.clients().filter((p) => p.state === 'idle');
     if (inCs) {
-      // mientras alguien está adentro, a veces otro también quiere entrar
-      if (idle.length && Math.random() < 0.5) this.want(this.pick(idle).id);
-      else this.exitCentral(inCs.id);
-    } else if (idle.length) {
-      this.want(this.pick(idle).id);
+      this.exitCentral(inCs.id);
+      return;
     }
+    this.takeCue(true);
   }
 
   private exitCentral(id: number): void {
@@ -665,34 +756,32 @@ export class DistmutexDetail implements OnDestroy {
     const at = this.tokenAt();
     if (at === null) return;
     const holder = this.peers()[at];
-    const idleOthers = this.clients().filter((p) => p.state === 'idle' && p.id !== at);
     if (holder.state === 'want') {
       this.setPeer(at, { state: 'cs' });
       this.addRow({ kind: 'local', from: at, to: at, text: `N${at} tiene el token: entra a la sección crítica` });
-    } else if (holder.state === 'cs') {
-      if (idleOthers.length && Math.random() < 0.5) {
-        this.want(this.pick(idleOthers).id);
-      } else {
-        this.setPeer(at, { state: 'idle' });
-        this.csCount.update((c) => c + 1);
-        this.addRow({ kind: 'local', from: at, to: at, text: `N${at} sale y pasa el token` });
-        const next = this.nextAlive(at);
-        if (next !== null) {
-          this.tokenAt.set(null);
-          this.send(at, next, 'TOKEN');
-        }
-      }
-    } else if (idleOthers.length && Math.random() < 0.3) {
-      this.want(this.pick(idleOthers).id);
-    } else {
-      // nadie lo usa acá: el token sigue de largo (un mensaje "en vano")
-      const next = this.nextAlive(at);
-      if (next === null) return;
-      this.tokenAt.set(null);
-      this.msgCount.update((c) => c + 1);
-      this.idleHops.update((h) => h + 1);
-      this.deliverToken({ from: at, to: next, type: 'TOKEN' });
+      return;
     }
+    if (this.takeCue(false)) return;
+    if (holder.state === 'cs') {
+      this.setPeer(at, { state: 'idle' });
+      this.csCount.update((c) => c + 1);
+      this.addRow({ kind: 'local', from: at, to: at, text: `N${at} sale y pasa el token` });
+      const next = this.nextAlive(at);
+      if (next !== null) {
+        this.tokenAt.set(null);
+        this.send(at, next, 'TOKEN');
+      }
+      return;
+    }
+    // si nadie espera el token, el pedido que queda del guion sale ya (si no, giraría para nada)
+    if (!this.clients().some((p) => p.state === 'want') && this.takeCue(true)) return;
+    // nadie lo usa acá: el token sigue de largo (un mensaje "en vano")
+    const next = this.nextAlive(at);
+    if (next === null) return;
+    this.tokenAt.set(null);
+    this.msgCount.update((c) => c + 1);
+    this.idleHops.update((h) => h + 1);
+    this.deliverToken({ from: at, to: next, type: 'TOKEN' });
   }
 
   private deliverToken(m: Msg): void {
@@ -717,6 +806,7 @@ export class DistmutexDetail implements OnDestroy {
   /* ------------------------------------------------------------------ */
 
   clickNode(id: number): void {
+    this.roundOver.set(false);
     const p = this.peers()[id];
     if (this.mode() === 'central' && id === 0) {
       if (p.alive) {
@@ -783,6 +873,7 @@ export class DistmutexDetail implements OnDestroy {
     if (this.acc >= STEP_MS) {
       this.acc = 0;
       this.step();
+      if (!this.running()) return; // la ronda terminó y se pausó sola
     }
     this.rafId = requestAnimationFrame(this.tick);
   };
@@ -799,9 +890,28 @@ export class DistmutexDetail implements OnDestroy {
     this.msgCount.set(0);
     this.idleHops.set(0);
     this.pending = [];
+    this.script = [];
+    this.roundOver.set(false);
+    this.stickLog = true;
+    this.stickSeq = true;
     this.nextId = 1;
     this.tokenAt.set(this.mode() === 'token' ? 0 : null);
     if (this.mode() === 'token') this.addRow({ kind: 'local', from: 0, to: 0, text: 'N0 arranca con el token' });
+  }
+
+  setView(v: View): void {
+    this.stickSeq = true;
+    this.view.set(v);
+  }
+
+  onSeqScroll(): void {
+    const el = this.seqRef()?.nativeElement;
+    if (el) this.stickSeq = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
+  }
+
+  onLogScroll(): void {
+    const el = this.logRef()?.nativeElement;
+    if (el) this.stickLog = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
   }
 
   ngOnDestroy(): void {
