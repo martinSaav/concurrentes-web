@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed } from '@angula
 import { SteppedAnim } from './stepped';
 import { StepControls } from '../kit/step-controls';
 import { StepFooter } from '../kit/step-footer';
+import { injectText } from '../../i18n';
 
 interface Box {
   id: string;
@@ -22,7 +23,6 @@ interface SockStep {
   wait?: string[]; // llamadas bloqueadas en este paso (esperando, todavía no retornaron)
   arrows: Arrow[];
   established?: boolean;
-  msg: string;
 }
 
 const SERVER: Box[] = [
@@ -46,27 +46,21 @@ const CLIENT: Box[] = [
 const STEPS: SockStep[] = [
   {
     active: ['s_socket'], arrows: [],
-    msg: 'El <strong>servidor</strong> crea el socket: <code>socket(family, type, protocol)</code> <strong>reserva recursos</strong> y retorna el <strong>file descriptor</strong> (o −1 si falla). Todavía no está atado a ninguna dirección.',
   },
   {
     active: ['s_bind'], arrows: [],
-    msg: '<code>bind()</code> le asigna una <strong>dirección local</strong>. Es <strong>imprescindible en el servidor</strong>: el cliente tiene que saber a dónde conectarse. <em>(En Rust, <code>TcpListener::bind</code> hace el socket y el bind en un solo paso.)</em>',
   },
   {
     active: ['s_listen'], arrows: [],
-    msg: '<code>listen(fd, backlog)</code> convierte el socket en <strong>PASIVO</strong>: empieza a escuchar solicitudes y las va <strong>encolando</strong>. Cada una queda en distintas etapas del handshake hasta quedar establecida.',
   },
   {
     active: ['s_accept'], wait: ['s_accept'], arrows: [],
-    msg: '<code>accept()</code> extrae de la cola una conexión <strong>ya establecida</strong>. Es una <strong>operación BLOQUEANTE</strong>: si no hay ninguna, el programa queda a la espera de que se conecte algún cliente. El servidor es <strong>pasivo</strong>: espera.',
   },
   {
     active: ['c_socket'], wait: ['s_accept'], arrows: [],
-    msg: 'El <strong>cliente</strong> crea su socket. Notá que <strong>no hace bind</strong>: no es necesario, porque nadie tiene que buscarlo a él — el SO le asigna un puerto efímero cuando se conecte.',
   },
   {
     active: ['c_connect'], wait: ['c_connect', 's_accept'], arrows: [{ dir: 'c2s', y: 45, label: 'SYN', kind: 'hs' }],
-    msg: '<code>connect()</code> lanza la conexión TCP hacia el servidor: arranca el <strong>handshake</strong>. También es <strong>bloqueante</strong>. El cliente es <strong>activo</strong>: él inicia la interacción.',
   },
   {
     active: ['c_connect', 's_accept'],
@@ -74,27 +68,21 @@ const STEPS: SockStep[] = [
       { dir: 's2c', y: 49, label: 'SYN-ACK', kind: 'hs' },
       { dir: 'c2s', y: 53, label: 'ACK', kind: 'hs' },
     ],
-    msg: '<strong>Three-way handshake</strong> completo (SYN → SYN-ACK ← ACK →). Recién ahora la conexión está <strong>establecida</strong> y pasa a la cola de <code>accept()</code>.',
   },
   {
     active: ['s_accept'], arrows: [], established: true,
-    msg: '<code>accept()</code> <strong>retorna un file descriptor NUEVO</strong>, exclusivo para hablar con este cliente. El socket pasivo original <strong>sigue escuchando</strong> — por eso un servidor concurrente puede atender a varios a la vez (un thread o tarea por cada fd nuevo).',
   },
   {
     active: ['c_write'], arrows: [{ dir: 'c2s', y: 62, label: 'request', kind: 'data' }], established: true,
-    msg: 'Con la conexión abierta se usan <code>read()</code> / <code>write()</code> (o <code>send()</code> / <code>recv()</code>, que es lo mismo con una "distinción" de que son para sockets). El cliente envía su pedido.',
   },
   {
     active: ['s_read'], wait: ['c_read'], arrows: [], established: true,
-    msg: 'El servidor lee del socket. <code>read()</code> <strong>bloquea</strong> hasta que haya datos disponibles. <em>(En Rust, <code>write</code> se acompaña de <code>flush()</code>: previene que el programa continúe sin haber escrito todos los bytes en la conexión.)</em>',
   },
   {
     active: ['s_write'], wait: ['c_read'], arrows: [{ dir: 's2c', y: 72, label: 'response', kind: 'data' }], established: true,
-    msg: 'El servidor procesa y responde por el mismo socket. La comunicación es <strong>bidireccional</strong> (full-duplex): ambos extremos pueden leer y escribir.',
   },
   {
     active: ['c_read'], arrows: [], established: true,
-    msg: 'El cliente recibe la respuesta. Con esto se completa el ciclo request/response.',
   },
   {
     active: ['c_close', 's_close'],
@@ -103,9 +91,62 @@ const STEPS: SockStep[] = [
       { dir: 's2c', y: 90, label: 'ACK + close', kind: 'close' },
       { dir: 'c2s', y: 94, label: 'ACK', kind: 'close' },
     ],
-    msg: '<strong>El cierre en TCP es UNILATERAL</strong>: cualquiera de los dos puede iniciarlo, y <strong>cada parte cierra su lado</strong>. Por eso son 4 mensajes: close → ACK ← close ← ACK →. <em>(En Rust la conexión se cierra sola cuando el <code>TcpStream</code> se dropea; <code>shutdown()</code> permite cerrar solo lectura, solo escritura o ambas.)</em>',
   },
 ];
+
+const ES = {
+  title: 'Sockets TCP: la secuencia cliente-servidor',
+  caption:
+    'Borde punteado = llamada <strong>bloqueante</strong>. <span class="chip act">EJECUTA</span> <span class="chip want">BLOQUEADA ESPERANDO</span> <span class="chip ok">RETORNÓ</span>',
+  client: 'CLIENTE (activo)',
+  server: 'SERVIDOR (pasivo)',
+  established: 'conexión establecida',
+  intro: 'Tocá Reproducir. Vamos a seguir la secuencia completa de una conexión TCP, desde que el servidor abre el socket hasta el cierre.',
+  outro:
+    '<strong>El resumen:</strong> el servidor es pasivo y hace <code>socket → bind → listen → accept</code>; el cliente es activo y hace <code>socket → connect</code>. Las bloqueantes son <code>accept</code>, <code>connect</code> y <code>read</code>. Y la clave: <code>accept()</code> devuelve un <strong>fd nuevo por cliente</strong>, mientras el socket pasivo sigue escuchando.',
+  steps: [
+    'El <strong>servidor</strong> crea el socket: <code>socket(family, type, protocol)</code> <strong>reserva recursos</strong> y retorna el <strong>file descriptor</strong> (o −1 si falla). Todavía no está atado a ninguna dirección.',
+    '<code>bind()</code> le asigna una <strong>dirección local</strong>. Es <strong>imprescindible en el servidor</strong>: el cliente tiene que saber a dónde conectarse. <em>(En Rust, <code>TcpListener::bind</code> hace el socket y el bind en un solo paso.)</em>',
+    '<code>listen(fd, backlog)</code> convierte el socket en <strong>PASIVO</strong>: empieza a escuchar solicitudes y las va <strong>encolando</strong>. Cada una queda en distintas etapas del handshake hasta quedar establecida.',
+    '<code>accept()</code> extrae de la cola una conexión <strong>ya establecida</strong>. Es una <strong>operación BLOQUEANTE</strong>: si no hay ninguna, el programa queda a la espera de que se conecte algún cliente. El servidor es <strong>pasivo</strong>: espera.',
+    'El <strong>cliente</strong> crea su socket. Notá que <strong>no hace bind</strong>: no es necesario, porque nadie tiene que buscarlo a él — el SO le asigna un puerto efímero cuando se conecte.',
+    '<code>connect()</code> lanza la conexión TCP hacia el servidor: arranca el <strong>handshake</strong>. También es <strong>bloqueante</strong>. El cliente es <strong>activo</strong>: él inicia la interacción.',
+    '<strong>Three-way handshake</strong> completo (SYN → SYN-ACK ← ACK →). Recién ahora la conexión está <strong>establecida</strong> y pasa a la cola de <code>accept()</code>.',
+    '<code>accept()</code> <strong>retorna un file descriptor NUEVO</strong>, exclusivo para hablar con este cliente. El socket pasivo original <strong>sigue escuchando</strong> — por eso un servidor concurrente puede atender a varios a la vez (un thread o tarea por cada fd nuevo).',
+    'Con la conexión abierta se usan <code>read()</code> / <code>write()</code> (o <code>send()</code> / <code>recv()</code>, que es lo mismo con una "distinción" de que son para sockets). El cliente envía su pedido.',
+    'El servidor lee del socket. <code>read()</code> <strong>bloquea</strong> hasta que haya datos disponibles. <em>(En Rust, <code>write</code> se acompaña de <code>flush()</code>: previene que el programa continúe sin haber escrito todos los bytes en la conexión.)</em>',
+    'El servidor procesa y responde por el mismo socket. La comunicación es <strong>bidireccional</strong> (full-duplex): ambos extremos pueden leer y escribir.',
+    'El cliente recibe la respuesta. Con esto se completa el ciclo request/response.',
+    '<strong>El cierre en TCP es UNILATERAL</strong>: cualquiera de los dos puede iniciarlo, y <strong>cada parte cierra su lado</strong>. Por eso son 4 mensajes: close → ACK ← close ← ACK →. <em>(En Rust la conexión se cierra sola cuando el <code>TcpStream</code> se dropea; <code>shutdown()</code> permite cerrar solo lectura, solo escritura o ambas.)</em>',
+  ],
+};
+
+const EN: typeof ES = {
+  title: 'TCP sockets: the client-server sequence',
+  caption:
+    'Dashed border = <strong>blocking</strong> call. <span class="chip act">RUNNING</span> <span class="chip want">BLOCKED WAITING</span> <span class="chip ok">RETURNED</span>',
+  client: 'CLIENT (active)',
+  server: 'SERVER (passive)',
+  established: 'connection established',
+  intro: "Press Play. We'll follow the full sequence of a TCP connection, from the server opening the socket to the close.",
+  outro:
+    '<strong>The summary:</strong> the server is passive and does <code>socket → bind → listen → accept</code>; the client is active and does <code>socket → connect</code>. The blocking ones are <code>accept</code>, <code>connect</code> and <code>read</code>. And the key: <code>accept()</code> returns a <strong>new fd per client</strong>, while the passive socket keeps listening.',
+  steps: [
+    "The <strong>server</strong> creates the socket: <code>socket(family, type, protocol)</code> <strong>reserves resources</strong> and returns the <strong>file descriptor</strong> (or −1 if it fails). It isn't bound to any address yet.",
+    '<code>bind()</code> assigns it a <strong>local address</strong>. It is <strong>essential on the server</strong>: the client has to know where to connect. <em>(In Rust, <code>TcpListener::bind</code> does the socket and the bind in a single step.)</em>',
+    '<code>listen(fd, backlog)</code> turns the socket <strong>PASSIVE</strong>: it starts listening for requests and <strong>queues</strong> them. Each one goes through the stages of the handshake until it is established.',
+    '<code>accept()</code> takes an <strong>already established</strong> connection off the queue. It is a <strong>BLOCKING operation</strong>: if there is none, the program waits for some client to connect. The server is <strong>passive</strong>: it waits.',
+    "The <strong>client</strong> creates its socket. Notice it <strong>doesn't bind</strong>: there's no need, because nobody has to look for it — the OS assigns it an ephemeral port when it connects.",
+    '<code>connect()</code> starts the TCP connection to the server: the <strong>handshake</strong> begins. It is also <strong>blocking</strong>. The client is <strong>active</strong>: it starts the interaction.',
+    '<strong>Three-way handshake</strong> complete (SYN → SYN-ACK ← ACK →). Only now is the connection <strong>established</strong>, and it moves to the <code>accept()</code> queue.',
+    '<code>accept()</code> <strong>returns a NEW file descriptor</strong>, just for talking to this client. The original passive socket <strong>keeps listening</strong> — that is why a concurrent server can serve several at once (one thread or task per new fd).',
+    'With the connection open you use <code>read()</code> / <code>write()</code> (or <code>send()</code> / <code>recv()</code>, which are the same thing, "distinguished" as being for sockets). The client sends its request.',
+    'The server reads from the socket. <code>read()</code> <strong>blocks</strong> until data is available. <em>(In Rust, <code>write</code> goes together with <code>flush()</code>: it keeps the program from moving on before every byte has been written to the connection.)</em>',
+    'The server processes it and replies over the same socket. Communication is <strong>bidirectional</strong> (full-duplex): both ends can read and write.',
+    'The client receives the response. That completes the request/response cycle.',
+    '<strong>Closing in TCP is UNILATERAL</strong>: either side can start it, and <strong>each side closes its own end</strong>. That is why there are 4 messages: close → ACK ← close ← ACK →. <em>(In Rust the connection closes by itself when the <code>TcpStream</code> is dropped; <code>shutdown()</code> lets you close only reading, only writing or both.)</em>',
+  ],
+};
 
 /**
  * Diagrama de secuencia de sockets TCP: la danza
@@ -120,10 +161,8 @@ const STEPS: SockStep[] = [
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Sockets TCP: la secuencia cliente-servidor</div>
-          <div class="caption">
-            Borde punteado = llamada <strong>bloqueante</strong>. <span class="chip act">EJECUTA</span> <span class="chip want">BLOQUEADA ESPERANDO</span> <span class="chip ok">RETORNÓ</span>
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <app-step-controls [anim]="this" />
@@ -142,8 +181,8 @@ const STEPS: SockStep[] = [
           </defs>
 
           <!-- encabezados -->
-          <text x="36" y="3.4" text-anchor="middle" class="colhead">CLIENTE (activo)</text>
-          <text x="124" y="3.4" text-anchor="middle" class="colhead">SERVIDOR (pasivo)</text>
+          <text x="36" y="3.4" text-anchor="middle" class="colhead">{{ t().client }}</text>
+          <text x="124" y="3.4" text-anchor="middle" class="colhead">{{ t().server }}</text>
 
           <!-- líneas de vida -->
           <line x1="36" y1="5" x2="36" y2="98" class="life" />
@@ -152,7 +191,7 @@ const STEPS: SockStep[] = [
           <!-- zona de conexión establecida -->
           @if (established()) {
             <rect x="54" y="55" width="52" height="24" class="estab" />
-            <text x="80" y="58.5" text-anchor="middle" class="estab-t">conexión establecida</text>
+            <text x="80" y="58.5" text-anchor="middle" class="estab-t">{{ t().established }}</text>
           }
 
           <!-- cajas del servidor -->
@@ -229,6 +268,7 @@ export class SocketsDetail extends SteppedAnim implements OnDestroy {
   readonly steps = STEPS;
   readonly server = SERVER;
   readonly client = CLIENT;
+  readonly t = injectText(ES, EN);
 
   protected stepCount(): number {
     return STEPS.length;
@@ -268,14 +308,10 @@ export class SocketsDetail extends SteppedAnim implements OnDestroy {
   readonly established = computed(() => !!this.cur()?.established);
 
   readonly statusMsg = computed(() => {
-    if (this.finished()) {
-      return '<strong>El resumen:</strong> el servidor es pasivo y hace <code>socket → bind → listen → accept</code>; el cliente es activo y hace <code>socket → connect</code>. Las bloqueantes son <code>accept</code>, <code>connect</code> y <code>read</code>. Y la clave: <code>accept()</code> devuelve un <strong>fd nuevo por cliente</strong>, mientras el socket pasivo sigue escuchando.';
-    }
+    const t = this.t();
+    if (this.finished()) return t.outro;
     const i = this.index();
-    if (i < 0) {
-      return 'Tocá Reproducir. Vamos a seguir la secuencia completa de una conexión TCP, desde que el servidor abre el socket hasta el cierre.';
-    }
-    return STEPS[i].msg;
+    return i < 0 ? t.intro : t.steps[i];
   });
 
   ngOnDestroy(): void {

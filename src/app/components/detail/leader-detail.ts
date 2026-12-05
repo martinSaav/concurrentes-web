@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type LMode = 'ring' | 'bully';
 type MsgType = 'ELECTION' | 'COORD' | 'OK';
@@ -39,13 +41,121 @@ interface HMsg {
   lost: boolean;
 }
 
-/** evento local de un nodo: cae, revive o se proclama líder */
+type EvKind = 'down' | 'up' | 'leader';
+
+/** evento local de un nodo: cae, revive o se proclama líder (el texto sale de t().ev) */
 interface HEv {
   node: number;
   t: number;
-  label: string;
+  ev: EvKind;
   cls: 'dead' | 'cs' | 'idle';
 }
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Elección de líder: anillo vs bully',
+  caption: 'Click en un nodo para matarlo o revivirlo. Matá al líder y arranca la elección.',
+  algorithm: 'Algoritmo',
+  ring: 'Anillo',
+  bully: 'Bully',
+  view: 'Vista',
+  topo: 'Topología',
+  seq: 'Secuencia',
+  nobodyAlive: 'NADIE VIVO',
+  electing: (n: number) => `ELECCIÓN EN CURSO · ${n} MSGS`,
+  stable: 'ESTABLE',
+  kill: (n: number) => `Matar al nodo ${n}`,
+  revive: (n: number) => `Revivir al nodo ${n}`,
+  node: 'Nodo',
+  seqEmpty: 'Matá al líder: acá vas a ver la elección en el tiempo.',
+  lost: 'perdido',
+  currentLeader: 'líder actual',
+  nodeChip: (n: number) => `NODO ${n}`,
+  noLeader: 'SIN LÍDER',
+  candidates: 'candidatos en el ELECTION',
+  candNote: 'cada nodo vivo se agrega a la lista al reenviar; cuando la vuelta se cierra, el <strong>máximo</strong> es el nuevo líder.',
+  lastCost: 'costo de la última elección',
+  ringMode: 'anillo',
+  bullyMode: 'bully',
+  msgs: (n: number) => `${n} msgs`,
+  costNote: 'anillo: O(n) siempre (2 vueltas). bully: mejor caso O(n), peor caso O(n²) — pero converge más rápido si arranca un nodo alto.',
+  modeRules: 'reglas del modo',
+  logEmpty: (n: number | null) =>
+    `Tocá Reproducir y matá al líder (nodo ${n}). Un nodo detecta el silencio (timeout) e inicia la elección.`,
+  states: { idle: 'VIVO', want: 'ELIGIENDO', cs: 'LÍDER', dead: 'CAÍDO' },
+  ev: { down: 'cae', up: 'revive', leader: 'líder' } as Record<EvKind, string>,
+  rulesRing:
+    'El mensaje ELECTION recorre el anillo <strong>juntando los ids vivos</strong>; al volver al iniciador, el máximo es el líder y una segunda vuelta (COORDINATOR) lo anuncia. Los nodos muertos se saltean.',
+  rulesBully:
+    'El iniciador manda ELECTION a todos los ids <strong>mayores</strong>. Si alguno responde OK, se baja (el grande "lo apura"). El que no recibe OK se proclama y manda COORDINATOR a todos. Un nodo que revive con id alto <strong>le roba el liderazgo</strong> al actual.',
+  setRing: 'Modo anillo (Chang-Roberts, como <code>ring.rs</code>): mensajes solo al vecino siguiente.',
+  setBully: 'Modo bully (como <code>bully.rs</code>): mensajes directos a los ids mayores.',
+  leaderDied: (n: number) => `Murió el nodo ${n}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`,
+  died: (n: number) => `Murió el nodo ${n} (no era el líder: nadie se inmuta).`,
+  revived: (n: number) => `El nodo ${n} revive.`,
+  bullies: (n: number) => `El nodo ${n} tiene id mayor que el líder actual: inicia una elección para "apurarlo".`,
+  ringStart: (n: number) => `El nodo ${n} inicia la elección: manda ELECTION[${n}] a su vecino.`,
+  bullyStart: (n: number, higher: number[]) => `El nodo ${n} manda ELECTION a los mayores: {${higher.join(', ')}}.`,
+  proclaims: (n: number) => `El nodo ${n} no recibió OK de nadie mayor: SE PROCLAMA líder y manda COORDINATOR a todos.`,
+  bullyDone: (m: number, l: number | null) => `Elección bully terminada: <strong>${m} mensajes</strong>. Líder: nodo ${l}.`,
+  ringDone: (m: number, l: number) => `Elección en anillo terminada: <strong>${m} mensajes</strong>. Líder: nodo ${l}.`,
+  lap: (list: number[], max: number) =>
+    `ELECTION dio la vuelta completa: el máximo de [${list.join(', ')}] es ${max}. Segunda vuelta: COORDINATOR.`,
+  backsOff: (n: number, from: number) => `El nodo ${n} recibió OK de ${from}: se baja de la elección (hay uno más grande).`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Leader election: ring vs bully',
+  caption: 'Click a node to kill or revive it. Kill the leader and the election starts.',
+  algorithm: 'Algorithm',
+  ring: 'Ring',
+  bully: 'Bully',
+  view: 'View',
+  topo: 'Topology',
+  seq: 'Sequence',
+  nobodyAlive: 'NOBODY ALIVE',
+  electing: (n) => `ELECTION IN PROGRESS · ${n} MSGS`,
+  stable: 'STABLE',
+  kill: (n) => `Kill node ${n}`,
+  revive: (n) => `Revive node ${n}`,
+  node: 'Node',
+  seqEmpty: "Kill the leader: you'll see the election over time here.",
+  lost: 'lost',
+  currentLeader: 'current leader',
+  nodeChip: (n) => `NODE ${n}`,
+  noLeader: 'NO LEADER',
+  candidates: 'candidates in the ELECTION',
+  candNote: 'each live node adds itself to the list when forwarding; when the lap closes, the <strong>maximum</strong> is the new leader.',
+  lastCost: 'cost of the last election',
+  ringMode: 'ring',
+  bullyMode: 'bully',
+  msgs: (n) => `${n} msgs`,
+  costNote: 'ring: always O(n) (2 laps). bully: best case O(n), worst case O(n²) — but it converges faster if a high node starts it.',
+  modeRules: 'rules of this mode',
+  logEmpty: (n) => `Press Play and kill the leader (node ${n}). A node notices the silence (timeout) and starts the election.`,
+  states: { idle: 'ALIVE', want: 'ELECTING', cs: 'LEADER', dead: 'DOWN' },
+  ev: { down: 'goes down', up: 'revives', leader: 'leader' },
+  rulesRing:
+    'The ELECTION message travels around the ring <strong>collecting the live ids</strong>; when it gets back to the initiator, the maximum is the leader and a second lap (COORDINATOR) announces it. Dead nodes are skipped.',
+  rulesBully:
+    'The initiator sends ELECTION to every <strong>higher</strong> id. If any of them replies OK, it backs off (the bigger one "bullies" it). The one that gets no OK proclaims itself and sends COORDINATOR to everyone. A node that revives with a high id <strong>steals the leadership</strong> from the current one.',
+  setRing: 'Ring mode (Chang-Roberts, like <code>ring.rs</code>): messages only to the next neighbour.',
+  setBully: 'Bully mode (like <code>bully.rs</code>): direct messages to the higher ids.',
+  leaderDied: (n) => `Node ${n} died… and it was the LEADER! In ~1s someone notices the silence (heartbeat timeout).`,
+  died: (n) => `Node ${n} died (it wasn't the leader: nobody cares).`,
+  revived: (n) => `Node ${n} revives.`,
+  bullies: (n) => `Node ${n} has a higher id than the current leader: it starts an election to "bully" it.`,
+  ringStart: (n) => `Node ${n} starts the election: it sends ELECTION[${n}] to its neighbour.`,
+  bullyStart: (n, higher) => `Node ${n} sends ELECTION to the higher ones: {${higher.join(', ')}}.`,
+  proclaims: (n) => `Node ${n} got no OK from anyone higher: it PROCLAIMS itself leader and sends COORDINATOR to everyone.`,
+  bullyDone: (m, l) => `Bully election finished: <strong>${m} messages</strong>. Leader: node ${l}.`,
+  ringDone: (m, l) => `Ring election finished: <strong>${m} messages</strong>. Leader: node ${l}.`,
+  lap: (list, max) => `ELECTION made a full lap: the maximum of [${list.join(', ')}] is ${max}. Second lap: COORDINATOR.`,
+  backsOff: (n, from) => `Node ${n} got OK from ${from}: it backs off the election (there is a bigger one).`,
+};
+
+type Text = typeof ES;
 
 const N = 6;
 /** topología: los 6 nodos sobre una elipse, el 0 arriba */
@@ -82,36 +192,34 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Elección de líder: anillo vs bully</div>
-          <div class="caption">
-            Click en un nodo para matarlo o revivirlo. Matá al líder y arranca la elección.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Algoritmo">
-            <button type="button" [class.on]="mode() === 'ring'" [attr.aria-pressed]="mode() === 'ring'" (click)="setMode('ring')">Anillo</button>
-            <button type="button" [class.on]="mode() === 'bully'" [attr.aria-pressed]="mode() === 'bully'" (click)="setMode('bully')">Bully</button>
+          <div class="seg" role="group" [attr.aria-label]="t().algorithm">
+            <button type="button" [class.on]="mode() === 'ring'" [attr.aria-pressed]="mode() === 'ring'" (click)="setMode('ring')">{{ t().ring }}</button>
+            <button type="button" [class.on]="mode() === 'bully'" [attr.aria-pressed]="mode() === 'bully'" (click)="setMode('bully')">{{ t().bully }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="board">
         <div class="stage">
           <div class="stage-top">
-            <div class="tabs" role="tablist" aria-label="Vista">
-              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
-              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
+            <div class="tabs" role="tablist" [attr.aria-label]="t().view">
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">{{ t().topo }}</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">{{ t().seq }}</button>
             </div>
             @if (allDead()) {
-              <span class="chip dead">NADIE VIVO</span>
+              <span class="chip dead">{{ t().nobodyAlive }}</span>
             } @else if (electing()) {
-              <span class="chip want">ELECCIÓN EN CURSO · {{ msgCount() }} MSGS</span>
+              <span class="chip want">{{ t().electing(msgCount()) }}</span>
             } @else {
-              <span class="chip">ESTABLE</span>
+              <span class="chip">{{ t().stable }}</span>
             }
           </div>
 
@@ -129,11 +237,11 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                 }
 
                 @for (n of nodes(); track n.id) {
-                  <g class="node" role="button" tabindex="0" [attr.aria-label]="(n.alive ? 'Matar' : 'Revivir') + ' al nodo ' + n.id"
+                  <g class="node" role="button" tabindex="0" [attr.aria-label]="n.alive ? t().kill(n.id) : t().revive(n.id)"
                      (click)="toggleNode(n.id)" (keydown.enter)="toggleNode(n.id)">
                     <rect [attr.x]="pos[n.id].x - nw / 2" [attr.y]="pos[n.id].y - nh / 2" [attr.width]="nw" [attr.height]="nh" rx="8"
                           [attr.class]="'box ' + nodeSt(n.id)" />
-                    <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(n.id)">Nodo {{ n.id }}</text>
+                    <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(n.id)">{{ t().node }} {{ n.id }}</text>
                     <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y + 13" text-anchor="middle" [attr.class]="'bx-s ' + nodeSt(n.id)">{{ nodeLabel(n.id) }}</text>
                   </g>
                 }
@@ -150,7 +258,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                 <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + headH">
                   @for (x of cols; track $index; let i = $index) {
                     <line [attr.x1]="x" [attr.x2]="x" y1="38" [attr.y2]="headH" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
-                    <g class="node" role="button" tabindex="0" [attr.aria-label]="(isAlive(i) ? 'Matar' : 'Revivir') + ' al nodo ' + i"
+                    <g class="node" role="button" tabindex="0" [attr.aria-label]="isAlive(i) ? t().kill(i) : t().revive(i)"
                        (click)="toggleNode(i)" (keydown.enter)="toggleNode(i)">
                       <rect [attr.x]="x - 32" y="8" width="64" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
                       <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">N{{ i }}</text>
@@ -172,7 +280,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                   <line [attr.x1]="x" [attr.x2]="x" y1="0" [attr.y2]="seq().h" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
                 }
                 @if (seq().msgs.length === 0) {
-                  <text [attr.x]="seqW / 2" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">Matá al líder: acá vas a ver la elección en el tiempo.</text>
+                  <text [attr.x]="seqW / 2" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">{{ t().seqEmpty }}</text>
                 }
                 @for (m of seq().msgs; track $index) {
                   <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
@@ -195,55 +303,47 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
             <span class="lg"><i class="sw el"></i>ELECTION</span>
             <span class="lg"><i class="sw ok"></i>OK</span>
             <span class="lg"><i class="sw co"></i>COORDINATOR</span>
-            <span class="lg"><i class="sw lost"></i>perdido</span>
+            <span class="lg"><i class="sw lost"></i>{{ t().lost }}</span>
           </div>
         </div>
 
         <aside class="side">
           <div class="panel">
-            <div class="p-title">líder actual</div>
+            <div class="p-title">{{ t().currentLeader }}</div>
             @if (leader() !== null && isAlive(leader()!)) {
-              <span class="chip act">NODO {{ leader() }}</span>
+              <span class="chip act">{{ t().nodeChip(leader()!) }}</span>
             } @else {
-              <span class="chip dead">SIN LÍDER</span>
+              <span class="chip dead">{{ t().noLeader }}</span>
             }
           </div>
           @if (mode() === 'ring' && ringList(); as rl) {
             <div class="panel hot">
-              <div class="p-title">candidatos en el ELECTION</div>
+              <div class="p-title">{{ t().candidates }}</div>
               <div class="cand">[ {{ rl.join(' → ') }} ]</div>
-              <div class="p-note">
-                cada nodo vivo se agrega a la lista al reenviar; cuando la vuelta se cierra,
-                el <strong>máximo</strong> es el nuevo líder.
-              </div>
+              <div class="p-note" [innerHTML]="t().candNote"></div>
             </div>
           }
           <div class="panel">
-            <div class="p-title">costo de la última elección</div>
+            <div class="p-title">{{ t().lastCost }}</div>
             <div class="cmp">
-              <span class="cmp-mode">anillo</span>
-              <span class="cmp-val">{{ lastRing() === null ? '—' : lastRing() + ' msgs' }}</span>
+              <span class="cmp-mode">{{ t().ringMode }}</span>
+              <span class="cmp-val">{{ lastRing() === null ? '—' : t().msgs(lastRing()!) }}</span>
             </div>
             <div class="cmp">
-              <span class="cmp-mode">bully</span>
-              <span class="cmp-val">{{ lastBully() === null ? '—' : lastBully() + ' msgs' }}</span>
+              <span class="cmp-mode">{{ t().bullyMode }}</span>
+              <span class="cmp-val">{{ lastBully() === null ? '—' : t().msgs(lastBully()!) }}</span>
             </div>
-            <div class="p-note">
-              anillo: O(n) siempre (2 vueltas). bully: mejor caso O(n), peor caso O(n²) —
-              pero converge más rápido si arranca un nodo alto.
-            </div>
+            <div class="p-note">{{ t().costNote }}</div>
           </div>
           <div class="panel">
-            <div class="p-title">reglas del modo</div>
+            <div class="p-title">{{ t().modeRules }}</div>
             <div class="p-note" [innerHTML]="modeRules()"></div>
           </div>
         </aside>
       </div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir y matá al líder (nodo {{ leader() }}). Un nodo detecta el silencio (timeout) e inicia la elección.
-        </span>
+        <span empty>{{ t().logEmpty(leader()) }}</span>
       </app-event-log>
     </div>
   `,
@@ -355,7 +455,13 @@ export class LeaderDetail implements OnDestroy {
   readonly lastBully = signal<number | null>(null);
   /** lista de candidatos que va juntando el ELECTION (solo modo anillo) */
   readonly ringList = signal<number[] | null>(null);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
   /** bully: nodos que arrancaron su propia elección en esta ronda (para pintarlos) */
   readonly bullyIn = signal<number[]>([]);
 
@@ -414,12 +520,13 @@ export class LeaderDetail implements OnDestroy {
     return inIt ? 'want' : 'idle';
   }
   nodeLabel(id: number): string {
-    return { idle: 'VIVO', want: 'ELIGIENDO', cs: 'LÍDER', dead: 'CAÍDO' }[this.nodeSt(id)];
+    return this.t().states[this.nodeSt(id)];
   }
 
   /** el episodio actual dibujado en el tiempo: flechas inclinadas de emisor a receptor */
   readonly seq = computed(() => {
     const now = this.simT();
+    const tx = this.t();
     const t0 = this.seqT0();
     // sin elección en curso (ni terminada), el eje llega hasta el último evento y no crece solo
     const end = this.seqEnd() ?? (this.electing() ? now : Math.max(t0, ...this.hev().map((e) => e.t)) + 150);
@@ -446,7 +553,7 @@ export class LeaderDetail implements OnDestroy {
     });
     const evs = this.hev()
       .filter((e) => e.t >= t0 && e.t <= end)
-      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: e.label, cls: e.cls }));
+      .map((e) => ({ x: COLS[e.node], y: y(e.t), label: tx.ev[e.ev], cls: e.cls }));
     return { msgs, evs, h };
   });
 
@@ -467,8 +574,8 @@ export class LeaderDetail implements OnDestroy {
     this.seqEnd.set(Math.min(this.simT(), last) + 150);
   }
 
-  private note(node: number, label: string, cls: HEv['cls']): void {
-    this.hev.update((es) => [...es, { node, t: this.simT(), label, cls }]);
+  private note(node: number, ev: EvKind, cls: HEv['cls']): void {
+    this.hev.update((es) => [...es, { node, t: this.simT(), ev, cls }]);
   }
 
   setView(v: 'topo' | 'seq'): void {
@@ -486,30 +593,24 @@ export class LeaderDetail implements OnDestroy {
   }
 
   modeRules(): string {
-    return this.mode() === 'ring'
-      ? 'El mensaje ELECTION recorre el anillo <strong>juntando los ids vivos</strong>; al volver al iniciador, el máximo es el líder y una segunda vuelta (COORDINATOR) lo anuncia. Los nodos muertos se saltean.'
-      : 'El iniciador manda ELECTION a todos los ids <strong>mayores</strong>. Si alguno responde OK, se baja (el grande "lo apura"). El que no recibe OK se proclama y manda COORDINATOR a todos. Un nodo que revive con id alto <strong>le roba el liderazgo</strong> al actual.';
+    return this.mode() === 'ring' ? this.t().rulesRing : this.t().rulesBully;
   }
 
   setMode(m: LMode): void {
     if (this.mode() === m) return;
     this.mode.set(m);
     this.softReset();
-    this.logEv(
-      m === 'ring'
-        ? 'Modo anillo (Chang-Roberts, como <code>ring.rs</code>): mensajes solo al vecino siguiente.'
-        : 'Modo bully (como <code>bully.rs</code>): mensajes directos a los ids mayores.',
-    );
+    this.logEv((t) => (m === 'ring' ? t.setRing : t.setBully));
   }
 
   toggleNode(id: number): void {
     const ns = this.nodes().map((n) => ({ ...n }));
     ns[id].alive = !ns[id].alive;
     this.nodes.set(ns);
-    this.note(id, ns[id].alive ? 'revive' : 'cae', ns[id].alive ? 'idle' : 'dead');
+    this.note(id, ns[id].alive ? 'up' : 'down', ns[id].alive ? 'idle' : 'dead');
     if (!ns[id].alive) {
       if (this.leader() === id) {
-        this.logEv(`Murió el nodo ${id}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`);
+        this.logEv((t) => t.leaderDied(id));
         this.timers.push({
           t: 1200,
           fn: () => {
@@ -518,15 +619,15 @@ export class LeaderDetail implements OnDestroy {
           },
         });
       } else {
-        this.logEv(`Murió el nodo ${id} (no era el líder: nadie se inmuta).`);
+        this.logEv((t) => t.died(id));
       }
     } else {
-      this.logEv(`El nodo ${id} revive.`);
+      this.logEv((t) => t.revived(id));
       if (this.mode() === 'bully' && (this.leader() === null || id > this.leader()!)) {
         this.timers.push({
           t: 900,
           fn: () => {
-            this.logEv(`El nodo ${id} tiene id mayor que el líder actual: inicia una elección para "apurarlo".`);
+            this.logEv((t) => t.bullies(id));
             this.startElection(id);
           },
         });
@@ -571,7 +672,7 @@ export class LeaderDetail implements OnDestroy {
       this.ringList.set([starter]);
       const next = this.nextAlive(starter);
       if (next === null) return;
-      this.logEv(`El nodo ${starter} inicia la elección: manda ELECTION[${starter}] a su vecino.`);
+      this.logEv((t) => t.ringStart(starter));
       if (next === starter) {
         // está solo
         this.finishElection(starter);
@@ -592,7 +693,7 @@ export class LeaderDetail implements OnDestroy {
         this.becomeLeader(starter);
         return;
       }
-      this.logEv(`El nodo ${starter} manda ELECTION a los mayores: {${higher.join(', ')}}.`);
+      this.logEv((t) => t.bullyStart(starter, higher));
       this.awaitingOk.add(starter);
       for (const h of higher) this.send(starter, h, 'ELECTION', 'ELEC');
       this.timers.push({
@@ -609,8 +710,8 @@ export class LeaderDetail implements OnDestroy {
 
   private becomeLeader(id: number): void {
     this.leader.set(id);
-    this.note(id, 'líder', 'cs');
-    this.logEv(`El nodo ${id} no recibió OK de nadie mayor: SE PROCLAMA líder y manda COORDINATOR a todos.`);
+    this.note(id, 'leader', 'cs');
+    this.logEv((t) => t.proclaims(id));
     for (const m of this.aliveIds()) {
       if (m !== id) this.send(id, m, 'COORD', 'COORD');
     }
@@ -625,7 +726,9 @@ export class LeaderDetail implements OnDestroy {
     this.bullyIn.set([]);
     this.lastBully.set(this.msgCount());
     this.endEpisode();
-    this.logEv(`Elección bully terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${this.leader()}.`);
+    const m = this.msgCount();
+    const l = this.leader();
+    this.logEv((t) => t.bullyDone(m, l));
   }
 
   private finishElection(leaderId: number): void {
@@ -633,9 +736,10 @@ export class LeaderDetail implements OnDestroy {
     this.electing.set(false);
     this.ringList.set(null);
     this.lastRing.set(this.msgCount());
-    this.note(leaderId, 'líder', 'cs');
+    this.note(leaderId, 'leader', 'cs');
     this.endEpisode();
-    this.logEv(`Elección en anillo terminada: <strong>${this.msgCount()} mensajes</strong>. Líder: nodo ${leaderId}.`);
+    const m = this.msgCount();
+    this.logEv((t) => t.ringDone(m, leaderId));
   }
 
   private deliver(w: Wire): void {
@@ -655,7 +759,7 @@ export class LeaderDetail implements OnDestroy {
         const { list = [], starter = 0 } = w.payload ?? {};
         if (to === starter) {
           const max = Math.max(...list);
-          this.logEv(`ELECTION dio la vuelta completa: el máximo de [${list.join(', ')}] es ${max}. Segunda vuelta: COORDINATOR.`);
+          this.logEv((t) => t.lap(list, max));
           const next = this.nextAlive(to);
           if (next === null || next === to) {
             this.finishElection(max);
@@ -687,7 +791,8 @@ export class LeaderDetail implements OnDestroy {
       } else if (w.type === 'OK') {
         if (this.awaitingOk.has(to)) {
           this.awaitingOk.delete(to);
-          this.logEv(`El nodo ${to} recibió OK de ${w.from}: se baja de la elección (hay uno más grande).`);
+          const from = w.from;
+          this.logEv((t) => t.backsOff(to, from));
         }
       } else if (w.type === 'COORD') {
         this.leader.set(w.from);
@@ -733,8 +838,8 @@ export class LeaderDetail implements OnDestroy {
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   private softReset(): void {
@@ -761,7 +866,7 @@ export class LeaderDetail implements OnDestroy {
     this.softReset();
     this.lastRing.set(null);
     this.lastBully.set(null);
-    this.events.set([]);
+    this.log.set([]);
   }
 
   ngOnDestroy(): void {

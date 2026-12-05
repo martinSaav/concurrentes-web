@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type DMode = 'central' | 'token';
 type View = 'seq' | 'topo';
@@ -26,7 +28,8 @@ interface Row {
   to: number;
   type?: MsgType;
   lost?: boolean;
-  text: string;
+  /** el texto del registro; en los eventos locales, sin el nombre del nodo (va adelante) */
+  say: (t: Text) => string;
   states: CState[];
   alive: boolean[];
 }
@@ -41,6 +44,140 @@ const BODY_MIN_H = PAD * 2 + VISIBLE * ROW_H;
 const STEP_MS = 1100;
 
 const TYPE_LABEL: Record<MsgType, string> = { REQ: 'REQUEST', GRANT: 'GRANT', REL: 'RELEASE', TOKEN: 'TOKEN' };
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Exclusión mutua distribuida: coordinador vs token ring',
+  caption: (central: boolean) =>
+    `Cada paso es un mensaje o un evento de un nodo. Click en un nodo: quiere entrar a la sección crítica. Click en ${central ? 'el coordinador' : 'el nodo que tiene el token'}: se cae.`,
+  step: 'Paso',
+  algo: 'Algoritmo',
+  central: 'Centralizado',
+  token: 'Token ring',
+  viewAria: 'Vista',
+  topo: 'Topología',
+  seq: 'Secuencia',
+  empty: 'Tocá Paso o Reproducir: cada paso agrega una fila.',
+  roundOver: 'Se pausó solo: no queda nada en curso. Click en un nodo para pedir la sección crítica, o Reproducir para otra ronda.',
+  regen: 'Regenerar token',
+  accesses: 'Accesos',
+  messages: 'Mensajes',
+  perAccess: 'Msgs / acceso',
+  idleHops: 'Pases en vano',
+  coordQueue: 'Cola del coordinador',
+  queueEmpty: 'vacía',
+  inCs: 'En la CS:',
+  nobody: 'nadie',
+  tokenLost: 'perdido',
+  tokenTravel: 'viajando',
+  tokenAt: (n: number) => `en N${n}`,
+  logTitle: 'Registro',
+  logEmpty: 'Todavía no pasó nada.',
+  states: { idle: 'LIBRE', want: 'ESPERANDO', cs: 'EN LA CS', dead: 'CAÍDO' } as Record<CState | 'dead', string>,
+  noteCentral:
+    '<b>Centralizado</b>: 3 mensajes por acceso (REQUEST, GRANT, RELEASE) y cola FIFO justa. Pero el coordinador es cuello de botella y <b>single point of failure</b>.',
+  noteToken:
+    '<b>Token ring</b>: entra solo quien tiene el token, sin coordinador. Pero el token circula <b>aunque nadie quiera entrar</b>, y si se cae quien lo tiene hay que detectarlo y regenerarlo sin que queden dos.',
+  coordDown: 'El coordinador está caído: es un single point of failure y nadie puede entrar a la sección crítica.',
+  tokenGone: 'Token perdido: se cayó el nodo que lo tenía, y sin token nadie entra a la sección crítica.',
+  coord: 'Coordinador',
+  queueSub: (list: string) => `cola: [${list}]`,
+  queueEmptySub: 'cola vacía',
+  lostTag: ' (perdido)',
+  actRevive: (name: string) => `${name}, caído: click para que vuelva`,
+  actKill: (name: string) => `${name}: click para tirarlo`,
+  actKillToken: (name: string) => `${name}, tiene el token: click para tirarlo`,
+  actWant: (name: string) => `${name}: click para que quiera entrar a la sección crítica`,
+  // eventos locales: van después del nombre del nodo
+  wants: 'quiere entrar',
+  wantsToken: 'quiere entrar, espera el token',
+  exits: 'sale de la sección crítica',
+  tokenEnter: 'tiene el token: entra a la sección crítica',
+  tokenPass: 'sale y pasa el token',
+  falls: 'se cae',
+  coordBack: 'vuelve, con la cola vacía',
+  fallsWithToken: 'se cae con el token encima',
+  back: 'vuelve',
+  regenerates: 'regenera el token',
+  startsWithToken: 'arranca con el token',
+  // mensajes entregados
+  lostMsg: (type: string, n: number) => `${type} de N${n} perdido: el coordinador está caído`,
+  reqFree: (n: number) => `REQUEST de N${n}: la sección crítica está libre`,
+  reqQueued: (n: number, h: number | null) => `REQUEST de N${n}: está N${h} adentro, lo encola`,
+  grant: (n: number) => `GRANT a N${n}: entra a la sección crítica`,
+  relNext: (n: number, next: number) => `RELEASE de N${n}: le toca a N${next}, primero en la cola`,
+  relFree: (n: number) => `RELEASE de N${n}: la sección crítica queda libre`,
+  tokenToDead: (n: number) => `El token iba a N${n}, que está caído: token perdido`,
+  tokenToWant: (n: number) => `Token a N${n}: quería entrar, entra a la sección crítica`,
+  tokenTo: (n: number) => `Token a N${n}`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Distributed mutual exclusion: coordinator vs token ring',
+  caption: (central) =>
+    `Each step is a message or a node event. Click a node: it wants to enter the critical section. Click ${central ? 'the coordinator' : 'the node holding the token'}: it goes down.`,
+  step: 'Step',
+  algo: 'Algorithm',
+  central: 'Centralized',
+  token: 'Token ring',
+  viewAria: 'View',
+  topo: 'Topology',
+  seq: 'Sequence',
+  empty: 'Press Step or Play: each step adds a row.',
+  roundOver: 'Paused on its own: nothing is left in progress. Click a node to request the critical section, or Play for another round.',
+  regen: 'Regenerate token',
+  accesses: 'Entries',
+  messages: 'Messages',
+  perAccess: 'Msgs / entry',
+  idleHops: 'Wasted passes',
+  coordQueue: "Coordinator's queue",
+  queueEmpty: 'empty',
+  inCs: 'In the CS:',
+  nobody: 'nobody',
+  tokenLost: 'lost',
+  tokenTravel: 'in transit',
+  tokenAt: (n) => `at N${n}`,
+  logTitle: 'Log',
+  logEmpty: 'Nothing has happened yet.',
+  states: { idle: 'IDLE', want: 'WAITING', cs: 'IN THE CS', dead: 'DOWN' },
+  noteCentral:
+    '<b>Centralized</b>: 3 messages per entry (REQUEST, GRANT, RELEASE) and a fair FIFO queue. But the coordinator is a bottleneck and a <b>single point of failure</b>.',
+  noteToken:
+    '<b>Token ring</b>: only the token holder enters, with no coordinator. But the token keeps circulating <b>even when nobody wants to enter</b>, and if its holder goes down you have to detect it and regenerate the token without ending up with two.',
+  coordDown: 'The coordinator is down: it is a single point of failure and nobody can enter the critical section.',
+  tokenGone: 'Token lost: the node holding it went down, and without the token nobody enters the critical section.',
+  coord: 'Coordinator',
+  queueSub: (list) => `queue: [${list}]`,
+  queueEmptySub: 'empty queue',
+  lostTag: ' (lost)',
+  actRevive: (name) => `${name}, down: click to bring it back`,
+  actKill: (name) => `${name}: click to take it down`,
+  actKillToken: (name) => `${name}, holds the token: click to take it down`,
+  actWant: (name) => `${name}: click to make it want the critical section`,
+  wants: 'wants to enter',
+  wantsToken: 'wants to enter, waits for the token',
+  exits: 'leaves the critical section',
+  tokenEnter: 'has the token: enters the critical section',
+  tokenPass: 'leaves and passes the token on',
+  falls: 'goes down',
+  coordBack: 'comes back, with an empty queue',
+  fallsWithToken: 'goes down holding the token',
+  back: 'comes back',
+  regenerates: 'regenerates the token',
+  startsWithToken: 'starts with the token',
+  lostMsg: (type, n) => `${type} from N${n} lost: the coordinator is down`,
+  reqFree: (n) => `REQUEST from N${n}: the critical section is free`,
+  reqQueued: (n, h) => `REQUEST from N${n}: N${h} is inside, so it is queued`,
+  grant: (n) => `GRANT to N${n}: enters the critical section`,
+  relNext: (n, next) => `RELEASE from N${n}: N${next} is next, first in the queue`,
+  relFree: (n) => `RELEASE from N${n}: the critical section is free`,
+  tokenToDead: (n) => `The token was headed to N${n}, which is down: token lost`,
+  tokenToWant: (n) => `Token to N${n}: it wanted in, enters the critical section`,
+  tokenTo: (n) => `Token to N${n}`,
+};
+
+type Text = typeof ES;
 
 /** un pedido del guion: el nodo quiere entrar; whenCs = espera a que haya alguien adentro */
 interface Cue {
@@ -74,35 +211,32 @@ const SCRIPT: Record<DMode, Cue[]> = {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Exclusión mutua distribuida: coordinador vs token ring</div>
-          <div class="caption">
-            Cada paso es un mensaje o un evento de un nodo. Click en un nodo: quiere entrar a la sección crítica.
-            Click en {{ mode() === 'central' ? 'el coordinador' : 'el nodo que tiene el token' }}: se cae.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption(mode() === 'central') }}</div>
         </div>
       </div>
 
       <div class="toolbar">
         <button type="button" class="btn primary" (click)="toggleRun()">
-          @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+          @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
         </button>
         <button type="button" class="btn" (click)="step()" [disabled]="running()">
-          <app-icon name="next" /> Paso
+          <app-icon name="next" /> {{ t().step }}
         </button>
         <button type="button" class="btn" (click)="reset()">
-          <app-icon name="reset" /> Reiniciar
+          <app-icon name="reset" /> {{ t().reset }}
         </button>
-        <div class="seg" role="group" aria-label="Algoritmo">
-          <button type="button" [class.on]="mode() === 'central'" [attr.aria-pressed]="mode() === 'central'" (click)="setMode('central')">Centralizado</button>
-          <button type="button" [class.on]="mode() === 'token'" [attr.aria-pressed]="mode() === 'token'" (click)="setMode('token')">Token ring</button>
+        <div class="seg" role="group" [attr.aria-label]="t().algo">
+          <button type="button" [class.on]="mode() === 'central'" [attr.aria-pressed]="mode() === 'central'" (click)="setMode('central')">{{ t().central }}</button>
+          <button type="button" [class.on]="mode() === 'token'" [attr.aria-pressed]="mode() === 'token'" (click)="setMode('token')">{{ t().token }}</button>
         </div>
       </div>
 
       <div class="board">
         <div class="stage">
-          <div class="tabs" role="tablist" aria-label="Vista">
-            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
-            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
+          <div class="tabs" role="tablist" [attr.aria-label]="t().viewAria">
+            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">{{ t().topo }}</button>
+            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">{{ t().seq }}</button>
           </div>
 
           <div class="scroll">
@@ -163,7 +297,7 @@ const SCRIPT: Record<DMode, Cue[]> = {
 
               @if (rows().length === 0) {
                 <text [attr.x]="seqW / 2" y="60" text-anchor="middle" class="empty">
-                  Tocá Paso o Reproducir: cada paso agrega una fila.
+                  {{ t().empty }}
                 </text>
               }
             </svg>
@@ -204,14 +338,14 @@ const SCRIPT: Record<DMode, Cue[]> = {
 
           @if (roundOver() && !alert()) {
             <div class="hint" role="status">
-              Se pausó solo: no queda nada en curso. Click en un nodo para pedir la sección crítica, o Reproducir para otra ronda.
+              {{ t().roundOver }}
             </div>
           }
           @if (alert(); as al) {
             <div class="alert" role="status">
               <span>{{ al }}</span>
               @if (mode() === 'token' && tokenLost()) {
-                <button type="button" class="btn small" (click)="regenToken()">Regenerar token</button>
+                <button type="button" class="btn small" (click)="regenToken()">{{ t().regen }}</button>
               }
             </div>
           }
@@ -219,20 +353,20 @@ const SCRIPT: Record<DMode, Cue[]> = {
 
         <aside class="side">
           <div class="stats">
-            <div class="stat"><div class="s-k">Accesos</div><div class="s-v">{{ csCount() }}</div></div>
-            <div class="stat"><div class="s-k">Mensajes</div><div class="s-v">{{ msgCount() }}</div></div>
+            <div class="stat"><div class="s-k">{{ t().accesses }}</div><div class="s-v">{{ csCount() }}</div></div>
+            <div class="stat"><div class="s-k">{{ t().messages }}</div><div class="s-v">{{ msgCount() }}</div></div>
             @if (mode() === 'central') {
-              <div class="stat"><div class="s-k">Msgs / acceso</div><div class="s-v">{{ msgsPerCs() }}</div></div>
+              <div class="stat"><div class="s-k">{{ t().perAccess }}</div><div class="s-v">{{ msgsPerCs() }}</div></div>
             } @else {
-              <div class="stat"><div class="s-k">Pases en vano</div><div class="s-v">{{ idleHops() }}</div></div>
+              <div class="stat"><div class="s-k">{{ t().idleHops }}</div><div class="s-v">{{ idleHops() }}</div></div>
             }
           </div>
 
           <div class="panel">
             @if (mode() === 'central') {
-              <div class="p-title">Cola del coordinador</div>
+              <div class="p-title">{{ t().coordQueue }}</div>
               @if (queue().length === 0) {
-                <div class="muted">vacía</div>
+                <div class="muted">{{ t().queueEmpty }}</div>
               } @else {
                 <div class="chips">
                   @for (q of queue(); track q; let i = $index) {
@@ -240,20 +374,20 @@ const SCRIPT: Record<DMode, Cue[]> = {
                   }
                 </div>
               }
-              <div class="muted small">En la CS: {{ holderView() }}</div>
+              <div class="muted small">{{ t().inCs }} {{ holderView() }}</div>
             } @else {
               <div class="p-title">Token</div>
-              <div class="muted">{{ tokenLost() ? 'perdido' : tokenAt() === null ? 'viajando' : 'en N' + tokenAt() }}</div>
+              <div class="muted">{{ tokenView() }}</div>
             }
           </div>
 
           <div class="panel">
-            <div class="p-title">Registro</div>
+            <div class="p-title">{{ t().logTitle }}</div>
             <ol class="log" #log (scroll)="onLogScroll()">
               @if (rows().length === 0) {
-                <li>Todavía no pasó nada.</li>
+                <li>{{ t().logEmpty }}</li>
               }
-              @for (r of rows(); track r.id; let last = $last) {
+              @for (r of logRows(); track r.id; let last = $last) {
                 <li [class.now]="last">
                   <span class="l-n">{{ r.id }}</span>
                   <span>{{ r.text }}</span>
@@ -263,20 +397,12 @@ const SCRIPT: Record<DMode, Cue[]> = {
           </div>
 
           <div class="legend">
-            <span class="chip">LIBRE</span>
-            <span class="chip want">ESPERANDO</span>
-            <span class="chip act">EN LA CS</span>
-            <span class="chip dead">CAÍDO</span>
+            <span class="chip">{{ t().states.idle }}</span>
+            <span class="chip want">{{ t().states.want }}</span>
+            <span class="chip act">{{ t().states.cs }}</span>
+            <span class="chip dead">{{ t().states.dead }}</span>
           </div>
-          <div class="note">
-            @if (mode() === 'central') {
-              <b>Centralizado</b>: 3 mensajes por acceso (REQUEST, GRANT, RELEASE) y cola FIFO justa.
-              Pero el coordinador es cuello de botella y <b>single point of failure</b>.
-            } @else {
-              <b>Token ring</b>: entra solo quien tiene el token, sin coordinador.
-              Pero el token circula <b>aunque nadie quiera entrar</b>, y si se cae quien lo tiene hay que detectarlo y regenerarlo sin que queden dos.
-            }
-          </div>
+          <div class="note" [innerHTML]="mode() === 'central' ? t().noteCentral : t().noteToken"></div>
         </aside>
       </div>
     </div>
@@ -379,6 +505,7 @@ export class DistmutexDetail implements OnDestroy {
   readonly headH = HEAD_H;
   readonly bodyMinH = BODY_MIN_H;
   readonly rowH = ROW_H;
+  readonly t = injectText(ES, EN);
 
   readonly running = signal(false);
   readonly mode = signal<DMode>('central');
@@ -435,6 +562,7 @@ export class DistmutexDetail implements OnDestroy {
   readonly bodyH = computed(() => PAD * 2 + Math.max(VISIBLE, this.rows().length) * ROW_H);
 
   readonly seqRows = computed(() => {
+    const t = this.t();
     const all = this.rows();
     const newest = all.length ? all[all.length - 1].id : -1;
     return all.map((r, v) => {
@@ -453,10 +581,10 @@ export class DistmutexDetail implements OnDestroy {
         lx: (xa + xb) / 2,
         origin: right ? 'left center' : 'right center',
         cls,
-        typeLabel: r.type ? TYPE_LABEL[r.type] + (r.lost ? ' (perdido)' : '') : '',
+        typeLabel: r.type ? TYPE_LABEL[r.type] + (r.lost ? t.lostTag : '') : '',
         tx: lastCol ? xa - 10 : xa + 10,
         anchor: lastCol ? 'end' : 'start',
-        short: this.shortText(r),
+        short: r.kind === 'local' ? r.say(t) : '',
         fresh: r.id === newest,
       };
     });
@@ -545,29 +673,41 @@ export class DistmutexDetail implements OnDestroy {
   /* vistas derivadas                                                    */
   /* ------------------------------------------------------------------ */
 
-  readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', ',')));
-  readonly holderView = computed(() => (this.holder() === null ? 'nadie' : 'N' + this.holder()));
+  readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', this.t().decimal)));
+  readonly holderView = computed(() => (this.holder() === null ? this.t().nobody : 'N' + this.holder()));
+  readonly tokenView = computed(() => {
+    const t = this.t();
+    const at = this.tokenAt();
+    return this.tokenLost() ? t.tokenLost : at === null ? t.tokenTravel : t.tokenAt(at);
+  });
+
+  /** el registro: en los eventos locales, el nombre del nodo va adelante */
+  readonly logRows = computed(() => {
+    const t = this.t();
+    return this.rows().map((r) => ({ id: r.id, text: r.kind === 'local' ? this.label(r.from) + ' ' + r.say(t) : r.say(t) }));
+  });
 
   readonly alert = computed(() => {
     if (this.mode() === 'central' && !this.peers()[0].alive) {
-      return 'El coordinador está caído: es un single point of failure y nadie puede entrar a la sección crítica.';
+      return this.t().coordDown;
     }
     if (this.mode() === 'token' && this.tokenLost()) {
-      return 'Token perdido: se cayó el nodo que lo tenía, y sin token nadie entra a la sección crítica.';
+      return this.t().tokenGone;
     }
     return null;
   });
 
   label(id: number): string {
-    return this.mode() === 'central' && id === 0 ? 'Coordinador' : 'N' + id;
+    return this.mode() === 'central' && id === 0 ? this.t().coord : 'N' + id;
   }
 
   private subLabel(p: Peer): string {
-    if (!p.alive) return 'CAÍDO';
+    const t = this.t();
+    if (!p.alive) return t.states.dead;
     if (this.mode() === 'central' && p.id === 0) {
-      return this.queue().length ? 'cola: [' + this.queue().map((q) => 'N' + q).join(', ') + ']' : 'cola vacía';
+      return this.queue().length ? t.queueSub(this.queue().map((q) => 'N' + q).join(', ')) : t.queueEmptySub;
     }
-    return p.state === 'cs' ? 'EN LA CS' : p.state === 'want' ? 'ESPERANDO' : 'LIBRE';
+    return t.states[p.state];
   }
 
   nodeCls(id: number): string {
@@ -580,15 +720,11 @@ export class DistmutexDetail implements OnDestroy {
   nodeAction(id: number): string {
     const p = this.peers()[id];
     const name = this.label(id);
-    if (!p.alive) return `${name}, caído: click para que vuelva`;
-    if (this.mode() === 'central' && id === 0) return `${name}: click para tirarlo`;
-    if (this.mode() === 'token' && this.tokenAt() === id) return `${name}, tiene el token: click para tirarlo`;
-    return p.state === 'idle' ? `${name}: click para que quiera entrar a la sección crítica` : `${name}`;
-  }
-
-  private shortText(r: Row): string {
-    // el texto corto de un evento local, junto a la línea de vida
-    return r.text.replace(/^(Coordinador|N\d)\s*/, '');
+    const t = this.t();
+    if (!p.alive) return t.actRevive(name);
+    if (this.mode() === 'central' && id === 0) return t.actKill(name);
+    if (this.mode() === 'token' && this.tokenAt() === id) return t.actKillToken(name);
+    return p.state === 'idle' ? t.actWant(name) : name;
   }
 
   /* ------------------------------------------------------------------ */
@@ -622,10 +758,10 @@ export class DistmutexDetail implements OnDestroy {
   private want(id: number): void {
     this.setPeer(id, { state: 'want' });
     if (this.mode() === 'central') {
-      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} quiere entrar` });
+      this.addRow({ kind: 'local', from: id, to: id, say: (t) => t.wants });
       this.send(id, 0, 'REQ');
     } else {
-      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} quiere entrar, espera el token` });
+      this.addRow({ kind: 'local', from: id, to: id, say: (t) => t.wantsToken });
     }
   }
 
@@ -698,29 +834,31 @@ export class DistmutexDetail implements OnDestroy {
   private exitCentral(id: number): void {
     this.setPeer(id, { state: 'idle' });
     this.csCount.update((c) => c + 1);
-    this.addRow({ kind: 'local', from: id, to: id, text: `N${id} sale de la sección crítica` });
+    this.addRow({ kind: 'local', from: id, to: id, say: (t) => t.exits });
     this.send(id, 0, 'REL');
   }
 
   private deliverCentral(m: Msg): void {
     const coordAlive = this.peers()[0].alive;
     if (m.to === 0 && !coordAlive) {
-      this.addRow({ kind: 'msg', from: m.from, to: 0, type: m.type, lost: true, text: `${TYPE_LABEL[m.type]} de N${m.from} perdido: el coordinador está caído` });
+      const type = TYPE_LABEL[m.type];
+      this.addRow({ kind: 'msg', from: m.from, to: 0, type: m.type, lost: true, say: (t) => t.lostMsg(type, m.from) });
       return;
     }
     if (m.type === 'REQ') {
       if (this.holder() === null && this.queue().length === 0) {
         this.holder.set(m.from);
-        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', text: `REQUEST de N${m.from}: la sección crítica está libre` });
+        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', say: (t) => t.reqFree(m.from) });
         this.send(0, m.from, 'GRANT');
       } else {
         this.queue.update((q) => [...q, m.from]);
-        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', text: `REQUEST de N${m.from}: está N${this.holder()} adentro, lo encola` });
+        const h = this.holder();
+        this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', say: (t) => t.reqQueued(m.from, h) });
       }
     } else if (m.type === 'GRANT') {
       const p = this.peers()[m.to];
       if (p.alive && p.state === 'want') this.setPeer(m.to, { state: 'cs' });
-      this.addRow({ kind: 'msg', from: 0, to: m.to, type: 'GRANT', text: `GRANT a N${m.to}: entra a la sección crítica` });
+      this.addRow({ kind: 'msg', from: 0, to: m.to, type: 'GRANT', say: (t) => t.grant(m.to) });
     } else if (m.type === 'REL') {
       const q = [...this.queue()];
       const next = q.shift();
@@ -731,7 +869,7 @@ export class DistmutexDetail implements OnDestroy {
         from: m.from,
         to: 0,
         type: 'REL',
-        text: next !== undefined ? `RELEASE de N${m.from}: le toca a N${next}, primero en la cola` : `RELEASE de N${m.from}: la sección crítica queda libre`,
+        say: (t) => (next !== undefined ? t.relNext(m.from, next) : t.relFree(m.from)),
       });
       if (next !== undefined) this.send(0, next, 'GRANT');
     }
@@ -757,14 +895,14 @@ export class DistmutexDetail implements OnDestroy {
     const holder = this.peers()[at];
     if (holder.state === 'want') {
       this.setPeer(at, { state: 'cs' });
-      this.addRow({ kind: 'local', from: at, to: at, text: `N${at} tiene el token: entra a la sección crítica` });
+      this.addRow({ kind: 'local', from: at, to: at, say: (t) => t.tokenEnter });
       return;
     }
     if (this.takeCue(false)) return;
     if (holder.state === 'cs') {
       this.setPeer(at, { state: 'idle' });
       this.csCount.update((c) => c + 1);
-      this.addRow({ kind: 'local', from: at, to: at, text: `N${at} sale y pasa el token` });
+      this.addRow({ kind: 'local', from: at, to: at, say: (t) => t.tokenPass });
       const next = this.nextAlive(at);
       if (next !== null) {
         this.tokenAt.set(null);
@@ -788,15 +926,15 @@ export class DistmutexDetail implements OnDestroy {
     if (!p.alive) {
       this.tokenAt.set(null);
       this.tokenLost.set(true);
-      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', lost: true, text: `El token iba a N${m.to}, que está caído: token perdido` });
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', lost: true, say: (t) => t.tokenToDead(m.to) });
       return;
     }
     this.tokenAt.set(m.to);
     if (p.state === 'want') {
       this.setPeer(m.to, { state: 'cs' });
-      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', text: `Token a N${m.to}: quería entrar, entra a la sección crítica` });
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', say: (t) => t.tokenToWant(m.to) });
     } else {
-      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', text: `Token a N${m.to}` });
+      this.addRow({ kind: 'msg', from: m.from, to: m.to, type: 'TOKEN', say: (t) => t.tokenTo(m.to) });
     }
   }
 
@@ -810,13 +948,13 @@ export class DistmutexDetail implements OnDestroy {
     if (this.mode() === 'central' && id === 0) {
       if (p.alive) {
         this.setPeer(0, { alive: false });
-        this.addRow({ kind: 'local', from: 0, to: 0, text: 'Coordinador se cae' });
+        this.addRow({ kind: 'local', from: 0, to: 0, say: (t) => t.falls });
       } else {
         // vuelve sin estado: no sabe quién estaba adentro ni quién esperaba
         this.setPeer(0, { alive: true });
         this.holder.set(this.clients().find((c) => c.state === 'cs')?.id ?? null);
         this.queue.set([]);
-        this.addRow({ kind: 'local', from: 0, to: 0, text: 'Coordinador vuelve, con la cola vacía' });
+        this.addRow({ kind: 'local', from: 0, to: 0, say: (t) => t.coordBack });
         for (const c of this.clients()) if (c.state === 'want') this.send(c.id, 0, 'REQ');
       }
       return;
@@ -825,12 +963,12 @@ export class DistmutexDetail implements OnDestroy {
       this.setPeer(id, { alive: false, state: 'idle' });
       this.tokenAt.set(null);
       this.tokenLost.set(true);
-      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} se cae con el token encima` });
+      this.addRow({ kind: 'local', from: id, to: id, say: (t) => t.fallsWithToken });
       return;
     }
     if (!p.alive) {
       this.setPeer(id, { alive: true, state: 'idle' });
-      this.addRow({ kind: 'local', from: id, to: id, text: `N${id} vuelve` });
+      this.addRow({ kind: 'local', from: id, to: id, say: (t) => t.back });
       return;
     }
     if (p.state === 'idle') this.want(id);
@@ -843,7 +981,7 @@ export class DistmutexDetail implements OnDestroy {
     this.tokenLost.set(false);
     this.tokenAt.set(first.id);
     this.pending = this.pending.filter((m) => m.type !== 'TOKEN');
-    this.addRow({ kind: 'local', from: first.id, to: first.id, text: `N${first.id} regenera el token` });
+    this.addRow({ kind: 'local', from: first.id, to: first.id, say: (t) => t.regenerates });
   }
 
   setMode(m: DMode): void {
@@ -895,7 +1033,7 @@ export class DistmutexDetail implements OnDestroy {
     this.stickSeq = true;
     this.nextId = 1;
     this.tokenAt.set(this.mode() === 'token' ? 0 : null);
-    if (this.mode() === 'token') this.addRow({ kind: 'local', from: 0, to: 0, text: 'N0 arranca con el token' });
+    if (this.mode() === 'token') this.addRow({ kind: 'local', from: 0, to: 0, say: (t) => t.startsWithToken });
   }
 
   setView(v: View): void {

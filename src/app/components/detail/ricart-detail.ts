@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from 
 import { SteppedAnim } from './stepped';
 import { StepControls } from '../kit/step-controls';
 import { StepFooter } from '../kit/step-footer';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type St = 'idle' | 'want' | 'cs' | 'dead';
 type View = 'topo' | 'seq';
@@ -20,12 +22,14 @@ interface Arrow {
   kind: 'req' | 'ok' | 'lost';
 }
 
+/** eventos locales que se anotan en el diagrama de secuencia */
+type Ev = 'want8' | 'want12' | 'defer' | 'enter' | 'leave' | 'down' | 'stuck';
+
 interface Step {
   nodes: Node[];
   arrows: Arrow[];
   /** eventos locales del paso, para el diagrama de secuencia */
-  events?: { at: number; text: string }[];
-  msg: string;
+  events?: { at: number; ev: Ev }[];
 }
 
 /** una fila del diagrama de secuencia: un mensaje o un evento local, del paso `step` */
@@ -34,10 +38,108 @@ interface SeqRow {
   kind: 'msg' | 'local';
   from: number;
   to: number;
+  /** etiqueta del mensaje (REQ(8), OK…); los eventos locales usan `ev` */
   label: string;
+  ev?: Ev;
   msgKind?: Arrow['kind'];
   num?: number;
 }
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Ricart-Agrawala: pedir permiso a todos',
+  caption: 'Sin coordinador: entrás cuando los n − 1 restantes te dieron OK. Empates: gana el timestamp menor.',
+  scenario: 'Escenario',
+  normal: 'Normal',
+  p1Down: 'P1 caído',
+  view: 'Vista',
+  topo: 'Topología',
+  seq: 'Secuencia',
+  deferred: 'diferidos',
+  onRequest: 'Al recibir un REQUEST',
+  rules: [
+    'No estoy en la CS ni quiero entrar → respondo OK',
+    'Estoy en la CS → no respondo y lo encolo',
+    'También quiero entrar → gana el timestamp menor',
+  ],
+  short: { idle: 'NO QUIERE', cs: 'EN LA CS', dead: 'CAÍDO' },
+  waitTs: (ts: number | undefined) => `ESPERA · ts ${ts}`,
+  waiting: 'ESPERANDO',
+  ev: {
+    want8: 'quiere entrar · ts 8',
+    want12: 'quiere entrar · ts 12',
+    defer: '8 < 12: no responde, encola a P2',
+    enter: '2 OKs: entra a la CS',
+    leave: 'sale de la CS',
+    down: 'caído',
+    stuck: '1 de 2 OKs: espera para siempre',
+  } as Record<Ev, string>,
+  intro:
+    'Tocá Reproducir. Es el ejemplo del resumen: dos procesos piden la sección crítica casi a la vez y el timestamp de Lamport decide quién va primero.',
+  normalSteps: [
+    '<strong>P0 y P2 quieren entrar a la sección crítica al mismo tiempo.</strong> Cada uno toma su reloj de Lamport: P0 marca <strong>8</strong>, P2 marca <strong>12</strong>. P1 no está interesado. No hay coordinador.',
+    'Cada uno <strong>broadcastea</strong> su pedido a todos los demás, con su número de proceso y su <strong>timestamp</strong>. Ahora tienen que esperar el OK de los n − 1 = 2 restantes.',
+    '<strong>Regla 1</strong>: P1 no está en la sección crítica y no quiere entrar → le responde <strong>OK</strong> a los dos. A P1 no le importa quién gane.',
+    '<strong>Regla 3</strong>: los dos quieren entrar, así que comparan timestamps. <strong>Gana el menor</strong>: 8 &lt; 12. P2 pierde y le manda OK a P0. P0 gana: <strong>no le responde</strong> a P2 y lo <strong>encola</strong>.',
+    'P0 juntó los <strong>2 OKs</strong> (n − 1) → <strong>entra a la sección crítica</strong>. P2 tiene solo 1 y sigue esperando. Exclusión mutua garantizada: P2 no puede tener los dos OKs mientras P0 retenga el suyo.',
+    '<strong>Regla 2</strong> en acción: al salir de la sección crítica, P0 le manda OK a <strong>todos los que había encolado</strong>. Ahora P2 completa sus 2 OKs.',
+    'P2 entra a la sección crítica. Cada acceso costó <strong>2(n − 1) = 4 mensajes</strong> (n − 1 pedidos + n − 1 OKs), sin líder y <strong>sin starvation</strong>: el timestamp más viejo siempre termina ganando.',
+  ],
+  failedSteps: [
+    'Mismo escenario, pero <strong>P1 está caído</strong>. P0 y P2 no lo saben: para ellos sigue siendo uno de los n − 1 que tienen que dar OK.',
+    'Los dos broadcastean su pedido. Los que van a P1 <strong>se pierden</strong>: nadie los procesa.',
+    'Entre P0 y P2 la comparación funciona igual: 8 &lt; 12, P2 da OK y P0 lo encola. Pero P1 <strong>no responde nada</strong>.',
+    '<strong>Nadie entra jamás.</strong> P0 necesita 2 OKs y tiene 1; P2 tiene 0. El silencio de P1 se interpreta como <strong>denegación de permiso</strong>. Se reemplazó el single point of failure del centralizado por <strong>n points of failure</strong>.',
+  ],
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Ricart-Agrawala: ask everyone for permission',
+  caption: 'No coordinator: you go in once the other n − 1 have given you OK. Ties: the lower timestamp wins.',
+  scenario: 'Scenario',
+  normal: 'Normal',
+  p1Down: 'P1 down',
+  view: 'View',
+  topo: 'Topology',
+  seq: 'Sequence',
+  deferred: 'deferred',
+  onRequest: 'On receiving a REQUEST',
+  rules: [
+    "I'm not in the CS and don't want in → I reply OK",
+    "I'm in the CS → I don't reply and I queue it",
+    'I want in too → the lower timestamp wins',
+  ],
+  short: { idle: 'NOT INTERESTED', cs: 'IN THE CS', dead: 'DOWN' },
+  waitTs: (ts) => `WAITING · ts ${ts}`,
+  waiting: 'WAITING',
+  ev: {
+    want8: 'wants in · ts 8',
+    want12: 'wants in · ts 12',
+    defer: "8 < 12: doesn't reply, queues P2",
+    enter: '2 OKs: enters the CS',
+    leave: 'leaves the CS',
+    down: 'down',
+    stuck: '1 of 2 OKs: waits forever',
+  },
+  intro:
+    "Press Play. It's the example from the summary: two processes ask for the critical section at almost the same time and the Lamport timestamp decides who goes first.",
+  normalSteps: [
+    "<strong>P0 and P2 want to enter the critical section at the same time.</strong> Each one reads its Lamport clock: P0 stamps <strong>8</strong>, P2 stamps <strong>12</strong>. P1 isn't interested. There is no coordinator.",
+    'Each one <strong>broadcasts</strong> its request to everyone else, with its process number and its <strong>timestamp</strong>. Now they have to wait for an OK from the other n − 1 = 2.',
+    "<strong>Rule 1</strong>: P1 isn't in the critical section and doesn't want in → it replies <strong>OK</strong> to both. P1 doesn't care who wins.",
+    "<strong>Rule 3</strong>: both want in, so they compare timestamps. <strong>The lower one wins</strong>: 8 &lt; 12. P2 loses and sends OK to P0. P0 wins: it <strong>doesn't reply</strong> to P2 and <strong>queues</strong> it.",
+    "P0 has collected <strong>2 OKs</strong> (n − 1) → it <strong>enters the critical section</strong>. P2 has only 1 and keeps waiting. Mutual exclusion guaranteed: P2 can't have both OKs while P0 holds back its own.",
+    '<strong>Rule 2</strong> in action: on leaving the critical section, P0 sends OK to <strong>everyone it had queued</strong>. Now P2 completes its 2 OKs.',
+    'P2 enters the critical section. Each access cost <strong>2(n − 1) = 4 messages</strong> (n − 1 requests + n − 1 OKs), with no leader and <strong>no starvation</strong>: the oldest timestamp always ends up winning.',
+  ],
+  failedSteps: [
+    "Same scenario, but <strong>P1 is down</strong>. P0 and P2 don't know it: for them it's still one of the n − 1 that have to give OK.",
+    'Both broadcast their request. The ones going to P1 <strong>are lost</strong>: nobody processes them.',
+    'Between P0 and P2 the comparison works the same: 8 &lt; 12, P2 gives OK and P0 queues it. But P1 <strong>replies nothing</strong>.',
+    "<strong>Nobody ever gets in.</strong> P0 needs 2 OKs and has 1; P2 has 0. P1's silence is read as a <strong>denial of permission</strong>. The centralized algorithm's single point of failure was replaced by <strong>n points of failure</strong>.",
+  ],
+};
 
 const N = 3; // para entrar hacen falta n − 1 = 2 OKs
 
@@ -48,8 +150,7 @@ const NORMAL: Step[] = [
   {
     nodes: [{ st: 'want', ts: 8, oks: 0, queue: [] }, idle(), { st: 'want', ts: 12, oks: 0, queue: [] }],
     arrows: [],
-    events: [{ at: 0, text: 'quiere entrar · ts 8' }, { at: 2, text: 'quiere entrar · ts 12' }],
-    msg: '<strong>P0 y P2 quieren entrar a la sección crítica al mismo tiempo.</strong> Cada uno toma su reloj de Lamport: P0 marca <strong>8</strong>, P2 marca <strong>12</strong>. P1 no está interesado. No hay coordinador.',
+    events: [{ at: 0, ev: 'want8' }, { at: 2, ev: 'want12' }],
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 0, queue: [] }, idle(), { st: 'want', ts: 12, oks: 0, queue: [] }],
@@ -59,7 +160,6 @@ const NORMAL: Step[] = [
       { from: 2, to: 0, label: 'REQ(12)', kind: 'req' },
       { from: 2, to: 1, label: 'REQ(12)', kind: 'req' },
     ],
-    msg: 'Cada uno <strong>broadcastea</strong> su pedido a todos los demás, con su número de proceso y su <strong>timestamp</strong>. Ahora tienen que esperar el OK de los n − 1 = 2 restantes.',
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 1, queue: [] }, idle(), { st: 'want', ts: 12, oks: 1, queue: [] }],
@@ -67,31 +167,26 @@ const NORMAL: Step[] = [
       { from: 1, to: 0, label: 'OK', kind: 'ok' },
       { from: 1, to: 2, label: 'OK', kind: 'ok' },
     ],
-    msg: '<strong>Regla 1</strong>: P1 no está en la sección crítica y no quiere entrar → le responde <strong>OK</strong> a los dos. A P1 no le importa quién gane.',
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 2, queue: [2] }, idle(), { st: 'want', ts: 12, oks: 1, queue: [] }],
     arrows: [{ from: 2, to: 0, label: 'OK', kind: 'ok' }],
-    events: [{ at: 0, text: '8 < 12: no responde, encola a P2' }],
-    msg: '<strong>Regla 3</strong>: los dos quieren entrar, así que comparan timestamps. <strong>Gana el menor</strong>: 8 &lt; 12. P2 pierde y le manda OK a P0. P0 gana: <strong>no le responde</strong> a P2 y lo <strong>encola</strong>.',
+    events: [{ at: 0, ev: 'defer' }],
   },
   {
     nodes: [{ st: 'cs', ts: 8, oks: 2, queue: [2] }, idle(), { st: 'want', ts: 12, oks: 1, queue: [] }],
     arrows: [],
-    events: [{ at: 0, text: '2 OKs: entra a la CS' }],
-    msg: 'P0 juntó los <strong>2 OKs</strong> (n − 1) → <strong>entra a la sección crítica</strong>. P2 tiene solo 1 y sigue esperando. Exclusión mutua garantizada: P2 no puede tener los dos OKs mientras P0 retenga el suyo.',
+    events: [{ at: 0, ev: 'enter' }],
   },
   {
     nodes: [{ st: 'idle', oks: 0, queue: [] }, idle(), { st: 'want', ts: 12, oks: 2, queue: [] }],
     arrows: [{ from: 0, to: 2, label: 'OK', kind: 'ok' }],
-    events: [{ at: 0, text: 'sale de la CS' }],
-    msg: '<strong>Regla 2</strong> en acción: al salir de la sección crítica, P0 le manda OK a <strong>todos los que había encolado</strong>. Ahora P2 completa sus 2 OKs.',
+    events: [{ at: 0, ev: 'leave' }],
   },
   {
     nodes: [idle(), idle(), { st: 'cs', ts: 12, oks: 2, queue: [] }],
     arrows: [],
-    events: [{ at: 2, text: '2 OKs: entra a la CS' }],
-    msg: 'P2 entra a la sección crítica. Cada acceso costó <strong>2(n − 1) = 4 mensajes</strong> (n − 1 pedidos + n − 1 OKs), sin líder y <strong>sin starvation</strong>: el timestamp más viejo siempre termina ganando.',
+    events: [{ at: 2, ev: 'enter' }],
   },
 ];
 
@@ -100,8 +195,7 @@ const FAILED: Step[] = [
   {
     nodes: [{ st: 'want', ts: 8, oks: 0, queue: [] }, { st: 'dead', oks: 0, queue: [] }, { st: 'want', ts: 12, oks: 0, queue: [] }],
     arrows: [],
-    events: [{ at: 0, text: 'quiere entrar · ts 8' }, { at: 1, text: 'caído' }, { at: 2, text: 'quiere entrar · ts 12' }],
-    msg: 'Mismo escenario, pero <strong>P1 está caído</strong>. P0 y P2 no lo saben: para ellos sigue siendo uno de los n − 1 que tienen que dar OK.',
+    events: [{ at: 0, ev: 'want8' }, { at: 1, ev: 'down' }, { at: 2, ev: 'want12' }],
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 0, queue: [] }, { st: 'dead', oks: 0, queue: [] }, { st: 'want', ts: 12, oks: 0, queue: [] }],
@@ -111,19 +205,16 @@ const FAILED: Step[] = [
       { from: 2, to: 0, label: 'REQ(12)', kind: 'req' },
       { from: 2, to: 1, label: 'REQ(12)', kind: 'lost' },
     ],
-    msg: 'Los dos broadcastean su pedido. Los que van a P1 <strong>se pierden</strong>: nadie los procesa.',
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 1, queue: [2] }, { st: 'dead', oks: 0, queue: [] }, { st: 'want', ts: 12, oks: 0, queue: [] }],
     arrows: [{ from: 2, to: 0, label: 'OK', kind: 'ok' }],
-    events: [{ at: 0, text: '8 < 12: no responde, encola a P2' }],
-    msg: 'Entre P0 y P2 la comparación funciona igual: 8 &lt; 12, P2 da OK y P0 lo encola. Pero P1 <strong>no responde nada</strong>.',
+    events: [{ at: 0, ev: 'defer' }],
   },
   {
     nodes: [{ st: 'want', ts: 8, oks: 1, queue: [2] }, { st: 'dead', oks: 0, queue: [] }, { st: 'want', ts: 12, oks: 0, queue: [] }],
     arrows: [],
-    events: [{ at: 0, text: '1 de 2 OKs: espera para siempre' }],
-    msg: '<strong>Nadie entra jamás.</strong> P0 necesita 2 OKs y tiene 1; P2 tiene 0. El silencio de P1 se interpreta como <strong>denegación de permiso</strong>. Se reemplazó el single point of failure del centralizado por <strong>n points of failure</strong>.',
+    events: [{ at: 0, ev: 'stuck' }],
   },
 ];
 
@@ -133,7 +224,7 @@ function seqRows(steps: Step[]): SeqRow[] {
   let num = 0;
   steps.forEach((s, k) => {
     // los eventos "sale de la CS" van antes de su OK; el resto, en el orden en que están
-    for (const e of s.events ?? []) out.push({ step: k, kind: 'local', from: e.at, to: e.at, label: e.text });
+    for (const e of s.events ?? []) out.push({ step: k, kind: 'local', from: e.at, to: e.at, label: '', ev: e.ev });
     for (const a of s.arrows) out.push({ step: k, kind: 'msg', from: a.from, to: a.to, label: a.label, msgKind: a.kind, num: ++num });
   });
   return out;
@@ -169,23 +260,23 @@ const SEQ_TOP = 54;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Ricart-Agrawala: pedir permiso a todos</div>
-          <div class="caption">Sin coordinador: entrás cuando los n − 1 restantes te dieron OK. Empates: gana el timestamp menor.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <app-step-controls [anim]="this" />
-          <div class="seg" role="group" aria-label="Escenario">
-            <button type="button" [class.on]="!failed()" [attr.aria-pressed]="!failed()" (click)="setFailed(false)">Normal</button>
-            <button type="button" [class.on]="failed()" [attr.aria-pressed]="failed()" (click)="setFailed(true)">P1 caído</button>
+          <div class="seg" role="group" [attr.aria-label]="t().scenario">
+            <button type="button" [class.on]="!failed()" [attr.aria-pressed]="!failed()" (click)="setFailed(false)">{{ t().normal }}</button>
+            <button type="button" [class.on]="failed()" [attr.aria-pressed]="failed()" (click)="setFailed(true)">{{ t().p1Down }}</button>
           </div>
         </div>
       </div>
 
       <div class="board">
         <div class="stage">
-          <div class="tabs" role="tablist" aria-label="Vista">
-            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
-            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+          <div class="tabs" role="tablist" [attr.aria-label]="t().view">
+            <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">{{ t().topo }}</button>
+            <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">{{ t().seq }}</button>
           </div>
 
           <div class="scroll">
@@ -240,7 +331,7 @@ const SEQ_TOP = 54;
                       </text>
                     } @else {
                       <circle [attr.cx]="r.x1" [attr.cy]="r.y" r="3.5" class="ev-dot" />
-                      <text [attr.x]="r.tx" [attr.y]="r.y + 4" [attr.text-anchor]="r.anchor" class="ev-text">{{ r.label }}</text>
+                      <text [attr.x]="r.tx" [attr.y]="r.y + 4" [attr.text-anchor]="r.anchor" class="ev-text">{{ r.ev ? t().ev[r.ev] : r.label }}</text>
                     }
                   </g>
                 }
@@ -272,15 +363,15 @@ const SEQ_TOP = 54;
                 </div>
               }
               @if (n.queue.length > 0) {
-                <div class="r-line">diferidos: <strong>{{ queueLabel(n) }}</strong></div>
+                <div class="r-line">{{ t().deferred }}: <strong>{{ queueLabel(n) }}</strong></div>
               }
             </div>
           }
           <div class="panel">
-            <div class="p-title">Al recibir un REQUEST</div>
-            <div class="rule"><b>1</b> No estoy en la CS ni quiero entrar → respondo OK</div>
-            <div class="rule"><b>2</b> Estoy en la CS → no respondo y lo encolo</div>
-            <div class="rule"><b>3</b> También quiero entrar → gana el timestamp menor</div>
+            <div class="p-title">{{ t().onRequest }}</div>
+            @for (rule of t().rules; track $index) {
+              <div class="rule"><b>{{ $index + 1 }}</b> {{ rule }}</div>
+            }
           </div>
         </aside>
       </div>
@@ -369,6 +460,7 @@ export class RicartDetail extends SteppedAnim implements OnDestroy {
   readonly needed = N - 1;
   readonly okSlots = Array.from({ length: N - 1 }, (_, i) => i);
 
+  readonly t = injectText(ES, EN);
   readonly view = signal<View>('topo');
   readonly failed = signal(false);
   readonly steps = computed(() => (this.failed() ? FAILED : NORMAL));
@@ -440,16 +532,8 @@ export class RicartDetail extends SteppedAnim implements OnDestroy {
   }
 
   stShort(n: Node): string {
-    switch (n.st) {
-      case 'idle':
-        return 'NO QUIERE';
-      case 'want':
-        return `ESPERA · ts ${n.ts}`;
-      case 'cs':
-        return 'EN LA CS';
-      case 'dead':
-        return 'CAÍDO';
-    }
+    const t = this.t();
+    return n.st === 'want' ? t.waitTs(n.ts) : t.short[n.st];
   }
 
   chipCls(n: Node): string {
@@ -457,7 +541,8 @@ export class RicartDetail extends SteppedAnim implements OnDestroy {
   }
 
   chipText(n: Node): string {
-    return n.st === 'cs' ? 'EN LA CS' : n.st === 'want' ? 'ESPERANDO' : n.st === 'dead' ? 'CAÍDO' : 'NO QUIERE';
+    const t = this.t();
+    return n.st === 'want' ? t.waiting : t.short[n.st];
   }
 
   queueLabel(n: Node): string {
@@ -494,13 +579,11 @@ export class RicartDetail extends SteppedAnim implements OnDestroy {
   }
 
   readonly statusMsg = computed(() => {
-    const s = this.steps();
-    if (this.finished()) return s[s.length - 1].msg;
+    const t = this.t();
+    const s = this.failed() ? t.failedSteps : t.normalSteps;
+    if (this.finished()) return s[s.length - 1];
     const i = this.index();
-    if (i < 0) {
-      return 'Tocá Reproducir. Es el ejemplo del resumen: dos procesos piden la sección crítica casi a la vez y el timestamp de Lamport decide quién va primero.';
-    }
-    return s[i].msg;
+    return i < 0 ? t.intro : s[i];
   });
 
   ngOnDestroy(): void {
