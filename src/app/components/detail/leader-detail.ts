@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 type LMode = 'ring' | 'bully';
 type MsgType = 'ELECTION' | 'COORD' | 'OK';
@@ -56,9 +57,13 @@ const NW = 92;
 const NH = 42;
 /** secuencia: una columna por nodo y el tiempo hacia abajo */
 const COLS = Array.from({ length: N }, (_, i) => 40 + i * 80);
-const SEQ_TOP = 56;
-const SEQ_AVAIL = 268;
-/** px por ms mientras entra; si la elección es más larga, se comprime para que entre */
+const SEQ_W = 480;
+const HEAD_H = 46; // la franja fija con los nodos
+/** alto visible del cuerpo; si la elección dura más, se scrollea */
+const BODY_MIN_H = 294;
+const SEQ_TOP = 14;
+const SEQ_BOT = 16;
+/** px por ms, siempre la misma escala: una elección larga se alarga hacia abajo, no se aplasta */
 const SEQ_K = 0.07;
 
 const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
@@ -71,7 +76,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
  */
 @Component({
   selector: 'app-leader-detail',
-  imports: [Icon],
+  imports: [EventLog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -98,8 +103,8 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
         <div class="stage">
           <div class="stage-top">
             <div class="tabs" role="tablist" aria-label="Vista">
-              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
-              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
             </div>
             @if (allDead()) {
               <span class="chip dead">NADIE VIVO</span>
@@ -139,7 +144,23 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                 }
               </svg>
             } @else {
-              <svg class="seq" viewBox="0 0 480 340">
+              <div class="seqwrap">
+              <!-- encabezados fijos (clickeables): no se van al scrollear -->
+              <div class="seq-head">
+                <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + headH">
+                  @for (x of cols; track $index; let i = $index) {
+                    <line [attr.x1]="x" [attr.x2]="x" y1="38" [attr.y2]="headH" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                    <g class="node" role="button" tabindex="0" [attr.aria-label]="(isAlive(i) ? 'Matar' : 'Revivir') + ' al nodo ' + i"
+                       (click)="toggleNode(i)" (keydown.enter)="toggleNode(i)">
+                      <rect [attr.x]="x - 32" y="8" width="64" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
+                      <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">N{{ i }}</text>
+                    </g>
+                  }
+                </svg>
+              </div>
+              <!-- el tiempo hacia abajo a escala fija: alto fijo con scroll, sigue a lo más nuevo -->
+              <div class="seq-body" #seqBody (scroll)="onSeqScroll()" [style.aspect-ratio]="seqW + ' / ' + bodyMinH">
+              <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + seq().h">
                 <defs>
                   @for (k of markerKinds; track k) {
                     <marker [attr.id]="'le-' + k" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4">
@@ -148,10 +169,10 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                   }
                 </defs>
                 @for (x of cols; track $index; let i = $index) {
-                  <line [attr.x1]="x" [attr.x2]="x" y1="44" y2="334" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                  <line [attr.x1]="x" [attr.x2]="x" y1="0" [attr.y2]="seq().h" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
                 }
                 @if (seq().msgs.length === 0) {
-                  <text x="240" y="190" text-anchor="middle" class="seq-empty">Matá al líder: acá vas a ver la elección en el tiempo.</text>
+                  <text [attr.x]="seqW / 2" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">Matá al líder: acá vas a ver la elección en el tiempo.</text>
                 }
                 @for (m of seq().msgs; track $index) {
                   <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
@@ -164,13 +185,9 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                   <circle [attr.cx]="e.x" [attr.cy]="e.y" r="4" [attr.class]="'ev ' + e.cls" />
                   <text [attr.x]="e.x + (e.x > 400 ? -8 : 8)" [attr.y]="e.y + 4" [attr.text-anchor]="e.x > 400 ? 'end' : 'start'" [attr.class]="'ev-t ' + e.cls">{{ e.label }}</text>
                 }
-                @for (x of cols; track $index; let i = $index) {
-                  <g class="node" (click)="toggleNode(i)">
-                    <rect [attr.x]="x - 32" y="8" width="64" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
-                    <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">N{{ i }}</text>
-                  </g>
-                }
               </svg>
+              </div>
+              </div>
             }
           </div>
 
@@ -223,14 +240,11 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
         </aside>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir y matá al líder (nodo {{ leader() }}). Un nodo detecta el silencio (timeout) e inicia la elección.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -243,6 +257,11 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
     .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
     .scroll { flex: 1; display: flex; align-items: center; }
     .topo, .seq { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; }
+    .seqwrap { width: 100%; max-width: 500px; margin: 0 auto; }
+    /* mismo canal de scrollbar arriba y abajo para que las columnas queden alineadas */
+    .seq-head, .seq-body { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #3a4554 transparent; }
+    .seq-head { overflow: hidden; }
+    .seq-body { overflow-x: hidden; overflow-y: auto; }
 
     svg text { paint-order: stroke; stroke: var(--w-stage); stroke-width: 3px; stroke-linejoin: round; }
     .link { stroke: #2f3a48; stroke-width: 1.5; stroke-dasharray: 2 5; }
@@ -305,7 +324,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
       .board { flex-direction: column; }
       .side { width: 100%; }
       .scroll { overflow-x: auto; }
-      .topo, .seq { min-width: 440px; }
+      .topo, .seqwrap { min-width: 440px; }
     }
   `,
 })
@@ -318,6 +337,10 @@ export class LeaderDetail implements OnDestroy {
   readonly kind = KIND;
   readonly markerKinds = ['el', 'ok', 'co', 'lost'];
   readonly headFill: Record<string, string> = { el: '#9aa7b5', ok: '#4c8dff', co: '#3fb950', lost: '#ef5350' };
+
+  readonly seqW = SEQ_W;
+  readonly headH = HEAD_H;
+  readonly bodyMinH = BODY_MIN_H;
 
   readonly view = signal<'topo' | 'seq'>('topo');
 
@@ -345,7 +368,6 @@ export class LeaderDetail implements OnDestroy {
   private readonly seqT0 = signal(0);
   private readonly seqEnd = signal<number | null>(null);
 
-  readonly lastEvents = computed(() => this.events().slice(-3));
   readonly allDead = computed(() => this.nodes().every((n) => !n.alive));
 
   private timers: Timer[] = [];
@@ -356,6 +378,18 @@ export class LeaderDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
   private msgSeq = 0;
+  /** el diagrama de secuencia sigue a lo más nuevo, salvo que hayas subido a mirar */
+  private stickSeq = true;
+  private readonly seqRef = viewChild<ElementRef<HTMLDivElement>>('seqBody');
+
+  constructor() {
+    afterRenderEffect(() => {
+      this.seq();
+      // seqRef cambia al abrir la pestaña: arranca mostrando lo más nuevo
+      const body = this.seqRef()?.nativeElement;
+      if (body && this.stickSeq) body.scrollTop = body.scrollHeight;
+    });
+  }
 
   private fresh(): DNode[] {
     return Array.from({ length: N }, (_, id) => ({ id, alive: true }));
@@ -387,9 +421,10 @@ export class LeaderDetail implements OnDestroy {
   readonly seq = computed(() => {
     const now = this.simT();
     const t0 = this.seqT0();
-    const end = this.seqEnd() ?? now;
-    const k = Math.min(SEQ_K, SEQ_AVAIL / Math.max(1, end - t0));
-    const y = (t: number) => SEQ_TOP + (t - t0) * k;
+    // sin elección en curso (ni terminada), el eje llega hasta el último evento y no crece solo
+    const end = this.seqEnd() ?? (this.electing() ? now : Math.max(t0, ...this.hev().map((e) => e.t)) + 150);
+    const y = (t: number) => SEQ_TOP + (t - t0) * SEQ_K;
+    const h = Math.max(BODY_MIN_H, Math.ceil(y(end) + SEQ_BOT));
     const seen = new Set<string>();
     const msgs = this.hist().map((m) => {
       const tEnd = Math.min(now, m.t1);
@@ -412,7 +447,7 @@ export class LeaderDetail implements OnDestroy {
     const evs = this.hev()
       .filter((e) => e.t >= t0 && e.t <= end)
       .map((e) => ({ x: COLS[e.node], y: y(e.t), label: e.label, cls: e.cls }));
-    return { msgs, evs };
+    return { msgs, evs, h };
   });
 
   /** arranca un episodio nuevo en la secuencia (se conserva el evento que lo disparó) */
@@ -423,6 +458,7 @@ export class LeaderDetail implements OnDestroy {
     this.hist.set([]);
     this.seqT0.set(Math.min(now, ...kept.map((e) => e.t)) - 150);
     this.seqEnd.set(null);
+    this.stickSeq = true;
   }
 
   /** el eje de tiempo termina con la última entrega, no con el timeout que cierra la elección */
@@ -433,6 +469,16 @@ export class LeaderDetail implements OnDestroy {
 
   private note(node: number, label: string, cls: HEv['cls']): void {
     this.hev.update((es) => [...es, { node, t: this.simT(), label, cls }]);
+  }
+
+  setView(v: 'topo' | 'seq'): void {
+    this.stickSeq = true;
+    this.view.set(v);
+  }
+
+  onSeqScroll(): void {
+    const el = this.seqRef()?.nativeElement;
+    if (el) this.stickSeq = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
   }
 
   isAlive(id: number): boolean {
@@ -688,7 +734,7 @@ export class LeaderDetail implements OnDestroy {
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   private softReset(): void {
@@ -706,6 +752,7 @@ export class LeaderDetail implements OnDestroy {
     this.hev.set([]);
     this.seqT0.set(this.simT());
     this.seqEnd.set(null);
+    this.stickSeq = true;
   }
 
   reset(): void {

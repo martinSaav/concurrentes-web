@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 type PState = 'init' | 'ready' | 'committed' | 'aborted';
 type MsgType = 'PREPARE' | 'VOTE-YES' | 'VOTE-NO' | 'COMMIT' | 'ABORT' | 'ACK';
@@ -65,8 +66,13 @@ const NW = 124;
 const NH = 46;
 /** secuencia: una columna por nodo, el tiempo hacia abajo */
 const COLS = [96, 208, 320, 432];
-const SEQ_TOP = 58;
-const SEQ_AVAIL = 214;
+const SEQ_W = 480;
+const HEAD_H = 46; // la franja fija con los nodos
+/** alto visible del cuerpo; si la transacción dura más, se scrollea */
+const BODY_MIN_H = 244;
+const SEQ_TOP = 14;
+const SEQ_BOT = 16;
+/** px por ms, siempre la misma escala: una transacción larga se alarga hacia abajo, no se aplasta */
 const SEQ_K = 0.075;
 const FLIGHT = 900;
 
@@ -87,7 +93,7 @@ const KIND: Record<MsgType, string> = {
  */
 @Component({
   selector: 'app-twophase-detail',
-  imports: [Icon],
+  imports: [EventLog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -116,8 +122,8 @@ const KIND: Record<MsgType, string> = {
         <div class="stage">
           <div class="stage-top">
             <div class="tabs" role="tablist" aria-label="Vista">
-              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="view.set('topo')">Topología</button>
-              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="view.set('seq')">Secuencia</button>
+              <button type="button" role="tab" [class.on]="view() === 'topo'" [attr.aria-selected]="view() === 'topo'" (click)="setView('topo')">Topología</button>
+              <button type="button" role="tab" [class.on]="view() === 'seq'" [attr.aria-selected]="view() === 'seq'" (click)="setView('seq')">Secuencia</button>
             </div>
             <span [class]="'chip ' + phaseChip().cls">{{ phaseChip().text }}</span>
           </div>
@@ -143,7 +149,20 @@ const KIND: Record<MsgType, string> = {
                 }
               </svg>
             } @else {
-              <svg class="seq" viewBox="0 0 480 290">
+              <div class="seqwrap">
+              <!-- encabezados fijos: no se van al scrollear -->
+              <div class="seq-head">
+                <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + headH">
+                  @for (x of cols; track $index; let i = $index) {
+                    <line [attr.x1]="x" [attr.x2]="x" y1="38" [attr.y2]="headH" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                    <rect [attr.x]="x - 46" y="8" width="92" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
+                    <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t sm ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
+                  }
+                </svg>
+              </div>
+              <!-- el tiempo hacia abajo a escala fija: alto fijo con scroll, sigue a lo más nuevo -->
+              <div class="seq-body" #seqBody (scroll)="onSeqScroll()" [style.aspect-ratio]="seqW + ' / ' + bodyMinH">
+              <svg class="seq" [attr.viewBox]="'0 0 ' + seqW + ' ' + seq().h">
                 <defs>
                   @for (k of markerKinds; track k) {
                     <marker [attr.id]="'tp-' + k" orient="auto" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4">
@@ -152,13 +171,13 @@ const KIND: Record<MsgType, string> = {
                   }
                 </defs>
                 @for (x of cols; track $index; let i = $index) {
-                  <line [attr.x1]="x" [attr.x2]="x" y1="44" y2="284" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
+                  <line [attr.x1]="x" [attr.x2]="x" y1="0" [attr.y2]="seq().h" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
                 }
                 @for (b of seq().bars; track $index) {
                   <rect [attr.x]="b.x - 4" [attr.y]="b.y0" width="8" [attr.height]="b.h" rx="2" class="bar want" />
                 }
                 @if (seq().msgs.length === 0) {
-                  <text x="264" y="170" text-anchor="middle" class="seq-empty">Iniciá una transacción para verla en el tiempo.</text>
+                  <text x="264" [attr.y]="bodyMinH / 2" text-anchor="middle" class="seq-empty">Iniciá una transacción para verla en el tiempo.</text>
                 }
                 @for (m of seq().msgs; track $index) {
                   <line [attr.x1]="m.x1" [attr.y1]="m.y1" [attr.x2]="m.x2" [attr.y2]="m.y2" [attr.class]="'msg ' + m.cls"
@@ -171,11 +190,9 @@ const KIND: Record<MsgType, string> = {
                   <circle [attr.cx]="e.x" [attr.cy]="e.y" r="4" [attr.class]="'ev ' + e.cls" />
                   <text [attr.x]="e.x + (e.left ? -8 : 8)" [attr.y]="e.y + 4" [attr.text-anchor]="e.left ? 'end' : 'start'" [attr.class]="'ev-t ' + e.cls">{{ e.label }}</text>
                 }
-                @for (x of cols; track $index; let i = $index) {
-                  <rect [attr.x]="x - 46" y="8" width="92" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
-                  <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t sm ' + nodeSt(i)">{{ i === 0 ? 'Coordinador' : 'P' + i }}</text>
-                }
               </svg>
+              </div>
+              </div>
             }
           </div>
 
@@ -273,15 +290,12 @@ const KIND: Record<MsgType, string> = {
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Probá primero la transacción feliz. Después: un participante que vota NO, uno caído,
           y el gran final: el coordinador que muere tras los votos.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -294,6 +308,11 @@ const KIND: Record<MsgType, string> = {
     .tabs button.on { color: var(--text); border-bottom-color: var(--st-act); }
     .scroll { flex: 1; display: flex; align-items: center; }
     .topo, .seq { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; }
+    .seqwrap { width: 100%; max-width: 500px; margin: 0 auto; }
+    /* mismo canal de scrollbar arriba y abajo para que las columnas queden alineadas */
+    .seq-head, .seq-body { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #3a4554 transparent; }
+    .seq-head { overflow: hidden; }
+    .seq-body { overflow-x: hidden; overflow-y: auto; }
     .seg button.on.bad { background: var(--st-dead); color: #fff; }
 
     svg text { paint-order: stroke; stroke: var(--w-stage); stroke-width: 3px; stroke-linejoin: round; }
@@ -383,7 +402,7 @@ const KIND: Record<MsgType, string> = {
       .board { flex-direction: column; }
       .side { width: 100%; }
       .scroll { overflow-x: auto; }
-      .topo, .seq { min-width: 440px; }
+      .topo, .seqwrap { min-width: 440px; }
       .notes { grid-template-columns: 1fr; }
     }
   `,
@@ -403,6 +422,10 @@ export class TwophaseDetail implements OnDestroy {
     abort: '#ef5350',
     lost: '#ef5350',
   };
+
+  readonly seqW = SEQ_W;
+  readonly headH = HEAD_H;
+  readonly bodyMinH = BODY_MIN_H;
 
   readonly view = signal<'topo' | 'seq'>('topo');
   readonly running = signal(false);
@@ -429,8 +452,19 @@ export class TwophaseDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
   private msgSeq = 0;
+  /** el diagrama de secuencia sigue a lo más nuevo, salvo que hayas subido a mirar */
+  private stickSeq = true;
+  private readonly seqRef = viewChild<ElementRef<HTMLDivElement>>('seqBody');
 
-  readonly lastEvents = computed(() => this.events().slice(-3));
+  constructor() {
+    afterRenderEffect(() => {
+      this.seq();
+      // seqRef cambia al abrir la pestaña: arranca mostrando lo más nuevo
+      const body = this.seqRef()?.nativeElement;
+      if (body && this.stickSeq) body.scrollTop = body.scrollHeight;
+    });
+  }
+
   readonly aliveParts = computed(() => this.parts().filter((p) => p.alive).length);
   readonly votesIn = computed(() => {
     this._votesTick(); // dependencia reactiva: votes es un campo plano
@@ -457,8 +491,8 @@ export class TwophaseDetail implements OnDestroy {
     const idle = this.wires().length === 0;
     const last = Math.max(t0, ...hist.map((m) => m.t1), ...this.hev().map((e) => e.t));
     const end = idle ? Math.min(now, last) + 150 : now;
-    const k = Math.min(SEQ_K, SEQ_AVAIL / Math.max(1, end - t0));
-    const y = (t: number) => SEQ_TOP + (t - t0) * k;
+    const y = (t: number) => SEQ_TOP + (t - t0) * SEQ_K;
+    const h = Math.max(BODY_MIN_H, Math.ceil(y(end) + SEQ_BOT));
     const seen = new Set<string>();
     const msgs = hist.map((m) => {
       const tEnd = Math.min(now, m.t1);
@@ -489,7 +523,7 @@ export class TwophaseDetail implements OnDestroy {
       const y0 = y(b.t0);
       return { x: COLS[b.node], y0, h: Math.max(2, y(b.t1 ?? end) - y0) };
     });
-    return { msgs, evs, bars };
+    return { msgs, evs, bars, h };
   });
 
   private fresh(): Part[] {
@@ -547,6 +581,16 @@ export class TwophaseDetail implements OnDestroy {
     this.hbars.update((bs) => bs.map((b) => (b.node === node && b.t1 === null ? { ...b, t1: t } : b)));
   }
 
+  setView(v: 'topo' | 'seq'): void {
+    this.stickSeq = true;
+    this.view.set(v);
+  }
+
+  onSeqScroll(): void {
+    const el = this.seqRef()?.nativeElement;
+    if (el) this.stickSeq = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
+  }
+
   toggleVote(id: number): void {
     const ps = this.parts().map((p) => (p.id === id ? { ...p, voteNo: !p.voteNo } : p));
     this.parts.set(ps);
@@ -573,6 +617,7 @@ export class TwophaseDetail implements OnDestroy {
     this.hbars.set([]);
     this.hev.update((es) => es.filter((e) => e.t >= now - 1));
     this.seqT0.set(now - 120);
+    this.stickSeq = true;
     // limpiar la transacción anterior
     this.parts.update((ps) => ps.map((p) => ({ ...p, state: 'init' as PState, log: [] })));
     this.coordLog.set(['begin']);
@@ -754,7 +799,7 @@ export class TwophaseDetail implements OnDestroy {
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {
@@ -772,6 +817,7 @@ export class TwophaseDetail implements OnDestroy {
     this.hev.set([]);
     this.hbars.set([]);
     this.seqT0.set(this.simT());
+    this.stickSeq = true;
     this.votes = {};
     this._votesTick.update((v) => v + 1);
     this.acks = 0;
