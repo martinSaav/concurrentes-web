@@ -23,13 +23,13 @@ export abstract class SteppedAnim {
   readonly playing = signal(false);
   readonly finished = signal(false);
   readonly speed = signal(1);
-  protected readonly t = signal(0); // ms dentro del paso actual
+  protected readonly elapsed = signal(0); // ms dentro del paso actual
 
   /** progreso del viaje del paso actual: 0..1 */
   readonly progress = computed(() => {
     const i = this.index();
     if (i < 0) return 0;
-    return Math.min(this.t() / this.stepTravel(i), 1);
+    return Math.min(this.elapsed() / this.stepTravel(i), 1);
   });
 
   private rafId = 0;
@@ -43,10 +43,10 @@ export abstract class SteppedAnim {
     if (this.finished()) this.resetState();
     if (this.index() < 0) {
       this.index.set(0);
-      this.t.set(0);
+      this.elapsed.set(0);
     } else {
       const i = this.index();
-      if (this.t() >= this.stepTravel(i) + this.stepDwell(i)) this.advance();
+      if (this.elapsed() >= this.stepTravel(i) + this.stepDwell(i)) this.advance();
     }
     this.playing.set(true);
     this.lastTs = performance.now();
@@ -68,7 +68,7 @@ export abstract class SteppedAnim {
     } else {
       this.index.update((i) => i + 1);
     }
-    this.t.set(this.stepTravel(this.index()));
+    this.elapsed.set(this.stepTravel(this.index()));
   }
 
   prev(): void {
@@ -82,14 +82,14 @@ export abstract class SteppedAnim {
     } else {
       this.index.update((i) => i - 1);
     }
-    this.t.set(this.stepTravel(this.index()));
+    this.elapsed.set(this.stepTravel(this.index()));
   }
 
   jump(i: number): void {
     this.pause();
     this.finished.set(false);
     this.index.set(i);
-    this.t.set(this.stepTravel(i));
+    this.elapsed.set(this.stepTravel(i));
   }
 
   reset(): void {
@@ -104,7 +104,7 @@ export abstract class SteppedAnim {
     this.pause();
     this.finished.set(false);
     this.index.set(-1);
-    this.t.set(0);
+    this.elapsed.set(0);
   }
 
   private advance(): void {
@@ -113,7 +113,7 @@ export abstract class SteppedAnim {
       this.pause();
     } else {
       this.index.update((i) => i + 1);
-      this.t.set(0);
+      this.elapsed.set(0);
     }
   }
 
@@ -123,12 +123,12 @@ export abstract class SteppedAnim {
     this.lastTs = now;
     const i = this.index();
     const total = this.stepTravel(i) + this.stepDwell(i);
-    const nt = this.t() + dt;
+    const nt = this.elapsed() + dt;
     if (nt >= total) {
       this.advance();
       if (!this.playing()) return;
     } else {
-      this.t.set(nt);
+      this.elapsed.set(nt);
     }
     this.rafId = requestAnimationFrame(this.tick);
   };

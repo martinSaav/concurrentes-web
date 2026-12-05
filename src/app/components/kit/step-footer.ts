@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { SteppedAnim } from '../detail/stepped';
+import { injectText } from '../../i18n';
+import { COMMON_EN, COMMON_ES } from './text';
 
 /**
  * Pie de las animaciones paso a paso: la explicación del paso actual y un punto por
@@ -15,13 +17,13 @@ import { SteppedAnim } from '../detail/stepped';
         <span class="stepno">{{ anim().index() + 1 }}/{{ total() }}</span>
       }
       @if (anim().finished()) {
-        <span class="stepno" [class.ok]="!bad()" [class.fail]="bad()">fin</span>
+        <span class="stepno" [class.ok]="!bad()" [class.fail]="bad()">{{ t().end }}</span>
       }
       <span class="status-text" [innerHTML]="msg()"></span>
     </div>
     <div class="dots">
       @for (i of range(); track i) {
-        <button type="button" class="dot" [attr.aria-label]="'Ir al paso ' + (i + 1)"
+        <button type="button" class="dot" [attr.aria-label]="t().goToStep(i + 1)"
                 [class.past]="i < anim().index() || anim().finished()"
                 [class.now]="i === anim().index() && !anim().finished()"
                 (click)="anim().jump(i)"></button>
@@ -35,6 +37,7 @@ export class StepFooter {
   readonly msg = input.required<string>();
   /** el escenario terminó mal (por ejemplo, nadie pudo entrar): el pie se pinta de rojo */
   readonly bad = input(false);
+  readonly t = injectText(COMMON_ES, COMMON_EN);
 
   readonly range = computed(() => Array.from({ length: this.total() }, (_, i) => i));
 }
