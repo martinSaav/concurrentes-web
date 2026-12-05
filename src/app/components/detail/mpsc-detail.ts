@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Producer {
   id: number;
@@ -10,12 +11,11 @@ interface Producer {
 }
 
 interface Item {
-  emoji: string;
+  /** número de mensaje (m1, m2, …) */
+  n: number;
   from: number;
 }
 
-const EMOJIS = ['📦', '📨', '🧮', '🎁', '🔧', '🍕'];
-const COLORS = ['#58a6ff', '#7ee787', '#a78bfa'];
 const CAP = 3;
 
 /**
@@ -25,32 +25,36 @@ const CAP = 3;
  */
 @Component({
   selector: 'app-mpsc-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">📬 Canal mpsc: múltiples productores, un consumidor</div>
+          <div class="title">Canal mpsc: múltiples productores, un consumidor</div>
           <div class="caption">
             Click en un productor para <strong>dropear su Sender</strong>. ¿Qué pasa cuando caen los tres?
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <button class="ctl" [class.on]="bounded()" (click)="toggleBounded()">
-            {{ bounded() ? 'sync_channel(' + cap + ') ON' : 'probar canal acotado' }}
+          <button type="button" class="btn primary" (click)="toggleRun()" [disabled]="consumerDone()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
           </button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <div class="seg" role="group" aria-label="Tipo de canal">
+            <button type="button" [class.on]="!bounded()" [attr.aria-pressed]="!bounded()" (click)="bounded() && toggleBounded()">channel()</button>
+            <button type="button" [class.on]="bounded()" [attr.aria-pressed]="bounded()" (click)="!bounded() && toggleBounded()">sync_channel({{ cap }})</button>
+          </div>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="sliders">
         <label>
-          🏭 velocidad productores
+          velocidad productores
           <input type="range" min="1" max="10" [value]="prodSpeed()" (input)="setProdSpeed($event)" />
         </label>
         <label>
-          📥 velocidad consumidor
+          velocidad consumidor
           <input type="range" min="1" max="10" [value]="consSpeed()" (input)="setConsSpeed($event)" />
         </label>
       </div>
@@ -59,22 +63,21 @@ const CAP = 3;
         <!-- productores -->
         <div class="col">
           @for (p of producers(); track p.id) {
-            <button class="prod" [style.--tc]="colors[p.id]" [class.dead]="!p.alive"
-                    [class.blocked]="p.blocked" (click)="dropProducer(p.id)">
-              <div class="p-head">
-                <span class="p-name">🏭 P{{ p.id + 1 }}</span>
-                <span class="p-state">
-                  @if (!p.alive) { 💀 Sender dropeado }
-                  @else if (p.blocked) { ⛔ canal lleno }
-                  @else { tx.send(…) · {{ p.sent }} }
-                </span>
+            <button type="button" class="agent prod" [attr.data-st]="prodCls(p)" [disabled]="!p.alive"
+                    [attr.aria-label]="'Dropear el Sender de P' + (p.id + 1)" (click)="dropProducer(p.id)">
+              <div class="a-head">
+                <span class="a-name">P{{ p.id + 1 }}</span>
+                <span [class]="'chip ' + prodCls(p)">{{ prodLabel(p) }}</span>
               </div>
-              @if (p.alive) {
-                <div class="bar-track">
+              <div class="a-state">
+                @if (!p.alive) { Sender dropeado } @else if (p.blocked) { send() bloqueado: canal lleno } @else { tx.send(…) · enviados {{ p.sent }} }
+              </div>
+              <div class="bar-track">
+                @if (p.alive) {
                   <div class="bar" [class.blockbar]="p.blocked"
                        [style.width.%]="p.blocked ? 100 : (p.t / p.dur) * 100"></div>
-                </div>
-              }
+                }
+              </div>
             </button>
           }
         </div>
@@ -86,33 +89,35 @@ const CAP = 3;
           </div>
           <div class="chan-body">
             @if (queue().length === 0) {
-              <span class="chan-empty">{{ channelClosed() ? '⛔ cerrado' : 'vacío' }}</span>
+              @if (channelClosed()) { <span class="chip dead">CERRADO</span> } @else if (!bounded()) { <span class="chan-empty">vacío</span> }
             }
-            @for (it of queue(); track $index) {
-              <span class="item" [style.border-color]="colors[it.from]">{{ it.emoji }}</span>
+            @for (it of queue(); track it.n) {
+              <span class="item"><b>m{{ it.n }}</b><small>P{{ it.from + 1 }}</small></span>
+            }
+            @if (bounded()) {
+              @for (s of freeSlots(); track $index) { <span class="item free"></span> }
             }
           </div>
           <div class="chan-note">
-            los ítems <strong>se mueven</strong> (ownership): el productor ya no los puede tocar
+            los mensajes <strong>se mueven</strong> (ownership): el productor ya no los puede tocar
           </div>
         </div>
 
         <!-- consumidor -->
         <div class="col">
-          <div class="cons" [class.done]="consumerDone()">
-            <div class="p-head">
-              <span class="p-name">📥 Consumidor</span>
-              <span class="p-state">
-                @if (consumerDone()) { ✔ terminó }
-                @else if (processing()) { procesando {{ processing()!.emoji }} }
-                @else { rx.recv() — bloqueado }
-              </span>
+          <div class="agent" [attr.data-st]="consCls()">
+            <div class="a-head">
+              <span class="a-name">Consumidor</span>
+              <span [class]="'chip ' + consCls()">{{ consLabel() }}</span>
             </div>
-            @if (processing()) {
-              <div class="bar-track">
-                <div class="bar consbar" [style.width.%]="(consT() / consDur()) * 100"></div>
-              </div>
-            }
+            <div class="a-state">
+              @if (consumerDone()) { recv() devolvió Err } @else if (processing(); as it) { procesando m{{ it.n }} (de P{{ it.from + 1 }}) } @else { rx.recv() bloqueado: canal vacío }
+            </div>
+            <div class="bar-track">
+              @if (processing()) {
+                <div class="bar" [style.width.%]="(consT() / consDur()) * 100"></div>
+              }
+            </div>
             <div class="cons-count">recibidos: <strong>{{ received() }}</strong></div>
           </div>
           @if (consumerDone()) {
@@ -124,9 +129,9 @@ const CAP = 3;
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
+      <div class="status" [class.idle]="events().length === 0" [class.done]="consumerDone()">
         @if (events().length === 0) {
-          Presioná ▶. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único —
+          Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único —
           por eso "mpsc". Después probá dropear productores de a uno.
         }
         @for (e of lastEvents(); track $index) {
@@ -136,51 +141,42 @@ const CAP = 3;
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .ctl.on { background: #f68c1f; border-color: #f68c1f; color: #0d1117; font-weight: 700; }
-
     .sliders { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
     .sliders label { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--text-dim); }
-    .sliders input { accent-color: var(--accent); width: 140px; }
+    .sliders input { accent-color: var(--st-act); width: 140px; }
 
     .board { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 12px; align-items: start; }
     .col { display: flex; flex-direction: column; gap: 8px; }
-    .prod { text-align: left; background: #10151f; border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 9px; padding: 8px 10px; cursor: pointer; color: var(--text); width: 100%; }
-    .prod:hover:not(.dead) { border-color: #ef5350; }
-    .prod.dead { opacity: 0.45; cursor: default; }
-    .prod.blocked { border-color: #ef535066; }
-    .p-head { display: flex; justify-content: space-between; gap: 6px; font-size: 0.78rem; margin-bottom: 5px; flex-wrap: wrap; }
-    .p-name { font-weight: 800; }
-    .p-state { color: var(--text-dim); font-size: 0.7rem; font-family: Consolas, monospace; }
-    .bar-track { height: 6px; background: #0b0f19; border-radius: 4px; overflow: hidden; }
-    .bar { height: 100%; background: var(--tc, #58a6ff); }
-    .bar.blockbar { background: repeating-linear-gradient(45deg, #3a2224, #3a2224 6px, #55282b 6px, #55282b 12px); }
-    .bar.consbar { background: #ffab70; }
+    .agent { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 10px; color: var(--text); }
+    .agent[data-st='want'] { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .agent[data-st='act'] { border-color: var(--st-act); background: var(--st-act-bg); }
+    .agent[data-st='dead'] { border-color: var(--st-dead); border-style: dashed; opacity: 0.6; }
+    .agent[data-st='ok'] { border-color: var(--st-ok); background: var(--st-ok-bg); }
+    .prod { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+    .prod:hover:not(:disabled) { border-color: var(--st-dead); }
+    .prod:disabled { cursor: default; }
+    .a-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.78rem; margin-bottom: 4px; }
+    .a-name { font-weight: 800; }
+    .a-state { color: var(--text-dim); font-size: 0.7rem; font-family: Consolas, monospace; margin-bottom: 6px; min-height: 1.1em; }
+    .bar-track { height: 6px; background: var(--w-stage); border-radius: 4px; overflow: hidden; }
+    .bar { height: 100%; background: var(--st-act); }
+    .bar.blockbar { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 6px, #5a4416 6px, #5a4416 12px); }
 
-    .chan { background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 130px; }
-    .chan.closed { border-color: #ef535088; }
-    .chan-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 1px; color: #5c6a8e; font-weight: 700; text-align: center; }
-    .chan-body { display: flex; gap: 5px; align-items: center; justify-content: flex-start; flex-wrap: wrap; min-height: 44px; }
-    .chan-empty { color: #5c6a8e; font-style: italic; font-size: 0.8rem; margin: 0 auto; }
-    .item { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: #0b0f19; border: 2px solid; border-radius: 8px; font-size: 1.1rem; }
-    .chan-note { font-size: 0.68rem; color: #5c6a8e; text-align: center; }
-    .chan-note strong { color: #8b95b5; }
+    .chan { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 130px; }
+    .chan.closed { border-color: var(--st-dead); border-style: dashed; }
+    .chan-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 1px; color: var(--st-idle); font-weight: 700; text-align: center; }
+    .chan-body { display: flex; gap: 5px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 44px; }
+    .chan-empty { color: var(--st-idle); font-style: italic; font-size: 0.8rem; }
+    .item { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 40px; height: 40px; background: var(--w-card); border: 1.5px solid #e6edf3; border-radius: 8px; font-family: Consolas, monospace; line-height: 1.1; }
+    .item b { font-size: 0.8rem; color: #e6edf3; }
+    .item small { font-size: 0.6rem; color: var(--st-idle); }
+    .item.free { border: 1.5px dashed var(--st-idle); background: transparent; opacity: 0.55; }
+    .chan-note { font-size: 0.68rem; color: var(--st-idle); text-align: center; }
+    .chan-note strong { color: var(--text-dim); }
 
-    .cons { background: #10151f; border: 1px solid var(--border); border-left: 4px solid #ffab70; border-radius: 9px; padding: 8px 10px; }
-    .cons.done { border-color: #2ea043; }
     .cons-count { margin-top: 6px; font-size: 0.74rem; color: var(--text-dim); }
     .cons-count strong { color: var(--text); font-family: Consolas, monospace; }
-    .err-box { background: rgba(46, 160, 67, 0.08); border: 1px solid #2ea04366; border-radius: 9px; padding: 8px 10px; font-size: 0.74rem; line-height: 1.5; color: var(--text-dim); }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
+    .err-box { background: var(--st-ok-bg); border: 1px solid var(--st-ok); border-radius: 9px; padding: 8px 10px; font-size: 0.74rem; line-height: 1.5; color: var(--text-dim); }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -188,7 +184,6 @@ const CAP = 3;
   `,
 })
 export class MpscDetail implements OnDestroy {
-  readonly colors = COLORS;
   readonly cap = CAP;
 
   readonly running = signal(false);
@@ -206,6 +201,20 @@ export class MpscDetail implements OnDestroy {
 
   readonly channelClosed = computed(() => this.producers().every((p) => !p.alive));
   readonly lastEvents = computed(() => this.events().slice(-3));
+  readonly freeSlots = computed(() => Array.from({ length: Math.max(0, CAP - this.queue().length) }));
+  readonly consCls = computed(() =>
+    this.consumerDone() ? 'ok' : !this.running() ? 'idle' : this.processing() ? 'act' : 'want',
+  );
+  readonly consLabel = computed(() =>
+    this.consumerDone() ? 'TERMINÓ' : !this.running() ? 'EN PAUSA' : this.processing() ? 'PROCESANDO' : 'ESPERANDO',
+  );
+
+  prodCls(p: Producer): string {
+    return !p.alive ? 'dead' : p.blocked ? 'want' : this.running() ? 'act' : 'idle';
+  }
+  prodLabel(p: Producer): string {
+    return !p.alive ? 'DROPEADO' : p.blocked ? 'BLOQUEADO' : this.running() ? 'PRODUCIENDO' : 'EN PAUSA';
+  }
 
   private rafId = 0;
   private lastTs = 0;
@@ -240,8 +249,8 @@ export class MpscDetail implements OnDestroy {
     this.bounded.update((v) => !v);
     this.logEv(
       this.bounded()
-        ? `📏 Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`
-        : '♾ Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
+        ? `Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`
+        : 'Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
     );
   }
 
@@ -253,8 +262,8 @@ export class MpscDetail implements OnDestroy {
     const left = ps.filter((p) => p.alive).length;
     this.logEv(
       left > 0
-        ? `💀 P${id + 1} dropea su <code>Sender</code>. Quedan ${left} — el canal sigue abierto.`
-        : `💀 P${id + 1} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
+        ? `P${id + 1} dropea su <code>Sender</code>. Quedan ${left} — el canal sigue abierto.`
+        : `P${id + 1} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
     );
   }
 
@@ -287,7 +296,7 @@ export class MpscDetail implements OnDestroy {
             this.logEv(`P${p.id + 1} quiere mandar pero el canal está lleno → <code>send()</code> lo bloquea.`);
           }
         } else {
-          const item: Item = { emoji: EMOJIS[this.seq++ % EMOJIS.length], from: p.id };
+          const item: Item = { n: ++this.seq, from: p.id };
           this.queue.update((q) => [...q, item]);
           p.sent++;
           p.blocked = false;
@@ -320,7 +329,7 @@ export class MpscDetail implements OnDestroy {
           this.consumerDone.set(true);
           this.running.set(false);
           this.logEv(
-            `🏁 <code>rx.recv()</code> devolvió <code>Err</code>: canal cerrado y vacío. El consumidor procesó <strong>${this.received()}</strong> mensajes y termina limpiamente.`,
+            `<code>rx.recv()</code> devolvió <code>Err</code>: canal cerrado y vacío. El consumidor procesó <strong>${this.received()}</strong> mensajes y termina limpiamente.`,
           );
           return;
         }
