@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { SECTIONS } from '../data/content';
+import { I18n } from '../i18n';
 import { RaceDetail } from '../components/detail/race-detail';
 import { MutexDetail } from '../components/detail/mutex-detail';
 import { SemDetail } from '../components/detail/sem-detail';
@@ -227,19 +227,19 @@ import { QuizDetail } from '../components/detail/quiz-detail';
           @if (prev(); as p) {
             <a class="pg" [routerLink]="['/s', p.slug]">← {{ p.icon }} {{ p.short }}</a>
           } @else {
-            <a class="pg" routerLink="/">← 🏠 Inicio</a>
+            <a class="pg" routerLink="/">← 🏠 {{ t().home }}</a>
           }
           @if (next(); as n) {
             <a class="pg next" [routerLink]="['/s', n.slug]">{{ n.icon }} {{ n.short }} →</a>
           } @else {
-            <a class="pg next" routerLink="/">🏠 Inicio →</a>
+            <a class="pg next" routerLink="/">🏠 {{ t().home }} →</a>
           }
         </nav>
       </div>
     } @else {
       <div class="page">
-        <h1>Sección no encontrada</h1>
-        <p><a routerLink="/">Volver al inicio</a></p>
+        <h1>{{ t().notFound }}</h1>
+        <p><a routerLink="/">{{ t().back }}</a></p>
       </div>
     }
   `,
@@ -319,15 +319,24 @@ export class SectionPage {
   // route param binding (withComponentInputBinding)
   readonly slug = input.required<string>();
 
-  readonly section = computed(() => SECTIONS.find((s) => s.slug === this.slug()));
+  private readonly i18n = inject(I18n);
+  readonly t = computed(() =>
+    this.i18n.lang() === 'en'
+      ? { home: 'Home', notFound: 'Section not found', back: 'Back to home' }
+      : { home: 'Inicio', notFound: 'Sección no encontrada', back: 'Volver al inicio' },
+  );
+
+  readonly section = computed(() => this.i18n.sections().find((s) => s.slug === this.slug()));
 
   readonly prev = computed(() => {
-    const i = SECTIONS.findIndex((s) => s.slug === this.slug());
-    return i > 0 ? SECTIONS[i - 1] : null;
+    const all = this.i18n.sections();
+    const i = all.findIndex((s) => s.slug === this.slug());
+    return i > 0 ? all[i - 1] : null;
   });
 
   readonly next = computed(() => {
-    const i = SECTIONS.findIndex((s) => s.slug === this.slug());
-    return i >= 0 && i < SECTIONS.length - 1 ? SECTIONS[i + 1] : null;
+    const all = this.i18n.sections();
+    const i = all.findIndex((s) => s.slug === this.slug());
+    return i >= 0 && i < all.length - 1 ? all[i + 1] : null;
   });
 }

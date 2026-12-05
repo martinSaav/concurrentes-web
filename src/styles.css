@@ -83,6 +83,8 @@ code {
   font-weight: 700;
   color: var(--red);
 }
+:root:lang(en) .topic-body .tip::before { content: '🎯 Key point: '; }
+:root:lang(en) .topic-body .warn::before { content: '⚠️ Pitfall: '; }
 
 .topic-body .rust {
   display: block;

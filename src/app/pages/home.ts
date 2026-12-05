@@ -1,6 +1,32 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { SECTIONS } from '../data/content';
+import { Section } from '../data/content';
+import { I18n } from '../i18n';
+
+const ES = {
+  tag: 'Técnicas de Programación Concurrente · FIUBA · Resumen interactivo',
+  title: 'Concurrencia',
+  titleHi: 'sin miedo',
+  sub:
+    'El resumen completo de la materia — de los hilos y locks a los sistemas distribuidos, en Rust — con ' +
+    '<strong>simulaciones interactivas</strong>: carreras de datos, semáforos, filósofos comensales, actores, ' +
+    'elección de líder y two-phase commit.',
+  all: 'Todas las secciones',
+  topics: (n: number) => `${n} tema${n === 1 ? '' : 's'}`,
+  anims: (n: number) => `${n} animación${n > 1 ? 'es' : ''}`,
+};
+const EN: typeof ES = {
+  tag: 'Concurrent Programming Techniques · FIUBA · Interactive summary',
+  title: 'Fearless',
+  titleHi: 'concurrency',
+  sub:
+    'The whole course in one place — from threads and locks to distributed systems, in Rust — with ' +
+    '<strong>interactive simulations</strong>: data races, semaphores, dining philosophers, actors, ' +
+    'leader election and two-phase commit.',
+  all: 'All sections',
+  topics: (n: number) => `${n} topic${n === 1 ? '' : 's'}`,
+  anims: (n: number) => `${n} animation${n > 1 ? 's' : ''}`,
+};
 
 @Component({
   selector: 'app-home',
@@ -8,15 +34,11 @@ import { SECTIONS } from '../data/content';
   imports: [RouterLink],
   template: `
     <div class="hero">
-      <div class="hero-tag">Técnicas de Programación Concurrente · FIUBA · Resumen interactivo</div>
-      <h1>Concurrencia <span class="grad">sin miedo</span></h1>
-      <p class="sub">
-        El resumen completo de la materia — de los hilos y locks a los sistemas distribuidos,
-        en Rust — con <strong>simulaciones interactivas</strong>: carreras de datos, semáforos,
-        filósofos comensales, actores, elección de líder y two-phase commit.
-      </p>
+      <div class="hero-tag">{{ t().tag }}</div>
+      <h1>{{ t().title }} <span class="grad">{{ t().titleHi }}</span></h1>
+      <p class="sub" [innerHTML]="t().sub"></p>
       <div class="stack">
-        @for (s of sections; track s.slug) {
+        @for (s of sections(); track s.slug) {
           <a class="layer" [routerLink]="['/s', s.slug]" [style.--c]="s.color">
             <span class="icon">{{ s.icon }}</span>
             <span class="name">{{ s.title }}</span>
@@ -26,9 +48,9 @@ import { SECTIONS } from '../data/content';
       </div>
     </div>
 
-    <h2 class="grid-title">Todas las secciones</h2>
+    <h2 class="grid-title">{{ t().all }}</h2>
     <div class="grid">
-      @for (s of sections; track s.slug) {
+      @for (s of sections(); track s.slug) {
         <a class="card" [routerLink]="['/s', s.slug]" [style.--c]="s.color">
           <div class="card-top">
             <span class="card-icon">{{ s.icon }}</span>
@@ -37,9 +59,9 @@ import { SECTIONS } from '../data/content';
           <div class="card-title">{{ s.title }}</div>
           <div class="card-tag">{{ s.tagline }}</div>
           <div class="card-meta">
-            {{ s.topics.length }} tema{{ s.topics.length === 1 ? '' : 's' }}
-            @if (animCount(s.slug); as n) {
-              · {{ n }} animación{{ n > 1 ? 'es' : '' }} ▶
+            {{ t().topics(s.topics.length) }}
+            @if (animCount(s); as n) {
+              · {{ t().anims(n) }} ▶
             }
           </div>
         </a>
@@ -132,10 +154,11 @@ import { SECTIONS } from '../data/content';
   `,
 })
 export class Home {
-  readonly sections = SECTIONS;
+  private readonly i18n = inject(I18n);
+  readonly sections = this.i18n.sections;
+  readonly t = computed(() => (this.i18n.lang() === 'en' ? EN : ES));
 
-  animCount(slug: string): number {
-    const s = SECTIONS.find((x) => x.slug === slug)!;
+  animCount(s: Section): number {
     return s.topics.filter((t) => t.widget).length;
   }
 }
