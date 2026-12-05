@@ -4,12 +4,17 @@
       <span class="logo">🦀</span>
       <span class="brand-txt">
         <strong>Concurrentes</strong>
-        <small>TPC interactivo</small>
+        <small>{{ t().sub }}</small>
       </span>
     </a>
 
     <div class="side-search">
       <app-search />
+    </div>
+
+    <div class="lang" role="group" [attr.aria-label]="t().langLabel">
+      <button type="button" [class.on]="lang() === 'es'" [attr.aria-pressed]="lang() === 'es'" (click)="setLang('es')" lang="es" title="Castellano">ES</button>
+      <button type="button" [class.on]="lang() === 'en'" [attr.aria-pressed]="lang() === 'en'" (click)="setLang('en')" lang="en" title="English">EN</button>
     </div>
 
     <nav class="nav">
@@ -20,9 +25,9 @@
         class="nav-item"
         (click)="closeMenu()"
       >
-        <span class="nav-icon">🏠</span> Inicio
+        <span class="nav-icon">🏠</span> {{ t().home }}
       </a>
-      @for (s of sections; track s.slug) {
+      @for (s of sections(); track s.slug) {
         <a
           [routerLink]="['/s', s.slug]"
           routerLinkActive="active"
@@ -36,10 +41,10 @@
       }
     </nav>
 
-    <div class="side-foot">Técnicas de Programación Concurrente · FIUBA</div>
+    <div class="side-foot">{{ t().foot }}</div>
   </aside>
 
-  <button class="burger" (click)="toggleMenu()" aria-label="Menú">
+  <button class="burger" (click)="toggleMenu()" [attr.aria-label]="t().menu">
     {{ menuOpen() ? '✕' : '☰' }}
   </button>
 

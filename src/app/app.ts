@@ -1,7 +1,31 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Meta, Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { SECTIONS } from './data/content';
+import { filter, map } from 'rxjs';
 import { Search } from './components/search';
+import { I18n, Lang } from './i18n';
+
+const ES = {
+  sub: 'TPC interactivo',
+  home: 'Inicio',
+  foot: 'Técnicas de Programación Concurrente · FIUBA',
+  menu: 'Menú',
+  langLabel: 'Idioma',
+  homeTitle: 'Concurrentes — TPC interactivo',
+  description:
+    'Resumen interactivo de Técnicas de Programación Concurrente (FIUBA): hilos, locks, semáforos, redes de Petri, actores, async y sistemas distribuidos en Rust, con simulaciones paso a paso, buscador y quiz.',
+};
+const EN: typeof ES = {
+  sub: 'Interactive TPC',
+  home: 'Home',
+  foot: 'Concurrent Programming Techniques · FIUBA',
+  menu: 'Menu',
+  langLabel: 'Language',
+  homeTitle: 'Concurrentes — Interactive TPC',
+  description:
+    'Interactive summary of Concurrent Programming Techniques (FIUBA): threads, locks, semaphores, Petri nets, actors, async and distributed systems in Rust, with step-by-step simulations, search and a quiz.',
+};
 
 @Component({
   selector: 'app-root',
@@ -11,14 +35,41 @@ import { Search } from './components/search';
   styleUrl: './app.css',
 })
 export class App {
-  readonly sections = SECTIONS;
+  private readonly i18n = inject(I18n);
+  private readonly router = inject(Router);
+
+  readonly lang = this.i18n.lang;
+  readonly sections = this.i18n.sections;
+  readonly t = computed(() => (this.lang() === 'en' ? EN : ES));
   readonly menuOpen = signal(false);
+
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map((e) => e.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
 
   constructor() {
     // en móvil, cualquier navegación (por ejemplo, un resultado del buscador) cierra el menú
-    inject(Router).events.subscribe((e) => {
+    this.router.events.subscribe((e) => {
       if (e instanceof NavigationEnd) this.closeMenu();
     });
+
+    // título de la pestaña y descripción según la sección y el idioma
+    const title = inject(Title);
+    const meta = inject(Meta);
+    effect(() => {
+      const slug = /^\/s\/([^/?#]+)/.exec(this.url())?.[1];
+      const s = slug ? this.sections().find((x) => x.slug === slug) : undefined;
+      title.setTitle(s ? `${s.icon} ${s.title} — Concurrentes` : this.t().homeTitle);
+      meta.updateTag({ name: 'description', content: this.t().description });
+    });
+  }
+
+  setLang(l: Lang): void {
+    this.i18n.set(l);
   }
 
   toggleMenu(): void {
