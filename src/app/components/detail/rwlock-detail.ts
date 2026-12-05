@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
-type RState = 'idle' | 'waitR' | 'waitW' | 'read' | 'write';
+type RState = 'idle' | 'waitR' | 'waitW' | 'read' | 'write' | 'done';
 
 interface Th {
   id: number;
@@ -9,9 +10,12 @@ interface Th {
   t: number;
   dur: number;
   wait: number; // ms esperando (para detectar starvation)
+  left: number; // operaciones que le quedan en esta ronda
 }
 
 const NT = 6;
+/** operaciones (lecturas o escrituras) de cada hilo por ronda: después el widget se pausa solo */
+const ROUND = 4;
 
 /**
  * RwLock lectores-escritores: N lectores simultáneos XOR un escritor.
@@ -21,14 +25,14 @@ const NT = 6;
 @Component({
   selector: 'app-rwlock-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [EventLog, Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
           <div class="title">RwLock: muchos lectores O un escritor</div>
           <div class="caption">
-            Subí el % de lecturas con prioridad a lectores y mirá lo que le pasa al escritor.
+            Subí el % de lecturas con prioridad a lectores y mirá lo que le pasa al escritor. Cada hilo hace 4 operaciones y el widget se pausa.
           </div>
         </div>
         <div class="controls">
@@ -62,6 +66,7 @@ const NT = 6;
                 @case ('waitW') { <span class="chip want">ESPERA ESCRIBIR</span> }
                 @case ('read') { <span class="chip act">LEYENDO</span> }
                 @case ('write') { <span class="chip act">ESCRIBIENDO</span> }
+                @case ('done') { <span class="chip">LISTO</span> }
               }
               @if (th.state === 'waitR' || th.state === 'waitW') {
                 <span class="wait-ms">{{ (th.wait / 1000).toFixed(1) }}s</span>
@@ -123,14 +128,11 @@ const NT = 6;
         </div>
       }
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir. Regla: los lectores comparten (varios a la vez); el escritor exige el recurso vacío.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -191,7 +193,6 @@ export class RwlockDetail implements OnDestroy {
     this.threads().filter((t) => t.state === 'read').map((t) => t.id),
   );
   readonly writer = computed(() => this.threads().find((t) => t.state === 'write')?.id ?? null);
-  readonly lastEvents = computed(() => this.events().slice(-3));
   readonly starving = computed(
     () => this.threads().some((t) => t.state === 'waitW' && t.wait > 8000),
   );
@@ -217,6 +218,7 @@ export class RwlockDetail implements OnDestroy {
       t: 0,
       dur: 300 + Math.random() * 1400,
       wait: 0,
+      left: ROUND,
     }));
   }
 
@@ -239,6 +241,11 @@ export class RwlockDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      // la ronda anterior terminó: otra vuelta de ROUND operaciones por hilo
+      if (this.threads().every((t) => t.state === 'done')) {
+        this.threads.set(this.fresh());
+        this.logEv(`Otra ronda: cada hilo vuelve a hacer ${ROUND} operaciones.`);
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
@@ -277,7 +284,8 @@ export class RwlockDetail implements OnDestroy {
               this.writes.update((w) => w + 1);
               this.logEv(`H${th.id + 1} termina de <strong>escribir</strong> y libera el lock exclusivo.`);
             }
-            th.state = 'idle';
+            th.left--;
+            th.state = th.left > 0 ? 'idle' : 'done';
             th.t = 0;
             th.dur = 300 + Math.random() * 1400;
           }
@@ -315,11 +323,20 @@ export class RwlockDetail implements OnDestroy {
     this.maxReaders.update((m) => Math.max(m, nowReaders));
 
     this.threads.set(ths);
+    if (ths.every((t) => t.state === 'done')) {
+      this.running.set(false);
+      this.logEv(
+        `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo hizo sus ${ROUND} operaciones ` +
+          `(${this.reads()} lecturas, ${this.writes()} escrituras; la peor espera de un escritor fue ` +
+          `${(this.worstWait() / 1000).toFixed(1)} s). Reproducir arranca otra ronda.</span>`,
+      );
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {

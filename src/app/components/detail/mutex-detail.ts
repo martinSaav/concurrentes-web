@@ -1,7 +1,11 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
-type TState = 'think' | 'wait' | 'cs';
+type TState = 'think' | 'wait' | 'cs' | 'done';
+
+/** accesos a la sección crítica de cada hilo por ronda: después el widget se pausa solo */
+const ROUND = 2;
 
 interface Th {
   id: number;
@@ -10,6 +14,7 @@ interface Th {
   dur: number; // duración del estado actual
   snapshot: number | null; // valor leído al entrar a la CS
   waited: number; // ms acumulados esperando (para métricas)
+  left: number; // accesos que le quedan en esta ronda
 }
 
 
@@ -21,14 +26,14 @@ interface Th {
 @Component({
   selector: 'app-mutex-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [EventLog, Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
           <div class="title">Mutex en acción: 4 hilos, una sección crítica</div>
           <div class="caption">
-            Click en un hilo que está pensando para mandarlo ya a pedir el lock. Cambiá a "Sin mutex" y mirá el contador.
+            Cada hilo entra 2 veces a la sección crítica y el widget se pausa. Click en un hilo para mandarlo ya a pedir el lock. Cambiá a "Sin mutex" y mirá el contador.
           </div>
         </div>
         <div class="controls">
@@ -60,13 +65,14 @@ interface Th {
                     @case ('think') { <span class="chip">PENSANDO</span> }
                     @case ('wait') { <span class="chip want">BLOQUEADO</span> }
                     @case ('cs') { <span class="chip act">EN LA CS</span> }
+                    @case ('done') { <span class="chip">LISTO</span> }
                   }
                 </div>
                 <div class="bar-track">
                   <div
                     class="bar"
                     [class.waitbar]="th.state === 'wait'"
-                    [style.width.%]="th.state === 'wait' ? 100 : (th.t / th.dur) * 100"
+                    [style.width.%]="th.state === 'wait' ? 100 : th.state === 'done' ? 0 : (th.t / th.dur) * 100"
                   ></div>
                 </div>
               </button>
@@ -132,14 +138,11 @@ interface Th {
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir. Los hilos piensan un rato aleatorio y después quieren entrar a la sección crítica.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div class="ev" [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -182,7 +185,6 @@ interface Th {
     .side-note { font-size: 0.74rem; color: var(--text-dim); line-height: 1.5; padding: 4px 2px; }
     .side-note strong { color: var(--text); }
 
-    .ev { color: var(--text); }
 
     @media (max-width: 720px) {
       .board { flex-direction: column; }
@@ -206,7 +208,6 @@ export class MutexDetail implements OnDestroy {
 
   readonly lost = computed(() => this.expected() - this.counter());
   readonly inCs = computed(() => this.threads().filter((t) => t.state === 'cs'));
-  readonly lastEvents = computed(() => this.events().slice(-3));
 
   private lockHolder: number | null = null;
   private rafId = 0;
@@ -221,6 +222,7 @@ export class MutexDetail implements OnDestroy {
       dur: 900 + Math.random() * 2200,
       snapshot: null,
       waited: 0,
+      left: ROUND,
     }));
   }
 
@@ -229,6 +231,11 @@ export class MutexDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      // la ronda anterior terminó: otra vuelta de ROUND accesos por hilo
+      if (this.threads().every((t) => t.state === 'done')) {
+        this.threads.set(this.freshThreads());
+        this.logEv(`Otra ronda: cada hilo vuelve a entrar ${ROUND} veces.`);
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
@@ -254,10 +261,14 @@ export class MutexDetail implements OnDestroy {
     }
   }
 
-  /** click: si está pensando, quiere el lock ya */
+  /** click: si está pensando (o ya terminó su ronda), quiere el lock ya */
   poke(id: number): void {
-    const ths = [...this.threads()];
+    const ths = this.threads().map((t) => ({ ...t }));
     const th = ths[id];
+    if (th.state === 'done') {
+      th.state = 'think';
+      th.left = 1;
+    }
     if (th.state !== 'think') return;
     th.t = th.dur; // fuerza fin del pensar en el próximo frame
     this.threads.set(ths);
@@ -307,7 +318,8 @@ export class MutexDetail implements OnDestroy {
         this.counter.set(write);
         this.expected.update((e) => e + 1);
         th.snapshot = null;
-        th.state = 'think';
+        th.left--;
+        th.state = th.left > 0 ? 'think' : 'done';
         th.t = 0;
         th.dur = 900 + Math.random() * 2200;
         if (write <= before) {
@@ -348,11 +360,19 @@ export class MutexDetail implements OnDestroy {
     }
 
     this.threads.set(ths);
+    if (ths.every((t) => t.state === 'done')) {
+      this.running.set(false);
+      this.logEv(
+        `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo entró ${ROUND} veces. ` +
+          `Contador ${this.counter()} de ${this.expected()} incrementos. Reproducir arranca otra ronda.</span>`,
+      );
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {

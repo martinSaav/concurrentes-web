@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 interface LogEntry {
   thread: 1 | 2;
@@ -16,7 +17,7 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
 @Component({
   selector: 'app-race-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, EventLog],
   template: `
     <div class="anim">
       <div class="head">
@@ -99,19 +100,18 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
         </div>
       </div>
 
-      <div class="status" [class.idle]="log().length === 0">
-        @if (log().length === 0) {
+      <app-event-log [count]="log().length">
+        <span empty>
           Elegí "ejecutar paso" en algún hilo, o probá los presets. El de
           <strong>Lost update</strong> muestra el peor entrelazado.
-        } @else {
-          @for (e of lastLog(); track $index) {
-            <div class="logline">
-              <span class="tag" [class.t1]="e.thread === 1" [class.t2]="e.thread === 2">T{{ e.thread }}</span>
-              <span [innerHTML]="e.text"></span>
-            </div>
-          }
+        </span>
+        @for (e of log(); track $index; let last = $last) {
+          <div class="evlog-row logline" [class.now]="last">
+            <span class="tag" [class.t1]="e.thread === 1" [class.t2]="e.thread === 2">T{{ e.thread }}</span>
+            <span [innerHTML]="e.text"></span>
+          </div>
         }
-      </div>
+      </app-event-log>
 
       <!-- corrida masiva -->
       <div class="mass">
@@ -219,7 +219,6 @@ export class RaceDetail implements OnDestroy {
   readonly mass = signal<{ ok: number; bad: number } | null>(null);
 
   readonly doneAll = computed(() => this.pc1() >= 3 && this.pc2() >= 3);
-  readonly lastLog = computed(() => this.log().slice(-2));
 
   private queue: (1 | 2)[] = [];
   private rafId = 0;
