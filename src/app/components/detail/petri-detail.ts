@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 interface PPlace {
   id: string;
@@ -321,6 +322,9 @@ const NET_CARGA: PNet = {
 
 const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBERO, NET_BANQUERO, NET_PESOS, NET_CARGA];
 
+/** disparos por corrida del disparo automático: después se pausa solo */
+const AUTO_FIRES = 12;
+
 /**
  * Simulador de redes de Petri: transiciones habilitadas en verde, click para
  * disparar. Soporta pesos, arcos curvos y arcos inhibidores (─○). Redes de la
@@ -329,7 +333,7 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
  */
 @Component({
   selector: 'app-petri-detail',
-  imports: [Icon],
+  imports: [Icon, EventLog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -428,14 +432,12 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
           </div>
           <div class="panel">
             <div class="p-title">disparos</div>
-            <div class="hist">
-              @if (history().length === 0) {
-                <span class="h-empty">todavía no disparaste nada</span>
+            <app-event-log class="hist" [count]="history().length" [framed]="false">
+              <span empty class="h-empty">todavía no disparaste nada</span>
+              @for (h of history(); track $index; let last = $last) {
+                <div class="evlog-row h-row" [class.now]="last">{{ h }}</div>
               }
-              @for (h of lastHistory(); track $index) {
-                <div class="h-row">{{ h }}</div>
-              }
-            </div>
+            </app-event-log>
             <div class="p-note">total: {{ history().length }}</div>
           </div>
           @if (net().editable) {
@@ -479,9 +481,10 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
     .p-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: var(--st-idle); font-weight: 700; margin-bottom: 5px; }
     .marking { font-family: Consolas, monospace; font-weight: 800; font-size: 1rem; color: var(--text); }
     .p-note { font-size: 0.68rem; color: var(--text-dim); line-height: 1.5; margin-top: 5px; }
-    .hist { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow: hidden; }
+    /* alto fijo con scroll: el panel no crece a medida que disparás */
+    .hist { display: block; --evlog-h: 136px; }
     .h-empty { color: var(--st-idle); font-style: italic; font-size: 0.72rem; }
-    .h-row { font-family: Consolas, monospace; font-size: 0.68rem; color: var(--text); }
+    .h-row { font-family: Consolas, monospace; font-size: 0.68rem; }
     .edit-hint { border-style: dashed; font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; }
     .edit-hint strong { color: var(--st-wait-fg); }
 
@@ -503,7 +506,6 @@ export class PetriDetail implements OnDestroy {
   readonly statusMsg = signal<string | null>(null);
 
   readonly net = computed(() => NETS.find((n) => n.id === this.netId())!);
-  readonly lastHistory = computed(() => this.history().slice(-8));
   readonly markingStr = computed(() => this.places().map((p) => p.tokens).join(', '));
 
   readonly enabledIds = computed(() => {
@@ -526,6 +528,7 @@ export class PetriDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
   private acc = 0;
+  private autoLeft = 0; // disparos que le quedan a la corrida automática
 
   selectNet(id: string): void {
     this.netId.set(id);
@@ -671,6 +674,7 @@ export class PetriDetail implements OnDestroy {
   toggleAuto(): void {
     this.auto.update((v) => !v);
     if (this.auto()) {
+      this.autoLeft = AUTO_FIRES;
       this.lastTs = performance.now();
       this.acc = 0;
       this.rafId = requestAnimationFrame(this.tick);
@@ -689,6 +693,18 @@ export class PetriDetail implements OnDestroy {
       const en = this.enabledIds();
       if (en.length > 0) {
         this.fire(en[Math.floor(Math.random() * en.length)]);
+        this.autoLeft--;
+      }
+      // sin transiciones habilitadas no hay nada más que hacer; con el cupo cumplido, tampoco
+      const stuck = this.enabledIds().length === 0;
+      if (stuck || this.autoLeft <= 0) {
+        this.auto.set(false);
+        this.statusMsg.set(
+          stuck
+            ? `<strong>Se pausó solo</strong>: no queda ninguna transición habilitada (la red está trabada en (${this.markingStr()})).`
+            : `<strong>Se pausó solo</strong> después de ${AUTO_FIRES} disparos. Disparo automático sigue desde este marcado.`,
+        );
+        return;
       }
     }
     this.rafId = requestAnimationFrame(this.tick);
