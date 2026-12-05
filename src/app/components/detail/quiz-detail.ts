@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { I18n } from '../../i18n';
 
-interface Question {
+export interface Question {
   sec: string;
   q: string;
   /** la correcta va SIEMPRE primera: el componente mezcla las opciones al mostrarlas */
@@ -1770,6 +1771,65 @@ const QUESTIONS: Question[] = [
   },
 ];
 
+const ES = {
+  title: 'Modo Quiz: autoevaluación tipo final',
+  caption: 'Filtrá por sección o respondé todas. Cada pregunta trae la trampa explicada.',
+  score: 'Aciertos:',
+  all: 'Todas',
+  empty: 'No hay preguntas para esa sección.',
+  retry: 'Reintentar',
+  progress: (i: number, n: number) => `Pregunta ${i} de ${n}`,
+  correct: 'CORRECTA',
+  yours: 'TU RESPUESTA',
+  right: '¡Correcto!',
+  almost: 'Casi…',
+  result: 'Ver resultado',
+  next: 'Siguiente',
+  /** etiqueta visible de cada sección (la clave `sec` es la misma en los dos idiomas) */
+  secs: {} as Record<string, string>,
+  chips: { ready: 'LISTO PARA EL FINAL', good: 'MUY BIEN', almost: 'CASI', review: 'A REPASAR' },
+  msgs: {
+    ready: '¡Listo para el final! Dominás las trampas.',
+    good: 'Muy bien. Repasá las que fallaste y vas de una.',
+    almost: 'Vas por buen camino: reforzá los conceptos flojos.',
+    review: 'A repasar el resumen y volvé a intentarlo. ¡Se puede!',
+  },
+};
+
+const EN: typeof ES = {
+  title: 'Quiz mode: final-exam style self-assessment',
+  caption: 'Filter by section or answer them all. Every question comes with the pitfall explained.',
+  score: 'Correct:',
+  all: 'All',
+  empty: 'There are no questions for that section.',
+  retry: 'Try again',
+  progress: (i, n) => `Question ${i} of ${n}`,
+  correct: 'CORRECT',
+  yours: 'YOUR ANSWER',
+  right: 'Correct!',
+  almost: 'Not quite…',
+  result: 'See result',
+  next: 'Next',
+  secs: { Sincronización: 'Synchronization', Mensajes: 'Messages', Distribuidos: 'Distributed' },
+  chips: { ready: 'READY FOR THE FINAL', good: 'VERY GOOD', almost: 'ALMOST', review: 'TIME TO REVIEW' },
+  msgs: {
+    ready: "Ready for the final! You've mastered the pitfalls.",
+    good: "Very good. Go over the ones you missed and you're all set.",
+    almost: "You're on the right track: shore up the weak concepts.",
+    review: 'Go back over the summary and try again. You can do it!',
+  },
+};
+
+/** permutación al azar de 0..n-1 */
+function shuffled(n: number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
 @Component({
   selector: 'app-quiz-detail',
   imports: [Icon],
@@ -1778,33 +1838,33 @@ const QUESTIONS: Question[] = [
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Modo Quiz: autoevaluación tipo final</div>
-          <div class="caption">Filtrá por sección o respondé todas. Cada pregunta trae la trampa explicada.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
-        <div class="score">Aciertos: <b>{{ score() }}</b> / {{ answeredCount() }}</div>
+        <div class="score">{{ t().score }} <b>{{ score() }}</b> / {{ answeredCount() }}</div>
       </div>
 
       <div class="filters">
-        <button type="button" class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">Todas ({{ total }})</button>
+        <button type="button" class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">{{ t().all }} ({{ total }})</button>
         @for (s of sections; track s) {
-          <button type="button" class="fchip" [class.on]="filter() === s" (click)="setFilter(s)">{{ s }}</button>
+          <button type="button" class="fchip" [class.on]="filter() === s" (click)="setFilter(s)">{{ secLabel(s) }}</button>
         }
       </div>
 
       @if (pool().length === 0) {
-        <div class="empty">No hay preguntas para esa sección.</div>
+        <div class="empty">{{ t().empty }}</div>
       } @else if (finished()) {
         <div class="result">
           <span [class]="'chip ' + resultChip().cls">{{ resultChip().text }}</span>
           <div class="rscore">{{ score() }} / {{ pool().length }}</div>
           <div class="rmsg">{{ resultMsg() }}</div>
-          <button type="button" class="btn" (click)="restart()"><app-icon name="reset" /> Reintentar</button>
+          <button type="button" class="btn" (click)="restart()"><app-icon name="reset" /> {{ t().retry }}</button>
         </div>
       } @else {
         <div class="progress">
           <div class="pbar"><div class="pfill" [style.width.%]="(idx() / pool().length) * 100"></div></div>
-          <span class="pnum">Pregunta {{ idx() + 1 }} de {{ pool().length }}</span>
-          <span class="psec">{{ current().sec }}</span>
+          <span class="pnum">{{ t().progress(idx() + 1, pool().length) }}</span>
+          <span class="psec">{{ secLabel(current().sec) }}</span>
         </div>
 
         <div class="qcard">
@@ -1819,20 +1879,20 @@ const QUESTIONS: Question[] = [
                       (click)="answer(i)">
                 <span class="oletter">{{ letters[i] }}</span>
                 <span class="otext">{{ o }}</span>
-                @if (answered() && i === current().correct) { <span class="chip ok">CORRECTA</span> }
-                @if (answered() && i === selected() && i !== current().correct) { <span class="chip dead">TU RESPUESTA</span> }
+                @if (answered() && i === current().correct) { <span class="chip ok">{{ t().correct }}</span> }
+                @if (answered() && i === selected() && i !== current().correct) { <span class="chip dead">{{ t().yours }}</span> }
               </button>
             }
           </div>
 
           @if (answered()) {
             <div class="explain" [class.good]="selected() === current().correct">
-              <b>{{ selected() === current().correct ? '¡Correcto!' : 'Casi…' }}</b>
+              <b>{{ selected() === current().correct ? t().right : t().almost }}</b>
               {{ current().explain }}
             </div>
             <div class="qactions">
               <button type="button" class="btn primary" (click)="next()">
-                {{ idx() === pool().length - 1 ? 'Ver resultado' : 'Siguiente' }} <app-icon name="next" />
+                {{ idx() === pool().length - 1 ? t().result : t().next }} <app-icon name="next" />
               </button>
             </div>
           }
@@ -1885,6 +1945,9 @@ const QUESTIONS: Question[] = [
   `,
 })
 export class QuizDetail {
+  private readonly i18n = inject(I18n);
+  readonly t = computed(() => (this.i18n.lang() === 'en' ? EN : ES));
+
   readonly total = QUESTIONS.length;
   readonly letters = ['A', 'B', 'C', 'D', 'E'];
   readonly sections = [...new Set(QUESTIONS.map((q) => q.sec))];
@@ -1897,23 +1960,45 @@ export class QuizDetail {
   /** cambia en cada restart para re-mezclar las opciones */
   private readonly shuffleTick = signal(0);
 
-  readonly pool = computed(() => {
+  /** banco en inglés: se baja recién cuando hace falta */
+  private readonly enBank = signal<Question[] | null>(null);
+  private readonly bank = computed(() => (this.i18n.lang() === 'en' && this.enBank()) || QUESTIONS);
+
+  /**
+   * Orden de las opciones de cada pregunta (si no, la correcta siempre sería la A).
+   * Va por índice y no depende del idioma: cambiar de idioma no re-mezcla ni
+   * invalida la respuesta ya elegida.
+   */
+  private readonly orders = computed(() => {
     this.shuffleTick();
-    const base = this.filter() === 'all' ? QUESTIONS : QUESTIONS.filter((q) => q.sec === this.filter());
-    // mezcla las opciones de cada pregunta (si no, la correcta siempre sería la A)
-    return base.map((q) => {
-      const order = q.options.map((_, i) => i);
-      for (let i = order.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [order[i], order[j]] = [order[j], order[i]];
-      }
+    return QUESTIONS.map((q) => shuffled(q.options.length));
+  });
+
+  readonly pool = computed(() => {
+    const bank = this.bank();
+    const orders = this.orders();
+    const f = this.filter();
+    return QUESTIONS.flatMap((q, i) => (f === 'all' || q.sec === f ? [i] : [])).map((i) => {
+      const q = bank[i];
+      const order = orders[i];
       return {
         ...q,
-        options: order.map((i) => q.options[i]),
+        options: order.map((k) => q.options[k]),
         correct: order.indexOf(q.correct),
       };
     });
   });
+
+  constructor() {
+    effect(() => {
+      if (this.i18n.lang() !== 'en' || this.enBank()) return;
+      void import('./quiz-questions.en').then((m) => this.enBank.set(m.QUESTIONS_EN));
+    });
+  }
+
+  secLabel(s: string): string {
+    return this.t().secs[s] ?? s;
+  }
 
   readonly current = computed(() => this.pool()[this.idx()]);
   readonly answered = computed(() => this.selected() !== null);
@@ -1945,16 +2030,18 @@ export class QuizDetail {
     this.shuffleTick.update((n) => n + 1);
   }
 
-  resultChip(): { cls: string; text: string } {
+  private grade(): 'ready' | 'good' | 'almost' | 'review' {
     const r = this.score() / this.pool().length;
-    if (r >= 0.7) return { cls: 'ok', text: r >= 0.9 ? 'LISTO PARA EL FINAL' : 'MUY BIEN' };
-    return r >= 0.5 ? { cls: 'want', text: 'CASI' } : { cls: 'dead', text: 'A REPASAR' };
+    if (r >= 0.9) return 'ready';
+    if (r >= 0.7) return 'good';
+    return r >= 0.5 ? 'almost' : 'review';
+  }
+  resultChip(): { cls: string; text: string } {
+    const g = this.grade();
+    const cls = g === 'ready' || g === 'good' ? 'ok' : g === 'almost' ? 'want' : 'dead';
+    return { cls, text: this.t().chips[g] };
   }
   resultMsg(): string {
-    const r = this.score() / this.pool().length;
-    if (r >= 0.9) return '¡Listo para el final! Dominás las trampas.';
-    if (r >= 0.7) return 'Muy bien. Repasá las que fallaste y vas de una.';
-    if (r >= 0.5) return 'Vas por buen camino: reforzá los conceptos flojos.';
-    return 'A repasar el resumen y volvé a intentarlo. ¡Se puede!';
+    return this.t().msgs[this.grade()];
   }
 }
