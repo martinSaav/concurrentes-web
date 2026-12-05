@@ -4,8 +4,9 @@ const N = 3; // hilos del proceso multithreaded
 
 /**
  * Mapa de memoria: proceso single-threaded vs multithreaded.
- * Diagrama estático: en verde lo que comparten todos los hilos
- * (code/data/files), en violeta lo privado de cada hilo (registers/stack).
+ * Diagrama estático: borde sólido = lo que comparten todos los hilos
+ * (code/data/files), borde punteado = lo privado de cada hilo (registers/stack).
+ * El color queda para el estado: el hilo en ejecución va en azul.
  */
 @Component({
   selector: 'app-memory-detail',
@@ -13,8 +14,10 @@ const N = 3; // hilos del proceso multithreaded
   template: `
     <div class="anim">
       <div class="head">
-        <div class="title">🧠 Mapa de memoria: un hilo vs muchos hilos</div>
-        <div class="caption">Qué comparten y qué NO comparten los hilos de un mismo proceso.</div>
+        <div class="titles">
+          <div class="title">Mapa de memoria: un hilo vs muchos hilos</div>
+          <div class="caption">Qué comparten y qué NO comparten los hilos de un mismo proceso.</div>
+        </div>
       </div>
 
       <div class="canvas">
@@ -76,33 +79,26 @@ const N = 3; // hilos del proceso multithreaded
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
+    .canvas { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 8px; }
+    svg { width: 100%; max-width: 620px; height: auto; display: block; margin: 0 auto; }
 
-    .canvas { background: radial-gradient(ellipse at 50% 45%, #202a40 0%, #171e2e 80%); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
-    svg { width: 100%; max-width: 640px; height: auto; display: block; margin: 0 auto; }
-
-    .proc { fill: #10151f; stroke: #39445f; stroke-width: 0.4; }
+    .proc { fill: var(--w-card); stroke: var(--st-idle-line); stroke-width: 0.4; }
     .cell { stroke-width: 0.4; }
-    .cell.shared { fill: #16281c; stroke: #2ea043; }
-    .cell.private { fill: #241a33; stroke: #8957e5; }
+    .cell.shared { fill: #1d2531; stroke: #c3ccd6; }
+    .cell.private { fill: var(--w-stage); stroke: var(--st-idle); stroke-dasharray: 0.9 0.6; }
     .cl { fill: #e6e9f0; font-size: 2.6px; font-family: 'Segoe UI', sans-serif; }
     .cl.sm { font-size: 2.2px; }
     .cap { fill: #9aa4bf; font-size: 2.7px; }
     .lbl { fill: #9aa4bf; font-size: 2.7px; }
-    .thread { fill: none; stroke: #58a6ff; stroke-width: 0.65; stroke-linecap: round; }
-    .sep { stroke: #39445f; stroke-width: 0.35; }
+    .thread { fill: none; stroke: var(--st-act); stroke-width: 0.65; stroke-linecap: round; }
+    .sep { stroke: var(--st-idle-line); stroke-width: 0.35; }
 
     .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-    .key { display: flex; gap: 10px; align-items: flex-start; background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; line-height: 1.55; color: var(--text); }
+    .key { display: flex; gap: 10px; align-items: flex-start; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; line-height: 1.55; color: var(--text); }
     .key strong { color: #fff; }
     .sw { flex-shrink: 0; width: 14px; height: 14px; border-radius: 3px; margin-top: 3px; border: 1.5px solid; }
-    .shared-k { border-left: 3px solid #2ea043; }
-    .shared-k .sw { background: #16281c; border-color: #2ea043; }
-    .private-k { border-left: 3px solid #8957e5; }
-    .private-k .sw { background: #241a33; border-color: #8957e5; }
+    .shared-k .sw { background: #1d2531; border-color: #c3ccd6; }
+    .private-k .sw { background: var(--w-stage); border: 1.5px dashed var(--st-idle); }
 
     @media (max-width: 720px) {
       .keys { grid-template-columns: 1fr; }
