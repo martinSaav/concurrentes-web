@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 interface Seg {
   kind: 'cpu' | 'io';
@@ -64,7 +65,7 @@ function mkTasks(): Task[] {
  */
 @Component({
   selector: 'app-async-detail',
-  imports: [Icon],
+  imports: [EventLog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -163,15 +164,12 @@ function mkTasks(): Task[] {
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir. Fijate cómo el hilo salta de tarea en tarea: cada <code>.await</code> que da
           <code>Pending</code> le devuelve el control al executor.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -238,7 +236,6 @@ export class AsyncDetail implements OnDestroy {
   });
   readonly doneCount = computed(() => this.tasks().filter((t) => t.state === 'done').length);
   readonly allDone = computed(() => this.doneCount() === 3);
-  readonly lastEvents = computed(() => this.events().slice(-3));
   readonly utilization = computed(() =>
     this.simT() === 0 ? 0 : Math.round((this.busyT() / this.simT()) * 100),
   );
@@ -382,7 +379,7 @@ export class AsyncDetail implements OnDestroy {
   }
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {
