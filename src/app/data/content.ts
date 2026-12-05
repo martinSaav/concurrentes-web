@@ -752,7 +752,7 @@ if wait_result.is_leader() {
 <tr><td><code>t2</code> · finalizar carga</td><td>1 de carg</td><td>1 en esp (el vehículo se va y puede volver), 1 en lib, 1 en fin</td></tr>
 <tr><td><code>t3</code> · realizar mantenimiento</td><td><strong>4 de fin</strong> (arco de peso 4) · <strong>arco inhibidor desde carg</strong></td><td><strong>4 en cupo</strong> (arco de peso 4)</td></tr>
 </table></div>
-<p>Es una red <strong>general</strong>, porque tiene pesos, y con <strong>arco inhibidor</strong>. También está cargada en el simulador del primer tema (preset "⚡ Estación de carga"), con nombres completos.</p>
+<p>Es una red <strong>general</strong>, porque tiene pesos, y con <strong>arco inhibidor</strong>. También está cargada en el simulador del primer tema (preset "Estación de carga"), con nombres completos.</p>
 <p><strong>Interpretación de "4 cargas seguidas":</strong> el lugar <code>cupo</code> hace que se puedan <strong>iniciar</strong> como mucho 4 cargas entre dos mantenimientos. Sin él, con 3 cargas finalizadas y 1 en curso podría arrancar una quinta, y la estación pasaría las 4 cargas antes del mantenimiento. Conviene aclarar esta decisión en el examen.</p>
 <p><strong>5.2 · Grafo de alcance.</strong> Una ejecución posible, con marcados <span class="formula">(esp, lib, carg, cupo, fin)</span>:</p>
 <span class="rust">M0 (3,2,0,4,0) -t1-> (2,1,1,3,0) -t1-> (1,0,2,2,0)   lib = 0: t1 deshabilitada
