@@ -243,6 +243,21 @@ code {
 .anim .dot.past { background: var(--st-act); border-color: var(--st-act); }
 .anim .dot.now { background: #e6edf3; border-color: #e6edf3; transform: scale(1.25); }
 
+/* registro de eventos (app-event-log): alto fijo con scroll, lo más nuevo abajo y resaltado */
+.anim .evlog.status { min-height: 0; padding: 9px 6px 9px 14px; }
+.anim .evlog-box {
+  height: var(--evlog-h, 92px); overflow-y: auto; overflow-x: hidden; padding-right: 8px;
+  display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; line-height: 1.45;
+  scrollbar-width: thin; scrollbar-color: #3a4554 transparent;
+}
+.anim .evlog-row { flex-shrink: 0; color: var(--text-dim); }
+.anim .evlog-row.now { color: var(--text); }
+.anim .evlog-empty { color: var(--text-dim); }
+/* la ronda terminó y el widget se pausó solo: la última línea lo dice */
+.anim .evlog-end { display: block; padding-top: 5px; border-top: 1px dashed var(--border); color: var(--text-dim); }
+.anim .evlog-end strong { color: var(--text); }
+.anim .hint { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--w-card); font-size: 0.8rem; line-height: 1.45; color: var(--text-dim); }
+
 @media (max-width: 720px) {
   .anim { padding: 12px; }
   .anim .status { min-height: 0; }

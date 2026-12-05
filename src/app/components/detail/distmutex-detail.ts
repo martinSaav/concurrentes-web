@@ -360,7 +360,6 @@ const SCRIPT: Record<DMode, Cue[]> = {
     .log li { flex-shrink: 0; display: flex; gap: 8px; padding: 3px 6px; border-radius: 5px; font-size: 0.74rem; line-height: 1.35; color: var(--text-dim); }
     .log li.now { background: #1d2635; color: var(--text); }
     .l-n { font-family: Consolas, monospace; color: #8b97a6; min-width: 18px; text-align: right; }
-    .hint { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--w-card); font-size: 0.8rem; line-height: 1.45; color: var(--text-dim); }
     .note { font-size: 0.72rem; line-height: 1.5; color: var(--text-dim); }
     .note b { color: var(--text); }
 
