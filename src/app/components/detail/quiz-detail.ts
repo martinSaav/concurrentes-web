@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Question {
   sec: string;
@@ -1771,21 +1772,22 @@ const QUESTIONS: Question[] = [
 
 @Component({
   selector: 'app-quiz-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">🎯 Modo Quiz: autoevaluación tipo final</div>
+          <div class="title">Modo Quiz: autoevaluación tipo final</div>
           <div class="caption">Filtrá por sección o respondé todas. Cada pregunta trae la trampa explicada.</div>
         </div>
         <div class="score">Aciertos: <b>{{ score() }}</b> / {{ answeredCount() }}</div>
       </div>
 
       <div class="filters">
-        <button class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">Todas ({{ total }})</button>
+        <button type="button" class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">Todas ({{ total }})</button>
         @for (s of sections; track s) {
-          <button class="fchip" [class.on]="filter() === s" (click)="setFilter(s)">{{ s }}</button>
+          <button type="button" class="fchip" [class.on]="filter() === s" (click)="setFilter(s)">{{ s }}</button>
         }
       </div>
 
@@ -1793,10 +1795,10 @@ const QUESTIONS: Question[] = [
         <div class="empty">No hay preguntas para esa sección.</div>
       } @else if (finished()) {
         <div class="result">
-          <div class="rbig">{{ resultEmoji() }}</div>
+          <span [class]="'chip ' + resultChip().cls">{{ resultChip().text }}</span>
           <div class="rscore">{{ score() }} / {{ pool().length }}</div>
           <div class="rmsg">{{ resultMsg() }}</div>
-          <button class="restart" (click)="restart()">↺ Reintentar</button>
+          <button type="button" class="btn" (click)="restart()"><app-icon name="reset" /> Reintentar</button>
         </div>
       } @else {
         <div class="progress">
@@ -1817,8 +1819,8 @@ const QUESTIONS: Question[] = [
                       (click)="answer(i)">
                 <span class="oletter">{{ letters[i] }}</span>
                 <span class="otext">{{ o }}</span>
-                @if (answered() && i === current().correct) { <span class="omark ok">✔</span> }
-                @if (answered() && i === selected() && i !== current().correct) { <span class="omark no">✗</span> }
+                @if (answered() && i === current().correct) { <span class="chip ok">CORRECTA</span> }
+                @if (answered() && i === selected() && i !== current().correct) { <span class="chip dead">TU RESPUESTA</span> }
               </button>
             }
           </div>
@@ -1829,8 +1831,8 @@ const QUESTIONS: Question[] = [
               {{ current().explain }}
             </div>
             <div class="qactions">
-              <button class="nextb" (click)="next()">
-                {{ idx() === pool().length - 1 ? 'Ver resultado →' : 'Siguiente →' }}
+              <button type="button" class="btn primary" (click)="next()">
+                {{ idx() === pool().length - 1 ? 'Ver resultado' : 'Siguiente' }} <app-icon name="next" />
               </button>
             </div>
           }
@@ -1839,25 +1841,21 @@ const QUESTIONS: Question[] = [
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
     .score { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 7px 12px; font-size: 0.85rem; color: var(--text-dim); white-space: nowrap; }
-    .score b { color: #7ee787; font-size: 1.05rem; }
+    .score b { color: #fff; font-size: 1.05rem; }
 
     .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
     .fchip { background: var(--panel-2); color: var(--text-dim); border: 1px solid var(--border); border-radius: 16px; padding: 5px 12px; cursor: pointer; font-size: 0.78rem; transition: all 0.15s; }
     .fchip:hover { color: var(--text); border-color: #4a5878; }
-    .fchip.on { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; }
+    .fchip.on { background: #e6edf3; border-color: #e6edf3; color: #0f1419; font-weight: 700; }
 
     .empty { color: var(--text-dim); font-style: italic; padding: 20px; text-align: center; }
 
     .progress { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
     .pbar { flex: 1; min-width: 120px; height: 8px; background: #10151f; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
-    .pfill { height: 100%; background: linear-gradient(90deg, #1f6feb, #58a6ff); transition: width 0.3s; }
+    .pfill { height: 100%; background: var(--st-act); transition: width 0.3s; }
     .pnum { font-size: 0.78rem; color: var(--text-dim); white-space: nowrap; }
-    .psec { font-size: 0.72rem; color: #ffd54f; border: 1px solid #d2992244; border-radius: 12px; padding: 2px 10px; white-space: nowrap; }
+    .psec { font-size: 0.72rem; color: var(--text-dim); border: 1px solid var(--st-idle-line); border-radius: 12px; padding: 2px 10px; white-space: nowrap; }
 
     .qcard { background: #10151f; border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
     .qtext { font-size: 1.05rem; font-weight: 600; color: #fff; margin-bottom: 16px; line-height: 1.4; }
@@ -1867,30 +1865,23 @@ const QUESTIONS: Question[] = [
       background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 10px;
       padding: 12px 14px; cursor: pointer; color: var(--text); font-size: 0.92rem; transition: all 0.15s; width: 100%;
     }
-    .opt:hover:not(.locked) { border-color: #1f6feb; background: #232b3e; }
+    .opt:hover:not(.locked) { border-color: #e6edf3; background: #232b3e; }
     .opt.locked { cursor: default; }
-    .opt.correct { border-color: #2ea043; background: rgba(46,160,67,0.12); }
-    .opt.wrong { border-color: #ef5350; background: rgba(239,83,80,0.12); }
+    .opt.correct { border-color: var(--st-ok); background: var(--st-ok-bg); }
+    .opt.wrong { border-color: var(--st-dead); background: var(--st-dead-bg); }
     .oletter { flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px; background: #0b0f19; border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.85rem; color: var(--text-dim); }
-    .opt.correct .oletter { background: #2ea043; color: #fff; border-color: #2ea043; }
-    .opt.wrong .oletter { background: #ef5350; color: #fff; border-color: #ef5350; }
+    .opt.correct .oletter { background: var(--st-ok); color: #0b1220; border-color: var(--st-ok); }
+    .opt.wrong .oletter { background: var(--st-dead); color: #fff; border-color: var(--st-dead); }
     .otext { flex: 1; line-height: 1.4; }
-    .omark { flex-shrink: 0; font-weight: 900; font-size: 1.1rem; }
-    .omark.ok { color: #7ee787; } .omark.no { color: #ef9a9a; }
 
-    .explain { margin-top: 14px; background: rgba(239,83,80,0.08); border-left: 3px solid #ef5350; border-radius: 0 8px 8px 0; padding: 11px 14px; font-size: 0.88rem; line-height: 1.55; color: var(--text); }
-    .explain.good { background: rgba(46,160,67,0.1); border-left-color: #2ea043; }
+    .explain { margin-top: 14px; background: var(--st-dead-bg); border-left: 3px solid var(--st-dead); border-radius: 0 8px 8px 0; padding: 11px 14px; font-size: 0.88rem; line-height: 1.55; color: var(--text); }
+    .explain.good { background: var(--st-ok-bg); border-left-color: var(--st-ok); }
     .explain b { color: #fff; margin-right: 4px; }
     .qactions { display: flex; justify-content: flex-end; margin-top: 14px; }
-    .nextb { background: #1f6feb; border: none; color: #fff; font-weight: 700; border-radius: 10px; padding: 10px 20px; cursor: pointer; font-size: 0.92rem; }
-    .nextb:hover { background: #388bfd; }
 
     .result { text-align: center; padding: 30px 16px; }
-    .rbig { font-size: 3.4rem; line-height: 1; }
-    .rscore { font-size: 2rem; font-weight: 800; color: #ffd54f; margin: 8px 0 4px; font-family: Consolas, monospace; }
+    .rscore { font-size: 2rem; font-weight: 800; color: #fff; margin: 8px 0 4px; font-family: Consolas, monospace; }
     .rmsg { color: var(--text-dim); font-size: 0.95rem; margin-bottom: 20px; }
-    .restart { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); font-weight: 700; border-radius: 10px; padding: 10px 22px; cursor: pointer; font-size: 0.92rem; }
-    .restart:hover { border-color: #1f6feb; background: #232b3e; }
   `,
 })
 export class QuizDetail {
@@ -1954,9 +1945,10 @@ export class QuizDetail {
     this.shuffleTick.update((n) => n + 1);
   }
 
-  resultEmoji(): string {
+  resultChip(): { cls: string; text: string } {
     const r = this.score() / this.pool().length;
-    return r >= 0.9 ? '🏆' : r >= 0.7 ? '🎉' : r >= 0.5 ? '👍' : '📚';
+    if (r >= 0.7) return { cls: 'ok', text: r >= 0.9 ? 'LISTO PARA EL FINAL' : 'MUY BIEN' };
+    return r >= 0.5 ? { cls: 'want', text: 'CASI' } : { cls: 'dead', text: 'A REPASAR' };
   }
   resultMsg(): string {
     const r = this.score() / this.pool().length;
