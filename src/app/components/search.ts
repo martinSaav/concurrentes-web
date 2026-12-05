@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import { SECTIONS } from '../data/content';
+import { Section } from '../data/content';
+import { I18n } from '../i18n';
 
 /* Buscador global sobre todos los temas: título + contenido.
    Se abre con Ctrl/Cmd+K y navega a /s/{slug}#t{i}. */
@@ -36,14 +37,13 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-const TOPIC_COUNT = SECTIONS.reduce((n, s) => n + s.topics.length, 0);
-
-/** El índice se arma una sola vez, la primera vez que se abre el buscador. */
-let INDEX: Entry[] | null = null;
-function buildIndex(): Entry[] {
-  if (INDEX) return INDEX;
+/** El índice se arma una vez por idioma, la primera vez que se busca. */
+const INDEX = new WeakMap<Section[], Entry[]>();
+function buildIndex(sections: Section[]): Entry[] {
+  const cached = INDEX.get(sections);
+  if (cached) return cached;
   const out: Entry[] = [];
-  for (const s of SECTIONS) {
+  for (const s of sections) {
     s.topics.forEach((t, i) => {
       const text = stripHtml(t.html);
       out.push({
@@ -60,9 +60,40 @@ function buildIndex(): Entry[] {
       });
     });
   }
-  INDEX = out;
+  INDEX.set(sections, out);
   return out;
 }
+
+const ES = {
+  search: 'Buscar',
+  opener: 'Buscar…',
+  placeholder: (n: number) => `Buscar en los ${n} temas… (ej: deadlock, Arbiter, wait-die)`,
+  clear: 'Limpiar',
+  noHits: 'Sin resultados para',
+  noHitsTip: 'Probá con menos palabras o un término de la materia.',
+  hits: (n: number) => `${n} resultado${n === 1 ? '' : 's'}`,
+  keys: 'Atajos',
+  move: 'moverse',
+  open: 'abrir',
+  close: 'cerrar',
+  tryThese: 'Probá con',
+  examples: ['deadlock', 'Arbiter', 'wait-die', 'work stealing', 'inhibidor', 'Lamport', 'locked point', 'Pin'],
+};
+const EN: typeof ES = {
+  search: 'Search',
+  opener: 'Search…',
+  placeholder: (n: number) => `Search all ${n} topics… (e.g. deadlock, Arbiter, wait-die)`,
+  clear: 'Clear',
+  noHits: 'No results for',
+  noHitsTip: 'Try fewer words or a term from the course.',
+  hits: (n: number) => `${n} result${n === 1 ? '' : 's'}`,
+  keys: 'Shortcuts',
+  move: 'move',
+  open: 'open',
+  close: 'close',
+  tryThese: 'Try',
+  examples: ['deadlock', 'Arbiter', 'wait-die', 'work stealing', 'inhibitor', 'Lamport', 'locked point', 'Pin'],
+};
 
 interface Hit extends Entry {
   score: number;
@@ -75,9 +106,9 @@ interface Hit extends Entry {
   // atajo global Ctrl/Cmd + K (Angular saca el listener solo al destruir el componente)
   host: { '(document:keydown)': 'onGlobalKey($event)' },
   template: `
-    <button class="opener" (click)="open()" aria-label="Buscar">
+    <button class="opener" (click)="open()" [attr.aria-label]="t().search">
       <span class="oi">🔍</span>
-      <span class="ot">Buscar…</span>
+      <span class="ot">{{ t().opener }}</span>
       <kbd>Ctrl K</kbd>
     </button>
 
@@ -89,7 +120,7 @@ interface Hit extends Entry {
             <input
               #box
               type="text"
-              [placeholder]="'Buscar en los ' + topicCount + ' temas… (ej: deadlock, Arbiter, wait-die)'"
+              [placeholder]="t().placeholder(topicCount())"
               [value]="term()"
               (input)="onInput($event)"
               (keydown)="onKey($event)"
@@ -97,20 +128,20 @@ interface Hit extends Entry {
               spellcheck="false"
             />
             @if (term()) {
-              <button class="clr" (click)="term.set(''); focusBox()" aria-label="Limpiar">✕</button>
+              <button class="clr" (click)="term.set(''); focusBox()" [attr.aria-label]="t().clear">✕</button>
             }
             <kbd class="esc">Esc</kbd>
           </div>
 
           @if (term().length > 0 && hits().length === 0) {
             <div class="empty">
-              Sin resultados para <b>{{ term() }}</b>.
-              <span>Probá con menos palabras o un término de la materia.</span>
+              {{ t().noHits }} <b>{{ term() }}</b>.
+              <span>{{ t().noHitsTip }}</span>
             </div>
           }
 
           @if (hits().length > 0) {
-            <div class="count">{{ hits().length }} resultado{{ hits().length === 1 ? '' : 's' }}</div>
+            <div class="count">{{ t().hits(hits().length) }}</div>
             <ul class="res">
               @for (h of hits(); track h.slug + '-' + h.idx; let i = $index) {
                 <li>
@@ -136,11 +167,11 @@ interface Hit extends Entry {
 
           @if (term().length === 0) {
             <div class="hintbox">
-              <div class="hh">Atajos</div>
-              <div class="hl"><kbd>↑</kbd><kbd>↓</kbd> moverse · <kbd>Enter</kbd> abrir · <kbd>Esc</kbd> cerrar</div>
-              <div class="hh">Probá con</div>
+              <div class="hh">{{ t().keys }}</div>
+              <div class="hl"><kbd>↑</kbd><kbd>↓</kbd> {{ t().move }} · <kbd>Enter</kbd> {{ t().open }} · <kbd>Esc</kbd> {{ t().close }}</div>
+              <div class="hh">{{ t().tryThese }}</div>
               <div class="chips">
-                @for (e of examples; track e) {
+                @for (e of t().examples; track e) {
                   <button class="chip" (click)="term.set(e); cursor.set(0); focusBox()">{{ e }}</button>
                 }
               </div>
@@ -242,8 +273,9 @@ export class Search {
   readonly term = signal('');
   readonly cursor = signal(0);
 
-  readonly topicCount = TOPIC_COUNT;
-  readonly examples = ['deadlock', 'Arbiter', 'wait-die', 'work stealing', 'inhibidor', 'Lamport', 'locked point', 'Pin'];
+  private readonly i18n = inject(I18n);
+  readonly t = computed(() => (this.i18n.lang() === 'en' ? EN : ES));
+  readonly topicCount = computed(() => this.i18n.sections().reduce((n, s) => n + s.topics.length, 0));
 
   constructor() {
     // al abrir, enfocar el input
@@ -262,7 +294,7 @@ export class Search {
   readonly hits = computed<Hit[]>(() => {
     const raw = this.term().trim();
     if (raw.length < 2) return [];
-    const idx = buildIndex();
+    const idx = buildIndex(this.i18n.sections());
     const words = norm(raw).split(/\s+/).filter(Boolean);
 
     const out: Hit[] = [];
