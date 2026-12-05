@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type TState = 'run' | 'wait' | 'cross' | 'done';
 
@@ -17,6 +19,92 @@ const BARRIER_X = 74;
 /** fases de cada hilo por ronda: después el widget se pausa solo */
 const PHASES = 3;
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Barrera: nadie pasa hasta que llegan todos',
+  caption: 'Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder. Son 3 fases y el widget se pausa.',
+  barrier: 'Barrera',
+  withBarrier: 'Con barrera',
+  noBarrier: 'Sin barrera',
+  th: 'H',
+  leader: 'LÍDER (is_leader)',
+  computing: (p: number) => `COMPUTANDO FASE ${p}`,
+  waiting: 'ESPERANDO EN LA BARRERA',
+  crossing: 'CRUZANDO',
+  finished: (n: number) => `TERMINÓ LAS ${n} FASES`,
+  phase: 'fase',
+  state: 'estado',
+  atBarrier: 'en la barrera',
+  minPhase: 'fase mínima',
+  maxPhase: 'fase máxima',
+  desync: 'desincronización',
+  timeWaiting: 'tiempo esperando',
+  price: 'El precio de la barrera: <strong>todos van a la velocidad del más lento</strong>.',
+  idleWith:
+    'Tocá Reproducir. Los 4 hilos computan su parte de la fase a distinto ritmo y se frenan en la barrera; cuando llega el último, se destraban <strong>todos juntos</strong>.',
+  idleWithout:
+    'Sin barrera cada hilo arranca la fase siguiente apenas termina la suya: mirá cómo se <strong>desincronizan</strong> (mirá "fase máxima" vs "fase mínima").',
+  setWith: 'Con barrera: nadie arranca la fase siguiente hasta que TODOS terminaron la actual.',
+  setWithout:
+    'Sin barrera: cada hilo sigue de largo. Van a desincronizarse — si la fase k+1 depende de resultados de la fase k, eso es un bug.',
+  again: `Otra ronda: de nuevo las ${PHASES} fases.`,
+  allArrived: (lead: number, nextPhase: number | null) =>
+    `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
+    `El último en llegar fue <strong>H${lead}</strong> → su <code>wait()</code> devuelve ` +
+    `<code>is_leader() == true</code> (los otros reciben false). ` +
+    (nextPhase !== null ? `Arranca la fase ${nextPhase}.` : 'Era la última fase.'),
+  allDone: (withBarrier: boolean) =>
+    `<strong>Se pausó solo</strong>: los ${N} hilos terminaron las ${PHASES} fases` +
+    (withBarrier
+      ? ', siempre juntos: ninguno empezó una fase antes de que todos terminaran la anterior.'
+      : '. Sin barrera, mirá cuánto se separaron en el camino.') +
+    ' Reproducir arranca otra ronda.',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Barrier: nobody goes through until everyone arrives',
+  caption: 'Click a thread to speed it up. The <strong>last</strong> one to arrive is the leader. There are 3 phases, then the widget pauses.',
+  barrier: 'Barrier',
+  withBarrier: 'With barrier',
+  noBarrier: 'No barrier',
+  th: 'T',
+  leader: 'LEADER (is_leader)',
+  computing: (p) => `COMPUTING PHASE ${p}`,
+  waiting: 'WAITING AT THE BARRIER',
+  crossing: 'CROSSING',
+  finished: (n) => `FINISHED THE ${n} PHASES`,
+  phase: 'phase',
+  state: 'state',
+  atBarrier: 'at the barrier',
+  minPhase: 'lowest phase',
+  maxPhase: 'highest phase',
+  desync: 'desync',
+  timeWaiting: 'time waiting',
+  price: 'The price of the barrier: <strong>everyone moves at the speed of the slowest</strong>.',
+  idleWith:
+    'Press Play. The 4 threads compute their part of the phase at different rates and stop at the barrier; when the last one arrives, <strong>they all</strong> get released together.',
+  idleWithout:
+    'Without a barrier each thread starts the next phase as soon as it finishes its own: watch how they <strong>drift apart</strong> (compare "highest phase" with "lowest phase").',
+  setWith: 'With a barrier: nobody starts the next phase until ALL of them have finished the current one.',
+  setWithout:
+    'Without a barrier: each thread just keeps going. They will drift apart — if phase k+1 depends on results from phase k, that is a bug.',
+  again: `Another round: the ${PHASES} phases again.`,
+  allArrived: (lead, nextPhase) =>
+    `All <strong>${N}</strong> arrived: the barrier opens and they all cross together. ` +
+    `The last one to arrive was <strong>T${lead}</strong> → its <code>wait()</code> returns ` +
+    `<code>is_leader() == true</code> (the others get false). ` +
+    (nextPhase !== null ? `Phase ${nextPhase} starts.` : 'That was the last phase.'),
+  allDone: (withBarrier) =>
+    `<strong>It paused by itself</strong>: the ${N} threads finished the ${PHASES} phases` +
+    (withBarrier
+      ? ', always together: none started a phase before all of them had finished the previous one.'
+      : '. Without a barrier, look how far apart they drifted along the way.') +
+    ' Play starts another round.',
+};
+
+type Text = typeof ES;
+
 /**
  * Barrera de sincronización: N hilos avanzan a distinto ritmo y ninguno
  * pasa a la fase siguiente hasta que llegan todos. El último en llegar
@@ -30,50 +118,48 @@ const PHASES = 3;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Barrera: nadie pasa hasta que llegan todos</div>
-          <div class="caption">
-            Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder. Son 3 fases y el widget se pausa.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Barrera">
-            <button type="button" [class.on]="withBarrier()" [attr.aria-pressed]="withBarrier()" (click)="setBarrier(true)">Con barrera</button>
-            <button type="button" [class.on]="!withBarrier()" [attr.aria-pressed]="!withBarrier()" (click)="setBarrier(false)">Sin barrera</button>
+          <div class="seg" role="group" [attr.aria-label]="t().barrier">
+            <button type="button" [class.on]="withBarrier()" [attr.aria-pressed]="withBarrier()" (click)="setBarrier(true)">{{ t().withBarrier }}</button>
+            <button type="button" [class.on]="!withBarrier()" [attr.aria-pressed]="!withBarrier()" (click)="setBarrier(false)">{{ t().noBarrier }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="board">
         <div class="lanes">
-          @for (t of threads(); track t.id) {
-            <button type="button" class="lane" [attr.data-st]="t.state" (click)="poke(t.id)">
+          @for (th of threads(); track th.id) {
+            <button type="button" class="lane" [attr.data-st]="th.state" (click)="poke(th.id)">
               <div class="lane-head">
-                <span class="ln">H{{ t.id + 1 }}</span>
+                <span class="ln">{{ t().th }}{{ th.id + 1 }}</span>
                 <span class="ls">
-                  @if (leader() === t.id && t.state !== 'run') { <span class="chip leader">LÍDER (is_leader)</span> }
-                  @switch (t.state) {
-                    @case ('run') { <span class="chip act">COMPUTANDO FASE {{ t.phase + 1 }}</span> }
-                    @case ('wait') { <span class="chip want">ESPERANDO EN LA BARRERA</span> }
-                    @case ('cross') { <span class="chip act">CRUZANDO</span> }
-                    @case ('done') { <span class="chip">TERMINÓ LAS {{ phases }} FASES</span> }
+                  @if (leader() === th.id && th.state !== 'run') { <span class="chip leader">{{ t().leader }}</span> }
+                  @switch (th.state) {
+                    @case ('run') { <span class="chip act">{{ t().computing(th.phase + 1) }}</span> }
+                    @case ('wait') { <span class="chip want">{{ t().waiting }}</span> }
+                    @case ('cross') { <span class="chip act">{{ t().crossing }}</span> }
+                    @case ('done') { <span class="chip">{{ t().finished(phases) }}</span> }
                   }
                 </span>
               </div>
               <div class="track">
                 <!-- tramo de trabajo de la fase -->
-                <div class="fill" [style.width.%]="Math.min(t.x, barrierX)"></div>
+                <div class="fill" [style.width.%]="Math.min(th.x, barrierX)"></div>
                 <!-- la barrera -->
                 @if (withBarrier()) {
-                  <div class="wall" [style.left.%]="barrierX" [class.open]="t.state === 'cross'"></div>
+                  <div class="wall" [style.left.%]="barrierX" [class.open]="th.state === 'cross'"></div>
                 }
                 <!-- el hilo -->
-                <div class="runner" [style.left.%]="t.x"></div>
+                <div class="runner" [style.left.%]="th.x"></div>
                 <!-- marcas de fase -->
-                <span class="phase-tag">fase {{ Math.min(t.phase + 1, phases) }}</span>
+                <span class="phase-tag">{{ t().phase }} {{ Math.min(th.phase + 1, phases) }}</span>
               </div>
             </button>
           }
@@ -81,40 +167,30 @@ const PHASES = 3;
 
         <div class="side">
           <div class="panel">
-            <div class="p-title">estado</div>
-            <div class="cmp"><span>en la barrera</span><strong>{{ waitingCount() }}/{{ n }}</strong></div>
-            <div class="cmp"><span>fase mínima</span><strong>{{ minPhase() + 1 }}</strong></div>
-            <div class="cmp"><span>fase máxima</span><strong [class.bad-t]="spread() > 0">{{ maxPhase() + 1 }}</strong></div>
-            <div class="cmp"><span>desincronización</span><strong [class.bad-t]="spread() > 0">{{ spread() }}</strong></div>
+            <div class="p-title">{{ t().state }}</div>
+            <div class="cmp"><span>{{ t().atBarrier }}</span><strong>{{ waitingCount() }}/{{ n }}</strong></div>
+            <div class="cmp"><span>{{ t().minPhase }}</span><strong>{{ minPhase() + 1 }}</strong></div>
+            <div class="cmp"><span>{{ t().maxPhase }}</span><strong [class.bad-t]="spread() > 0">{{ maxPhase() + 1 }}</strong></div>
+            <div class="cmp"><span>{{ t().desync }}</span><strong [class.bad-t]="spread() > 0">{{ spread() }}</strong></div>
           </div>
           <div class="panel">
-            <div class="p-title">tiempo esperando</div>
-            @for (t of threads(); track t.id) {
+            <div class="p-title">{{ t().timeWaiting }}</div>
+            @for (th of threads(); track th.id) {
               <div class="wrow">
-                <span class="wn">H{{ t.id + 1 }}</span>
+                <span class="wn">{{ t().th }}{{ th.id + 1 }}</span>
                 <div class="wtrack">
-                  <div class="wbar" [style.width.%]="waitPct(t)"></div>
+                  <div class="wbar" [style.width.%]="waitPct(th)"></div>
                 </div>
-                <span class="wv">{{ (t.waited / 1000).toFixed(1) }}s</span>
+                <span class="wv">{{ (th.waited / 1000).toFixed(1) }}s</span>
               </div>
             }
-            <div class="p-note">
-              El precio de la barrera: <strong>todos van a la velocidad del más lento</strong>.
-            </div>
+            <div class="p-note" [innerHTML]="t().price"></div>
           </div>
         </div>
       </div>
 
       <div class="status" [class.idle]="!msg()">
-        @if (msg(); as m) {
-          <span [innerHTML]="m"></span>
-        } @else if (withBarrier()) {
-          Tocá Reproducir. Los 4 hilos computan su parte de la fase a distinto ritmo y se frenan en la
-          barrera; cuando llega el último, se destraban <strong>todos juntos</strong>.
-        } @else {
-          Sin barrera cada hilo arranca la fase siguiente apenas termina la suya: mirá cómo se
-          <strong>desincronizan</strong> (mirá "fase máxima" vs "fase mínima").
-        }
+        <span [innerHTML]="statusMsg()"></span>
       </div>
     </div>
   `,
@@ -164,7 +240,16 @@ export class BarrierDetail implements OnDestroy {
   readonly withBarrier = signal(true);
   readonly threads = signal<Th[]>(this.fresh());
   readonly leader = signal<number | null>(null);
-  readonly msg = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    const m = this.msg();
+    if (m) return m(t);
+    return this.withBarrier() ? t.idleWith : t.idleWithout;
+  });
 
   readonly waitingCount = computed(() => this.threads().filter((t) => t.state === 'wait').length);
   // el que terminó queda en la última fase (no en una "fase PHASES + 1")
@@ -196,11 +281,7 @@ export class BarrierDetail implements OnDestroy {
     if (this.withBarrier() === v) return;
     this.withBarrier.set(v);
     this.reset();
-    this.msg.set(
-      v
-        ? 'Con barrera: nadie arranca la fase siguiente hasta que TODOS terminaron la actual.'
-        : 'Sin barrera: cada hilo sigue de largo. Van a desincronizarse — si la fase k+1 depende de resultados de la fase k, eso es un bug.',
-    );
+    this.msg.set((t) => (v ? t.setWith : t.setWithout));
   }
 
   poke(id: number): void {
@@ -220,7 +301,7 @@ export class BarrierDetail implements OnDestroy {
       if (this.threads().every((t) => t.state === 'done')) {
         this.threads.set(this.fresh());
         this.leader.set(null);
-        this.msg.set('Otra ronda: de nuevo las ' + PHASES + ' fases.');
+        this.msg.set((t) => t.again);
       }
       this.running.set(true);
       this.lastTs = performance.now();
@@ -264,25 +345,17 @@ export class BarrierDetail implements OnDestroy {
       const lead = ts.reduce((a, b) => (a.waited <= b.waited ? a : b));
       this.leader.set(lead.id);
       for (const t of ts) t.state = 'cross';
-      this.msg.set(
-        `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
-          `El último en llegar fue <strong>H${lead.id + 1}</strong> → su <code>wait()</code> devuelve ` +
-          `<code>is_leader() == true</code> (los otros reciben false). ` +
-          (lead.phase + 1 < PHASES ? `Arranca la fase ${lead.phase + 2}.` : `Era la última fase.`),
-      );
+      const who = lead.id + 1;
+      const next = lead.phase + 1 < PHASES ? lead.phase + 2 : null;
+      this.msg.set((t) => t.allArrived(who, next));
       this.crossTimer = 0;
     }
 
     this.threads.set(ts);
     if (ts.every((t) => t.state === 'done')) {
       this.running.set(false);
-      this.msg.set(
-        `<strong>Se pausó solo</strong>: los ${N} hilos terminaron las ${PHASES} fases` +
-          (this.withBarrier()
-            ? ', siempre juntos: ninguno empezó una fase antes de que todos terminaran la anterior.'
-            : '. Sin barrera, mirá cuánto se separaron en el camino.') +
-          ' Reproducir arranca otra ronda.',
-      );
+      const wb = this.withBarrier();
+      this.msg.set((t) => t.allDone(wb));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);

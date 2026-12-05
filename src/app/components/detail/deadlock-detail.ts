@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type Mode = 'naive' | 'orden' | 'mozo';
 type PState = 'think' | 'seat' | 'f1' | 'f2' | 'eat' | 'done';
@@ -18,6 +20,100 @@ const N = 5;
 /** comidas de cada filósofo por ronda: después el widget se pausa solo */
 const ROUND = 2;
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Filósofos comensales: deadlock en vivo y cómo romperlo',
+  caption: 'Cada filósofo come 2 veces y el widget se pausa. Click en un filósofo que está pensando para darle hambre ya.',
+  allHungry: 'Todos con hambre',
+  strategy: 'Estrategia',
+  naive: 'Naïve: todos agarran el mismo lado',
+  order: 'Orden global de recursos',
+  waiter: (n: number) => `Mozo: máx ${n} sentados`,
+  table: 'mesa',
+  seats: 'asientos',
+  ph: 'F',
+  deadBanner: 'DEADLOCK: los 5 tienen un tenedor y esperan el otro, un ciclo de espera perfecto',
+  coffman: 'Condiciones de Coffman',
+  conditions: ['Exclusión mutua', 'Hold and wait', 'Sin desalojo', 'Espera circular'],
+  broken: 'ROTA',
+  holds: 'SE CUMPLE',
+  meals: 'Comidas',
+  deadlocks: 'deadlocks',
+  logEmpty:
+    'Tocá Reproducir y después <strong>Todos con hambre</strong> en modo naïve para ver el deadlock: los 5 agarran su primer tenedor a la vez.',
+  labels: { idle: 'PIENSA', want: 'ESPERA', act: 'COME', dead: 'BLOQUEADO', done: 'LISTO' },
+  notes: {
+    naive: 'Las 4 condiciones se cumplen → el deadlock es <strong>posible</strong> (no seguro: hace falta el timing exacto).',
+    orden:
+      'Todos toman los tenedores en <strong>orden global creciente</strong> (F4 invierte su orden natural) → no puede cerrarse el ciclo: se rompe la espera circular.',
+    mozo: `Un semáforo con <strong>${N - 1} permisos</strong>: nunca están los 5 sentados a la vez → siempre alguno consigue ambos tenedores: se rompe la espera circular.`,
+  } as Record<Mode, string>,
+  setMode: {
+    naive: 'Modo naïve: cada filósofo agarra primero SU tenedor derecho. Con el timing justo… deadlock.',
+    orden: 'Orden global: los recursos se piden siempre en el mismo orden (jerarquía). Adiós ciclo.',
+    mozo: `Mozo: a lo sumo ${N - 1} filósofos con hambre a la mesa (semáforo con N−1 permisos).`,
+  } as Record<Mode, string>,
+  hungry: 'Todos con hambre a la vez: el escenario perfecto para el ciclo.',
+  againDead: 'Otra ronda desde cero: el deadlock no se destraba solo.',
+  again: `Otra ronda: cada filósofo vuelve a comer ${ROUND} veces.`,
+  grab: (p: number, f: number, g: number) => `F${p} agarra el tenedor ${f} y va por el ${g}.`,
+  ate: (p: number, meals: number) => `F${p} termina de comer (${meals}) y suelta los dos tenedores.`,
+  dead:
+    '<strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
+    'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reproducir para otra ronda.',
+  allDone:
+    `<span class="evlog-end"><strong>Se pausó solo</strong>: los ${N} comieron ${ROUND} veces sin deadlock. ` +
+    'Reproducir arranca otra ronda; en modo naïve probá <strong>Todos con hambre</strong>.</span>',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Dining philosophers: a live deadlock and how to break it',
+  caption: 'Each philosopher eats 2 times, then the widget pauses. Click a thinking philosopher to make it hungry right away.',
+  allHungry: 'Everyone hungry',
+  strategy: 'Strategy',
+  naive: 'Naïve: everyone grabs the same side',
+  order: 'Global resource order',
+  waiter: (n) => `Waiter: max ${n} seated`,
+  table: 'table',
+  seats: 'seats',
+  ph: 'P',
+  deadBanner: 'DEADLOCK: all 5 hold one fork and wait for the other, a perfect wait cycle',
+  coffman: 'Coffman conditions',
+  conditions: ['Mutual exclusion', 'Hold and wait', 'No preemption', 'Circular wait'],
+  broken: 'BROKEN',
+  holds: 'HOLDS',
+  meals: 'Meals',
+  deadlocks: 'deadlocks',
+  logEmpty:
+    'Press Play and then <strong>Everyone hungry</strong> in naïve mode to see the deadlock: all 5 grab their first fork at the same time.',
+  labels: { idle: 'THINKS', want: 'WAITS', act: 'EATS', dead: 'BLOCKED', done: 'DONE' },
+  notes: {
+    naive: 'All 4 conditions hold → deadlock is <strong>possible</strong> (not certain: it takes the exact timing).',
+    orden:
+      'Everyone takes the forks in <strong>increasing global order</strong> (P4 reverses its natural order) → the cycle can\'t close: circular wait is broken.',
+    mozo: `A semaphore with <strong>${N - 1} permits</strong>: all 5 are never seated at once → someone always gets both forks: circular wait is broken.`,
+  },
+  setMode: {
+    naive: 'Naïve mode: each philosopher grabs ITS right fork first. With just the right timing… deadlock.',
+    orden: 'Global order: resources are always requested in the same order (a hierarchy). Goodbye, cycle.',
+    mozo: `Waiter: at most ${N - 1} hungry philosophers at the table (a semaphore with N−1 permits).`,
+  },
+  hungry: 'Everyone hungry at once: the perfect setup for the cycle.',
+  againDead: "Another round from scratch: the deadlock doesn't undo itself.",
+  again: `Another round: each philosopher eats ${ROUND} times again.`,
+  grab: (p, f, g) => `P${p} grabs fork ${f} and goes for fork ${g}.`,
+  ate: (p, meals) => `P${p} finishes eating (${meals}) and puts down both forks.`,
+  dead:
+    "<strong>DEADLOCK</strong>: P0→waits for P1's fork→waits for P2's→…→waits for P0's. " +
+    'Closed cycle, nobody lets go of anything (hold and wait + no preemption). Switch strategy or press Play for another round.',
+  allDone:
+    `<span class="evlog-end"><strong>It paused by itself</strong>: all ${N} ate ${ROUND} times without a deadlock. ` +
+    'Play starts another round; in naïve mode, try <strong>Everyone hungry</strong>.</span>',
+};
+
+type Text = typeof ES;
+
 /**
  * Filósofos comensales: simulación con 3 estrategias (naïve → deadlock,
  * orden global de recursos, mozo con N-1 asientos) + panel de Coffman.
@@ -31,22 +127,22 @@ const ROUND = 2;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Filósofos comensales: deadlock en vivo y cómo romperlo</div>
-          <div class="caption">Cada filósofo come 2 veces y el widget se pausa. Click en un filósofo que está pensando para darle hambre ya.</div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <button type="button" class="btn" (click)="allHungry()">Todos con hambre</button>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="allHungry()">{{ t().allHungry }}</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
-      <div class="seg strat" role="group" aria-label="Estrategia">
-        <button type="button" [class.on]="mode() === 'naive'" [attr.aria-pressed]="mode() === 'naive'" (click)="setMode('naive')">Naïve: todos agarran el mismo lado</button>
-        <button type="button" [class.on]="mode() === 'orden'" [attr.aria-pressed]="mode() === 'orden'" (click)="setMode('orden')">Orden global de recursos</button>
-        <button type="button" [class.on]="mode() === 'mozo'" [attr.aria-pressed]="mode() === 'mozo'" (click)="setMode('mozo')">Mozo: máx {{ n - 1 }} sentados</button>
+      <div class="seg strat" role="group" [attr.aria-label]="t().strategy">
+        <button type="button" [class.on]="mode() === 'naive'" [attr.aria-pressed]="mode() === 'naive'" (click)="setMode('naive')">{{ t().naive }}</button>
+        <button type="button" [class.on]="mode() === 'orden'" [attr.aria-pressed]="mode() === 'orden'" (click)="setMode('orden')">{{ t().order }}</button>
+        <button type="button" [class.on]="mode() === 'mozo'" [attr.aria-pressed]="mode() === 'mozo'" (click)="setMode('mozo')">{{ t().waiter(n - 1) }}</button>
       </div>
 
       <div class="board">
@@ -54,10 +150,10 @@ const ROUND = 2;
           <svg viewBox="0 0 100 100">
             <!-- mesa -->
             <circle cx="50" cy="50" r="20" fill="#161c24" stroke="#2f3a48" stroke-width="0.8" />
-            <text x="50" y="49" text-anchor="middle" font-size="3.2" fill="#8b97a6">mesa</text>
+            <text x="50" y="49" text-anchor="middle" font-size="3.2" fill="#8b97a6">{{ t().table }}</text>
             @if (mode() === 'mozo') {
               <text x="50" y="56" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
-                asientos {{ seats() }}/{{ n - 1 }}
+                {{ t().seats }} {{ seats() }}/{{ n - 1 }}
               </text>
             }
 
@@ -102,27 +198,25 @@ const ROUND = 2;
                   [attr.stroke-dasharray]="philDash(p)"
                   stroke-width="0.9"
                 />
-                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) - 0.6" text-anchor="middle" font-size="3.6" font-weight="800" fill="#e6edf3">F{{ p.id }}</text>
+                <text [attr.x]="px(p.id)" [attr.y]="py(p.id) - 0.6" text-anchor="middle" font-size="3.6" font-weight="800" fill="#e6edf3">{{ t().ph }}{{ p.id }}</text>
                 <text [attr.x]="px(p.id)" [attr.y]="py(p.id) + 3.6" text-anchor="middle" font-size="2.3" font-weight="700" [attr.fill]="philStroke(p)">{{ philLabel(p) }}</text>
               </g>
             }
           </svg>
           @if (deadlocked()) {
-            <div class="dead-banner">
-              DEADLOCK: los 5 tienen un tenedor y esperan el otro, un ciclo de espera perfecto
-            </div>
+            <div class="dead-banner">{{ t().deadBanner }}</div>
           }
         </div>
 
         <div class="side">
           <!-- Coffman -->
           <div class="coffman">
-            <div class="p-title">Condiciones de Coffman</div>
+            <div class="p-title">{{ t().coffman }}</div>
             @for (c of coffman(); track $index) {
               <div class="cf-row" [class.broken]="c.broken" [class.hot]="deadlocked() && !c.broken">
-                <span class="cf-name">{{ c.name }}</span>
-                @if (c.broken) { <span class="chip ok">ROTA</span> }
-                @else { <span class="chip" [class.dead]="deadlocked()">SE CUMPLE</span> }
+                <span class="cf-name">{{ t().conditions[$index] }}</span>
+                @if (c.broken) { <span class="chip ok">{{ t().broken }}</span> }
+                @else { <span class="chip" [class.dead]="deadlocked()">{{ t().holds }}</span> }
               </div>
             }
             <div class="cf-note" [innerHTML]="modeNote()"></div>
@@ -130,26 +224,23 @@ const ROUND = 2;
 
           <!-- métricas -->
           <div class="meals">
-            <div class="p-title">Comidas</div>
+            <div class="p-title">{{ t().meals }}</div>
             @for (p of phils(); track p.id) {
               <div class="meal-row">
-                <span class="meal-name">F{{ p.id }}</span>
+                <span class="meal-name">{{ t().ph }}{{ p.id }}</span>
                 <div class="meal-track">
                   <div class="meal-bar" [style.width.%]="mealPct(p)"></div>
                 </div>
                 <span class="meal-n">{{ p.meals }}</span>
               </div>
             }
-            <div class="meal-total">deadlocks: <strong>{{ deadlocks() }}</strong></div>
+            <div class="meal-total">{{ t().deadlocks }}: <strong>{{ deadlocks() }}</strong></div>
           </div>
         </div>
       </div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir y después <strong>Todos con hambre</strong> en modo naïve para ver el deadlock:
-          los 5 agarran su primer tenedor a la vez.
-        </span>
+        <span empty [innerHTML]="t().logEmpty"></span>
       </app-event-log>
     </div>
   `,
@@ -195,18 +286,20 @@ export class DeadlockDetail implements OnDestroy {
   readonly seats = signal(0); // asientos ocupados (modo mozo)
   readonly deadlocked = signal(false);
   readonly deadlocks = signal(0);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   readonly forkArr = computed(() => this.forks());
 
   readonly coffman = computed(() => {
     const m = this.mode();
-    return [
-      { name: 'Exclusión mutua', broken: false },
-      { name: 'Hold and wait', broken: false },
-      { name: 'Sin desalojo', broken: false },
-      { name: 'Espera circular', broken: m !== 'naive' },
-    ];
+    // los nombres salen de t().conditions, en el mismo orden
+    return [{ broken: false }, { broken: false }, { broken: false }, { broken: m !== 'naive' }];
   });
 
   private rafId = 0;
@@ -281,8 +374,8 @@ export class DeadlockDetail implements OnDestroy {
   }
 
   philLabel(p: Phil): string {
-    if (p.state === 'done') return 'LISTO';
-    return { idle: 'PIENSA', want: 'ESPERA', act: 'COME', dead: 'BLOQUEADO' }[this.st(p)];
+    const l = this.t().labels;
+    return p.state === 'done' ? l.done : l[this.st(p)];
   }
 
   philFill(p: Phil): string {
@@ -303,27 +396,14 @@ export class DeadlockDetail implements OnDestroy {
   }
 
   modeNote(): string {
-    switch (this.mode()) {
-      case 'naive':
-        return 'Las 4 condiciones se cumplen → el deadlock es <strong>posible</strong> (no seguro: hace falta el timing exacto).';
-      case 'orden':
-        return 'Todos toman los tenedores en <strong>orden global creciente</strong> (F4 invierte su orden natural) → no puede cerrarse el ciclo: se rompe la espera circular.';
-      case 'mozo':
-        return 'Un semáforo con <strong>' + (N - 1) + ' permisos</strong>: nunca están los 5 sentados a la vez → siempre alguno consigue ambos tenedores: se rompe la espera circular.';
-    }
+    return this.t().notes[this.mode()];
   }
 
   setMode(m: Mode): void {
     if (this.mode() === m) return;
     this.mode.set(m);
     this.softReset();
-    this.logEv(
-      m === 'naive'
-        ? 'Modo naïve: cada filósofo agarra primero SU tenedor derecho. Con el timing justo… deadlock.'
-        : m === 'orden'
-          ? 'Orden global: los recursos se piden siempre en el mismo orden (jerarquía). Adiós ciclo.'
-          : 'Mozo: a lo sumo ' + (N - 1) + ' filósofos con hambre a la mesa (semáforo con N−1 permisos).',
-    );
+    this.logEv((t) => t.setMode[m]);
   }
 
   poke(id: number): void {
@@ -344,7 +424,7 @@ export class DeadlockDetail implements OnDestroy {
       p.state === 'done' ? { ...p, state: 'think' as PState, left: 1, t: p.dur } : p.state === 'think' ? { ...p, t: p.dur } : { ...p },
     );
     this.phils.set(ps);
-    this.logEv('Todos con hambre a la vez: el escenario perfecto para el ciclo.');
+    this.logEv((t) => t.hungry);
     if (!this.running()) this.toggleRun();
   }
 
@@ -355,7 +435,8 @@ export class DeadlockDetail implements OnDestroy {
     } else {
       // terminó la ronda (o quedó trabada en deadlock): otra desde cero, con la misma estrategia
       if (this.deadlocked() || this.phils().every((p) => p.state === 'done')) {
-        this.logEv(this.deadlocked() ? 'Otra ronda desde cero: el deadlock no se destraba solo.' : `Otra ronda: cada filósofo vuelve a comer ${ROUND} veces.`);
+        const dead = this.deadlocked();
+        this.logEv((t) => (dead ? t.againDead : t.again));
         this.softReset();
       }
       this.running.set(true);
@@ -396,7 +477,9 @@ export class DeadlockDetail implements OnDestroy {
           if (fk[f] === null) {
             fk[f] = p.id;
             p.state = 'f2';
-            this.logEv(`F${p.id} agarra el tenedor ${f} y va por el ${this.second(p.id)}.`);
+            const id = p.id;
+            const g = this.second(id);
+            this.logEv((t) => t.grab(id, f, g));
           }
           break;
         }
@@ -421,7 +504,9 @@ export class DeadlockDetail implements OnDestroy {
             p.state = p.left > 0 ? 'think' : 'done';
             p.t = 0;
             p.dur = 1000 + Math.random() * 2500;
-            this.logEv(`F${p.id} termina de comer (${p.meals}) y suelta los dos tenedores.`);
+            const id = p.id;
+            const meals = p.meals;
+            this.logEv((t) => t.ate(id, meals));
           }
           break;
       }
@@ -432,10 +517,7 @@ export class DeadlockDetail implements OnDestroy {
     if (dead && !this.deadlocked()) {
       this.deadlocked.set(true);
       this.deadlocks.update((d) => d + 1);
-      this.logEv(
-        '<strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
-          'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reproducir para otra ronda.',
-      );
+      this.logEv((t) => t.dead);
     } else if (!dead && this.deadlocked()) {
       this.deadlocked.set(false);
     }
@@ -447,18 +529,15 @@ export class DeadlockDetail implements OnDestroy {
     if (allDone || this.deadlocked()) {
       this.running.set(false);
       if (allDone) {
-        this.logEv(
-          `<span class="evlog-end"><strong>Se pausó solo</strong>: los ${N} comieron ${ROUND} veces sin deadlock. ` +
-            'Reproducir arranca otra ronda; en modo naïve probá <strong>Todos con hambre</strong>.</span>',
-        );
+        this.logEv((t) => t.allDone);
       }
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   private softReset(): void {
@@ -473,7 +552,7 @@ export class DeadlockDetail implements OnDestroy {
     cancelAnimationFrame(this.rafId);
     this.softReset();
     this.deadlocks.set(0);
-    this.events.set([]);
+    this.log.set([]);
   }
 
   ngOnDestroy(): void {
