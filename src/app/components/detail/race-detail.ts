@@ -1,13 +1,80 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface LogEntry {
   thread: 1 | 2;
-  text: string;
+  /** el texto se arma con los textos del idioma actual */
+  text: (t: Text) => string;
 }
 
-const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] as const;
+const ES = {
+  ...COMMON_ES,
+  title: 'Interleaving explorer: <code>contador += 1</code> × 2 hilos',
+  caption: 'Vos sos el scheduler: elegí qué hilo ejecuta la próxima micro-operación.',
+  ops: ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'],
+  interleaving: 'Entrelazado:',
+  sampleInterleaving: 'Entrelazado de ejemplo',
+  seq: 'Secuencial',
+  lost: 'Lost update',
+  rand: 'Aleatorio',
+  thread: (n: number) => `Hilo ${n}`,
+  runStep: 'Ejecutar paso',
+  register: 'registro',
+  sharedMem: 'memoria compartida',
+  counter: 'contador',
+  okVerdict: 'contador = 2 · este entrelazado zafó',
+  badVerdict: (c: number) => `contador = ${c} · se perdió un incremento`,
+  empty: 'Elegí "ejecutar paso" en algún hilo, o probá los presets. El de <strong>Lost update</strong> muestra el peor entrelazado.',
+  massHead: (n: number) => `<strong>Corrida masiva:</strong> ejecutar <strong>${n}</strong> entrelazados al azar y contar resultados`,
+  massRun: (n: number) => `Correr ${n}`,
+  massOk: 'contador = 2 (correcto)',
+  massBad: 'contador = 1 (lost update)',
+  massNote:
+    'El bug aparece en una fracción de las corridas — por eso "lo probé y anduvo" no demuestra nada. Correcto = correcto para <strong>todos</strong> los entrelazados.',
+  load: (v: number) => `<code>LOAD</code> — lee contador = <strong>${v}</strong> a su registro`,
+  add: (v: number, c: number) => `<code>ADD</code> — su registro pasa a <strong>${v}</strong> (el contador sigue en ${c})`,
+  store: (v: number) => `<code>STORE</code> — escribe <strong>${v}</strong> al contador`,
+  willOverwrite: ' — ojo: el otro hilo leyó ANTES de esta escritura: su store va a pisar este valor',
+  final: (c: number) =>
+    `<strong>Resultado final: ${c}</strong> — un incremento se perdió (lost update). Dos hilos leyeron el mismo valor viejo.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Interleaving explorer: <code>counter += 1</code> × 2 threads',
+  caption: "You're the scheduler: choose which thread runs the next micro-operation.",
+  ops: ['LOAD r ← counter', 'ADD  r ← r + 1', 'STORE counter ← r'],
+  interleaving: 'Interleaving:',
+  sampleInterleaving: 'Sample interleaving',
+  seq: 'Sequential',
+  lost: 'Lost update',
+  rand: 'Random',
+  thread: (n) => `Thread ${n}`,
+  runStep: 'Run step',
+  register: 'register',
+  sharedMem: 'shared memory',
+  counter: 'counter',
+  okVerdict: 'counter = 2 · this interleaving got away with it',
+  badVerdict: (c) => `counter = ${c} · an increment was lost`,
+  empty: 'Press "run step" on either thread, or try the presets. <strong>Lost update</strong> shows the worst interleaving.',
+  massHead: (n) => `<strong>Bulk run:</strong> run <strong>${n}</strong> random interleavings and count the results`,
+  massRun: (n) => `Run ${n}`,
+  massOk: 'counter = 2 (correct)',
+  massBad: 'counter = 1 (lost update)',
+  massNote:
+    'The bug shows up in a fraction of the runs — that\'s why "I tried it and it worked" proves nothing. Correct = correct for <strong>every</strong> interleaving.',
+  load: (v) => `<code>LOAD</code> — reads counter = <strong>${v}</strong> into its register`,
+  add: (v, c) => `<code>ADD</code> — its register becomes <strong>${v}</strong> (the counter is still ${c})`,
+  store: (v) => `<code>STORE</code> — writes <strong>${v}</strong> to the counter`,
+  willOverwrite: ' — careful: the other thread read BEFORE this write: its store will overwrite this value',
+  final: (c) =>
+    `<strong>Final result: ${c}</strong> — an increment was lost (lost update). Two threads read the same old value.`,
+};
+
+type Text = typeof ES;
 
 /**
  * Explorador de entrelazados: dos hilos incrementan un contador compartido.
@@ -22,20 +89,18 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Interleaving explorer: <code>contador += 1</code> × 2 hilos</div>
-          <div class="caption">
-            Vos sos el scheduler: elegí qué hilo ejecuta la próxima micro-operación.
-          </div>
+          <div class="title" [innerHTML]="t().title"></div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
-          <span class="ctl-label">Entrelazado:</span>
-          <div class="seg" role="group" aria-label="Entrelazado de ejemplo">
-            <button type="button" (click)="preset('seq')">Secuencial</button>
-            <button type="button" (click)="preset('lost')">Lost update</button>
-            <button type="button" (click)="preset('rand')">Aleatorio</button>
+          <span class="ctl-label">{{ t().interleaving }}</span>
+          <div class="seg" role="group" [attr.aria-label]="t().sampleInterleaving">
+            <button type="button" (click)="preset('seq')">{{ t().seq }}</button>
+            <button type="button" (click)="preset('lost')">{{ t().lost }}</button>
+            <button type="button" (click)="preset('rand')">{{ t().rand }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
-          <div class="seg" role="group" aria-label="Velocidad">
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
+          <div class="seg" role="group" [attr.aria-label]="t().speed">
             @for (s of speedOptions; track s) {
               <button type="button" [class.on]="speed() === s" [attr.aria-pressed]="speed() === s" (click)="setSpeed(s)">{{ speedLabel(s) }}×</button>
             }
@@ -47,32 +112,32 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
         <!-- Hilo 1 -->
         <div class="thread" [class.done]="pc1() >= 3">
           <div class="th-head">
-            <span class="tag t1">T1</span><span>Hilo 1</span>
+            <span class="tag t1">T1</span><span>{{ t().thread(1) }}</span>
             <button type="button" class="btn small" (click)="manualStep(1)" [disabled]="pc1() >= 3 || animRunning()">
-              Ejecutar paso <app-icon name="next" />
+              {{ t().runStep }} <app-icon name="next" />
             </button>
           </div>
           <div class="ops">
-            @for (op of ops; track $index; let i = $index) {
+            @for (op of t().ops; track $index; let i = $index) {
               <div class="op" [class.now]="pc1() === i" [class.past]="pc1() > i">{{ op }}</div>
             }
           </div>
-          <div class="reg">registro r₁ = <strong>{{ r1() === null ? '—' : r1() }}</strong></div>
+          <div class="reg">{{ t().register }} r₁ = <strong>{{ r1() === null ? '—' : r1() }}</strong></div>
         </div>
 
         <!-- Memoria compartida -->
         <div class="mem">
-          <div class="mem-label">memoria compartida</div>
+          <div class="mem-label">{{ t().sharedMem }}</div>
           <div class="mem-box" [class.flash]="memFlash()">
-            <div class="mem-var">contador</div>
+            <div class="mem-var">{{ t().counter }}</div>
             <div class="mem-val">{{ counter() }}</div>
           </div>
           @if (doneAll()) {
             <div class="verdict" [class.ok]="counter() === 2" [class.bad]="counter() !== 2">
               @if (counter() === 2) {
-                contador = 2 · este entrelazado zafó
+                {{ t().okVerdict }}
               } @else {
-                contador = {{ counter() }} · se perdió un incremento
+                {{ t().badVerdict(counter()) }}
               }
             </div>
           }
@@ -86,29 +151,26 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
         <!-- Hilo 2 -->
         <div class="thread" [class.done]="pc2() >= 3">
           <div class="th-head">
-            <span class="tag t2">T2</span><span>Hilo 2</span>
+            <span class="tag t2">T2</span><span>{{ t().thread(2) }}</span>
             <button type="button" class="btn small" (click)="manualStep(2)" [disabled]="pc2() >= 3 || animRunning()">
-              Ejecutar paso <app-icon name="next" />
+              {{ t().runStep }} <app-icon name="next" />
             </button>
           </div>
           <div class="ops">
-            @for (op of ops; track $index; let i = $index) {
+            @for (op of t().ops; track $index; let i = $index) {
               <div class="op" [class.now]="pc2() === i" [class.past]="pc2() > i">{{ op }}</div>
             }
           </div>
-          <div class="reg">registro r₂ = <strong>{{ r2() === null ? '—' : r2() }}</strong></div>
+          <div class="reg">{{ t().register }} r₂ = <strong>{{ r2() === null ? '—' : r2() }}</strong></div>
         </div>
       </div>
 
       <app-event-log [count]="log().length">
-        <span empty>
-          Elegí "ejecutar paso" en algún hilo, o probá los presets. El de
-          <strong>Lost update</strong> muestra el peor entrelazado.
-        </span>
+        <span empty [innerHTML]="t().empty"></span>
         @for (e of log(); track $index; let last = $last) {
           <div class="evlog-row logline" [class.now]="last">
             <span class="tag" [class.t1]="e.thread === 1" [class.t2]="e.thread === 2">T{{ e.thread }}</span>
-            <span [innerHTML]="e.text"></span>
+            <span [innerHTML]="e.text(t())"></span>
           </div>
         }
       </app-event-log>
@@ -116,33 +178,27 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
       <!-- corrida masiva -->
       <div class="mass">
         <div class="mass-head">
-          <div>
-            <strong>Corrida masiva:</strong> ejecutar
-            <strong>{{ massN }}</strong> entrelazados al azar y contar resultados
-          </div>
-          <button type="button" class="btn primary" (click)="massRun()"><app-icon name="play" /> Correr {{ massN }}</button>
+          <div [innerHTML]="t().massHead(massN)"></div>
+          <button type="button" class="btn primary" (click)="massRun()"><app-icon name="play" /> {{ t().massRun(massN) }}</button>
         </div>
         @if (mass(); as m) {
           <div class="bars">
             <div class="barrow">
-              <span class="barlabel ok-t">contador = 2 (correcto)</span>
+              <span class="barlabel ok-t">{{ t().massOk }}</span>
               <div class="bartrack">
                 <div class="bar okbar" [style.width.%]="(m.ok / massN) * 100"></div>
               </div>
               <span class="barval">{{ m.ok }} · {{ ((m.ok / massN) * 100).toFixed(1) }}%</span>
             </div>
             <div class="barrow">
-              <span class="barlabel bad-t">contador = 1 (lost update)</span>
+              <span class="barlabel bad-t">{{ t().massBad }}</span>
               <div class="bartrack">
                 <div class="bar badbar" [style.width.%]="(m.bad / massN) * 100"></div>
               </div>
               <span class="barval">{{ m.bad }} · {{ ((m.bad / massN) * 100).toFixed(1) }}%</span>
             </div>
           </div>
-          <div class="mass-note">
-            El bug aparece en una fracción de las corridas — por eso "lo probé y anduvo" no
-            demuestra nada. Correcto = correcto para <strong>todos</strong> los entrelazados.
-          </div>
+          <div class="mass-note" [innerHTML]="t().massNote"></div>
         }
       </div>
     </div>
@@ -202,7 +258,7 @@ const OPS = ['LOAD r ← contador', 'ADD  r ← r + 1', 'STORE contador ← r'] 
   `,
 })
 export class RaceDetail implements OnDestroy {
-  readonly ops = OPS;
+  readonly t = injectText(ES, EN);
   readonly massN = 500;
   readonly speedOptions = [0.5, 1, 1.5, 2];
 
@@ -226,7 +282,7 @@ export class RaceDetail implements OnDestroy {
   private acc = 0;
 
   speedLabel(s: number): string {
-    return String(s).replace('.', ',');
+    return String(s).replace('.', this.t().decimal);
   }
 
   setSpeed(s: number): void {
@@ -239,32 +295,32 @@ export class RaceDetail implements OnDestroy {
     const reg = t === 1 ? this.r1 : this.r2;
     const i = pc();
     if (i >= 3) return;
-    let text = '';
+    let text: (x: Text) => string;
     if (i === 0) {
       reg.set(this.counter());
-      text = `<code>LOAD</code> — lee contador = <strong>${reg()}</strong> a su registro`;
+      const v = reg() ?? 0;
+      text = (x) => x.load(v);
     } else if (i === 1) {
       reg.update((v) => (v ?? 0) + 1);
-      text = `<code>ADD</code> — su registro pasa a <strong>${reg()}</strong> (el contador sigue en ${this.counter()})`;
+      const v = reg() ?? 0;
+      const c = this.counter();
+      text = (x) => x.add(v, c);
     } else {
       this.counter.set(reg() ?? 0);
       this.memFlash.set(true);
       setTimeout(() => this.memFlash.set(false), 300);
-      text = `<code>STORE</code> — escribe <strong>${reg()}</strong> al contador`;
+      const v = reg() ?? 0;
       const other = t === 1 ? this.r2() : this.r1();
       const otherPc = t === 1 ? this.pc2() : this.pc1();
-      if (otherPc > 0 && otherPc < 3 && other !== null && other <= (reg() ?? 0)) {
-        text += ` — ojo: el otro hilo leyó ANTES de esta escritura: su store va a pisar este valor`;
-      }
+      const overwrite = otherPc > 0 && otherPc < 3 && other !== null && other <= v;
+      text = (x) => x.store(v) + (overwrite ? x.willOverwrite : '');
     }
     pc.set(i + 1);
     this.log.update((l) => [...l, { thread: t, text }]);
     this.timeline.update((tl) => [...tl, t]);
     if (this.doneAll() && this.counter() !== 2) {
-      this.log.update((l) => [
-        ...l,
-        { thread: t, text: `<strong>Resultado final: ${this.counter()}</strong> — un incremento se perdió (lost update). Dos hilos leyeron el mismo valor viejo.` },
-      ]);
+      const c = this.counter();
+      this.log.update((l) => [...l, { thread: t, text: (x) => x.final(c) }]);
     }
   }
 

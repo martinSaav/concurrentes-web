@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type TState = 'think' | 'wait' | 'cs' | 'done';
 
@@ -17,6 +19,83 @@ interface Th {
   left: number; // accesos que le quedan en esta ronda
 }
 
+const ES = {
+  ...COMMON_ES,
+  title: 'Mutex en acción: 4 hilos, una sección crítica',
+  caption:
+    'Cada hilo entra 2 veces a la sección crítica y el widget se pausa. Click en un hilo para mandarlo ya a pedir el lock. Cambiá a "Sin mutex" y mirá el contador.',
+  mutualExclusion: 'Exclusión mutua',
+  withMutex: 'Con mutex',
+  noMutex: 'Sin mutex',
+  th: 'H',
+  states: { think: 'PENSANDO', wait: 'BLOQUEADO', cs: 'EN LA CS', done: 'LISTO' } as Record<TState, string>,
+  cs: 'SECCIÓN CRÍTICA',
+  code: 'let v = contador; … ; contador = v + 1;',
+  free: '— libre —',
+  violated: (n: number) => `${n} hilos adentro: exclusión mutua VIOLADA`,
+  lockQueue: 'cola del lock:',
+  emptyQueue: 'vacía',
+  counter: 'contador',
+  increments: 'incrementos ejecutados',
+  lost: 'updates perdidos',
+  violations: 'violaciones de exclusión',
+  noteWith: 'Con mutex: contador <strong>=</strong> incrementos, siempre. El costo: los hilos esperan (serialización).',
+  noteWithout: 'Sin mutex: cada hilo lee, "labura" un rato y escribe lectura+1. Los que se superponen se pisan.',
+  logEmpty: 'Tocá Reproducir. Los hilos piensan un rato aleatorio y después quieren entrar a la sección crítica.',
+  again: `Otra ronda: cada hilo vuelve a entrar ${ROUND} veces.`,
+  setWith: 'Modo <strong>con mutex</strong>: para entrar a la CS hay que adquirir el lock; el resto espera en la cola.',
+  setWithout: 'Modo <strong>sin mutex</strong>: los hilos entran directo. Observá qué pasa cuando se superponen.',
+  enterNoLock: (n: number, v: number) => `H${n} entra a la CS y lee contador = <strong>${v}</strong> (sin lock).`,
+  acquire: (n: number, v: number) => `H${n} adquiere el lock y entra a la CS (lee ${v}).`,
+  blocked: (n: number, holder: number) => `H${n} pide el lock: lo tiene H${holder} → se <strong>bloquea</strong> en la cola.`,
+  lostWrite: (n: number, w: number, before: number) =>
+    `H${n} escribe <strong>${w}</strong>… pero el contador ya valía ${before}: <strong>update perdido</strong>`,
+  write: (n: number, w: number) => `H${n} escribe contador = <strong>${w}</strong> y sale.`,
+  handoff: (n: number) => `el lock pasa a H${n} (FIFO): entra a la CS.`,
+  allDone: (c: number, e: number) =>
+    `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo entró ${ROUND} veces. ` +
+    `Contador ${c} de ${e} incrementos. Reproducir arranca otra ronda.</span>`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Mutex in action: 4 threads, one critical section',
+  caption:
+    'Each thread enters the critical section 2 times, then the widget pauses. Click a thread to send it to ask for the lock right away. Switch to "No mutex" and watch the counter.',
+  mutualExclusion: 'Mutual exclusion',
+  withMutex: 'With mutex',
+  noMutex: 'No mutex',
+  th: 'T',
+  states: { think: 'THINKING', wait: 'BLOCKED', cs: 'IN THE CS', done: 'DONE' },
+  cs: 'CRITICAL SECTION',
+  code: 'let v = counter; … ; counter = v + 1;',
+  free: '— free —',
+  violated: (n) => `${n} threads inside: mutual exclusion VIOLATED`,
+  lockQueue: 'lock queue:',
+  emptyQueue: 'empty',
+  counter: 'counter',
+  increments: 'increments run',
+  lost: 'lost updates',
+  violations: 'exclusion violations',
+  noteWith: 'With a mutex: counter <strong>=</strong> increments, always. The cost: threads wait (serialization).',
+  noteWithout: 'Without a mutex: each thread reads, "works" for a while and writes read+1. The ones that overlap overwrite each other.',
+  logEmpty: 'Press Play. The threads think for a random while and then want to enter the critical section.',
+  again: `Another round: each thread enters ${ROUND} times again.`,
+  setWith: '<strong>With mutex</strong> mode: to enter the CS you have to acquire the lock; the rest wait in the queue.',
+  setWithout: '<strong>No mutex</strong> mode: threads go straight in. Watch what happens when they overlap.',
+  enterNoLock: (n, v) => `T${n} enters the CS and reads counter = <strong>${v}</strong> (no lock).`,
+  acquire: (n, v) => `T${n} acquires the lock and enters the CS (reads ${v}).`,
+  blocked: (n, holder) => `T${n} asks for the lock: T${holder} holds it → it <strong>blocks</strong> in the queue.`,
+  lostWrite: (n, w, before) =>
+    `T${n} writes <strong>${w}</strong>… but the counter was already ${before}: <strong>lost update</strong>`,
+  write: (n, w) => `T${n} writes counter = <strong>${w}</strong> and leaves.`,
+  handoff: (n) => `the lock goes to T${n} (FIFO): it enters the CS.`,
+  allDone: (c, e) =>
+    `<span class="evlog-end"><strong>It paused by itself</strong>: each thread entered ${ROUND} times. ` +
+    `Counter ${c} out of ${e} increments. Play starts another round.</span>`,
+};
+
+type Text = typeof ES;
 
 /**
  * Simulación de exclusión mutua: 4 hilos compiten por una sección crítica
@@ -31,20 +110,18 @@ interface Th {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Mutex en acción: 4 hilos, una sección crítica</div>
-          <div class="caption">
-            Cada hilo entra 2 veces a la sección crítica y el widget se pausa. Click en un hilo para mandarlo ya a pedir el lock. Cambiá a "Sin mutex" y mirá el contador.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Exclusión mutua">
-            <button type="button" [class.on]="withMutex()" [attr.aria-pressed]="withMutex()" (click)="setMutex(true)">Con mutex</button>
-            <button type="button" [class.on]="!withMutex()" [attr.aria-pressed]="!withMutex()" (click)="setMutex(false)">Sin mutex</button>
+          <div class="seg" role="group" [attr.aria-label]="t().mutualExclusion">
+            <button type="button" [class.on]="withMutex()" [attr.aria-pressed]="withMutex()" (click)="setMutex(true)">{{ t().withMutex }}</button>
+            <button type="button" [class.on]="!withMutex()" [attr.aria-pressed]="!withMutex()" (click)="setMutex(false)">{{ t().noMutex }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
@@ -60,13 +137,8 @@ interface Th {
                 (click)="poke(th.id)"
               >
                 <div class="thr-top">
-                  <span class="thr-name">H{{ th.id + 1 }}</span>
-                  @switch (th.state) {
-                    @case ('think') { <span class="chip">PENSANDO</span> }
-                    @case ('wait') { <span class="chip want">BLOQUEADO</span> }
-                    @case ('cs') { <span class="chip act">EN LA CS</span> }
-                    @case ('done') { <span class="chip">LISTO</span> }
-                  }
+                  <span class="thr-name">{{ t().th }}{{ th.id + 1 }}</span>
+                  <span class="chip" [class.want]="th.state === 'wait'" [class.act]="th.state === 'cs'">{{ t().states[th.state] }}</span>
                 </div>
                 <div class="bar-track">
                   <div
@@ -81,27 +153,27 @@ interface Th {
 
           <!-- sección crítica -->
           <div class="cs" [class.violated]="inCs().length > 1" [class.busy]="inCs().length === 1">
-            <div class="cs-label">SECCIÓN CRÍTICA</div>
-            <div class="cs-code">let v = contador; … ; contador = v + 1;</div>
+            <div class="cs-label">{{ t().cs }}</div>
+            <div class="cs-code">{{ t().code }}</div>
             <div class="cs-occupants">
               @if (inCs().length === 0) {
-                <span class="cs-free">— libre —</span>
+                <span class="cs-free">{{ t().free }}</span>
               }
               @for (th of inCs(); track th.id) {
-                <span class="chip" [class.act]="inCs().length === 1" [class.dead]="inCs().length > 1">H{{ th.id + 1 }}</span>
+                <span class="chip" [class.act]="inCs().length === 1" [class.dead]="inCs().length > 1">{{ t().th }}{{ th.id + 1 }}</span>
               }
             </div>
             @if (inCs().length > 1) {
-              <div class="cs-alert">{{ inCs().length }} hilos adentro: exclusión mutua VIOLADA</div>
+              <div class="cs-alert">{{ t().violated(inCs().length) }}</div>
             }
             @if (withMutex()) {
               <div class="queue">
-                <span class="q-label">cola del lock:</span>
+                <span class="q-label">{{ t().lockQueue }}</span>
                 @if (queue().length === 0) {
-                  <span class="q-empty">vacía</span>
+                  <span class="q-empty">{{ t().emptyQueue }}</span>
                 }
                 @for (id of queue(); track id) {
-                  <span class="chip want">H{{ id + 1 }}</span>
+                  <span class="chip want">{{ t().th }}{{ id + 1 }}</span>
                 }
               </div>
             }
@@ -111,37 +183,27 @@ interface Th {
         <!-- métricas -->
         <div class="side">
           <div class="metric big">
-            <span class="m-label">contador</span>
+            <span class="m-label">{{ t().counter }}</span>
             <span class="m-val" [class.bad-v]="lost() > 0">{{ counter() }}</span>
           </div>
           <div class="metric">
-            <span class="m-label">incrementos ejecutados</span>
+            <span class="m-label">{{ t().increments }}</span>
             <span class="m-val">{{ expected() }}</span>
           </div>
           <div class="metric" [class.alert]="lost() > 0">
-            <span class="m-label">updates perdidos</span>
+            <span class="m-label">{{ t().lost }}</span>
             <span class="m-val">{{ lost() }}</span>
           </div>
           <div class="metric">
-            <span class="m-label">violaciones de exclusión</span>
+            <span class="m-label">{{ t().violations }}</span>
             <span class="m-val">{{ violations() }}</span>
           </div>
-          <div class="side-note">
-            @if (withMutex()) {
-              Con mutex: contador <strong>=</strong> incrementos, siempre. El costo: los hilos
-              esperan (serialización).
-            } @else {
-              Sin mutex: cada hilo lee, "labura" un rato y escribe lectura+1. Los que
-              se superponen se pisan.
-            }
-          </div>
+          <div class="side-note" [innerHTML]="withMutex() ? t().noteWith : t().noteWithout"></div>
         </div>
       </div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir. Los hilos piensan un rato aleatorio y después quieren entrar a la sección crítica.
-        </span>
+        <span empty>{{ t().logEmpty }}</span>
       </app-event-log>
     </div>
   `,
@@ -204,7 +266,13 @@ export class MutexDetail implements OnDestroy {
   readonly counter = signal(0);
   readonly expected = signal(0);
   readonly violations = signal(0);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   readonly lost = computed(() => this.expected() - this.counter());
   readonly inCs = computed(() => this.threads().filter((t) => t.state === 'cs'));
@@ -234,7 +302,7 @@ export class MutexDetail implements OnDestroy {
       // la ronda anterior terminó: otra vuelta de ROUND accesos por hilo
       if (this.threads().every((t) => t.state === 'done')) {
         this.threads.set(this.freshThreads());
-        this.logEv(`Otra ronda: cada hilo vuelve a entrar ${ROUND} veces.`);
+        this.logEv((t) => t.again);
       }
       this.running.set(true);
       this.lastTs = performance.now();
@@ -245,11 +313,7 @@ export class MutexDetail implements OnDestroy {
   setMutex(v: boolean): void {
     if (this.withMutex() === v) return;
     this.withMutex.set(v);
-    this.logEv(
-      v
-        ? 'Modo <strong>con mutex</strong>: para entrar a la CS hay que adquirir el lock; el resto espera en la cola.'
-        : 'Modo <strong>sin mutex</strong>: los hilos entran directo. Observá qué pasa cuando se superponen.',
-    );
+    this.logEv((t) => (v ? t.setWith : t.setWithout));
     // los que esperaban entran directo si sacamos el mutex
     if (!v) {
       const ths = this.threads().map((t) =>
@@ -288,6 +352,7 @@ export class MutexDetail implements OnDestroy {
 
     for (const th of ths) {
       th.t += dt;
+      const n = th.id + 1;
       if (th.state === 'wait') th.waited += dt;
 
       if (th.state === 'think' && th.t >= th.dur) {
@@ -297,19 +362,22 @@ export class MutexDetail implements OnDestroy {
           th.t = 0;
           th.dur = this.csDur();
           th.snapshot = this.counter();
-          this.logEv(`H${th.id + 1} entra a la CS y lee contador = <strong>${th.snapshot}</strong> (sin lock).`);
+          const v = th.snapshot;
+          this.logEv((x) => x.enterNoLock(n, v));
         } else if (this.lockHolder === null) {
           this.lockHolder = th.id;
           th.state = 'cs';
           th.t = 0;
           th.dur = this.csDur();
           th.snapshot = this.counter();
-          this.logEv(`H${th.id + 1} adquiere el lock y entra a la CS (lee ${th.snapshot}).`);
+          const v = th.snapshot;
+          this.logEv((x) => x.acquire(n, v));
         } else {
           th.state = 'wait';
           th.t = 0;
           this.queue.update((q) => [...q, th.id]);
-          this.logEv(`H${th.id + 1} pide el lock: lo tiene H${this.lockHolder + 1} → se <strong>bloquea</strong> en la cola.`);
+          const holder = this.lockHolder + 1;
+          this.logEv((x) => x.blocked(n, holder));
         }
       } else if (th.state === 'cs' && th.t >= th.dur) {
         // sale de la CS: escribe snapshot + 1
@@ -323,12 +391,9 @@ export class MutexDetail implements OnDestroy {
         th.t = 0;
         th.dur = 900 + Math.random() * 2200;
         if (write <= before) {
-          this.logEv(
-            `H${th.id + 1} escribe <strong>${write}</strong>… pero el contador ya valía ${before}: ` +
-              `<strong>update perdido</strong>`,
-          );
+          this.logEv((x) => x.lostWrite(n, write, before));
         } else {
-          this.logEv(`H${th.id + 1} escribe contador = <strong>${write}</strong> y sale.`);
+          this.logEv((x) => x.write(n, write));
         }
         if (this.withMutex() && this.lockHolder === th.id) {
           // pasa el lock al primero de la cola
@@ -342,7 +407,7 @@ export class MutexDetail implements OnDestroy {
             nx.t = 0;
             nx.dur = this.csDur();
             nx.snapshot = write;
-            this.logEv(`el lock pasa a H${nextId + 1} (FIFO): entra a la CS.`);
+            this.logEv((x) => x.handoff(nextId + 1));
           } else {
             this.lockHolder = null;
           }
@@ -362,17 +427,16 @@ export class MutexDetail implements OnDestroy {
     this.threads.set(ths);
     if (ths.every((t) => t.state === 'done')) {
       this.running.set(false);
-      this.logEv(
-        `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo entró ${ROUND} veces. ` +
-          `Contador ${this.counter()} de ${this.expected()} incrementos. Reproducir arranca otra ronda.</span>`,
-      );
+      const c = this.counter();
+      const e = this.expected();
+      this.logEv((x) => x.allDone(c, e));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   reset(): void {
@@ -383,7 +447,7 @@ export class MutexDetail implements OnDestroy {
     this.counter.set(0);
     this.expected.set(0);
     this.violations.set(0);
-    this.events.set([]);
+    this.log.set([]);
     this.lockHolder = null;
     this.violatedNow = false;
   }

@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 type RState = 'idle' | 'waitR' | 'waitW' | 'read' | 'write' | 'done';
 
@@ -17,6 +19,78 @@ const NT = 6;
 /** operaciones (lecturas o escrituras) de cada hilo por ronda: después el widget se pausa solo */
 const ROUND = 4;
 
+const ES = {
+  ...COMMON_ES,
+  title: 'RwLock: muchos lectores O un escritor',
+  caption:
+    'Subí el % de lecturas con prioridad a lectores y mirá lo que le pasa al escritor. Cada hilo hace 4 operaciones y el widget se pausa.',
+  policy: 'Política',
+  readersFirst: 'Prioridad lectores',
+  writersFirst: 'Prioridad escritores',
+  pctReads: '% de accesos que son lecturas:',
+  th: 'H',
+  states: { idle: 'PENSANDO', waitR: 'ESPERA LEER', waitW: 'ESPERA ESCRIBIR', read: 'LEYENDO', write: 'ESCRIBIENDO', done: 'LISTO' } as Record<RState, string>,
+  writes: (n: number) => `H${n} escribe (exclusivo)`,
+  reads: (n: number) => `H${n} lee`,
+  free: '— libre —',
+  waitRead: 'esperan leer:',
+  waitWrite: 'esperan escribir:',
+  readsDone: 'lecturas completadas',
+  writesDone: 'escrituras completadas',
+  maxReaders: 'máx lectores a la vez',
+  worstWait: 'peor espera de escritor',
+  starve:
+    '<strong>Writer starvation</strong>: con prioridad a lectores y lecturas constantes, siempre hay ALGÚN lector adentro → el escritor nunca consigue exclusividad. El sistema progresa (safety y progreso globales OK) pero ese hilo espera sin cota: se viola la espera acotada. Probá cambiar a "prioridad escritores".',
+  empty: 'Tocá Reproducir. Regla: los lectores comparten (varios a la vez); el escritor exige el recurso vacío.',
+  setReaders:
+    'Prioridad lectores: un lector nuevo entra siempre que no haya escritor ADENTRO (aunque haya escritores esperando).',
+  setWriters:
+    'Prioridad escritores: apenas un escritor se encola, los lectores nuevos esperan. Se drena a los lectores y el escritor pasa.',
+  again: `Otra ronda: cada hilo vuelve a hacer ${ROUND} operaciones.`,
+  wroteDone: (n: number) => `H${n} termina de <strong>escribir</strong> y libera el lock exclusivo.`,
+  enterWrite: (n: number, s: string) => `H${n} entra a <strong>escribir</strong> (esperó ${s}s): recurso exclusivo.`,
+  allDone: (r: number, w: number, s: string) =>
+    `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo hizo sus ${ROUND} operaciones ` +
+    `(${r} lecturas, ${w} escrituras; la peor espera de un escritor fue ${s} s). Reproducir arranca otra ronda.</span>`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'RwLock: many readers OR one writer',
+  caption:
+    'Raise the % of reads with readers-first and watch what happens to the writer. Each thread does 4 operations, then the widget pauses.',
+  policy: 'Policy',
+  readersFirst: 'Readers first',
+  writersFirst: 'Writers first',
+  pctReads: '% of accesses that are reads:',
+  th: 'T',
+  states: { idle: 'THINKING', waitR: 'WAITS TO READ', waitW: 'WAITS TO WRITE', read: 'READING', write: 'WRITING', done: 'DONE' },
+  writes: (n) => `T${n} writes (exclusive)`,
+  reads: (n) => `T${n} reads`,
+  free: '— free —',
+  waitRead: 'waiting to read:',
+  waitWrite: 'waiting to write:',
+  readsDone: 'reads completed',
+  writesDone: 'writes completed',
+  maxReaders: 'max readers at once',
+  worstWait: 'worst writer wait',
+  starve:
+    '<strong>Writer starvation</strong>: with readers first and constant reads, there is always SOME reader inside → the writer never gets exclusive access. The system makes progress (global safety and progress OK) but that thread waits without bound: bounded waiting is violated. Try switching to "writers first".',
+  empty: 'Press Play. Rule: readers share (several at once); the writer needs the resource empty.',
+  setReaders:
+    'Readers first: a new reader gets in as long as there is no writer INSIDE (even if writers are waiting).',
+  setWriters:
+    'Writers first: as soon as a writer queues up, new readers wait. The readers drain out and the writer goes in.',
+  again: `Another round: each thread does ${ROUND} operations again.`,
+  wroteDone: (n) => `T${n} finishes <strong>writing</strong> and releases the exclusive lock.`,
+  enterWrite: (n, s) => `T${n} gets in to <strong>write</strong> (waited ${s}s): exclusive resource.`,
+  allDone: (r, w, s) =>
+    `<span class="evlog-end"><strong>It paused by itself</strong>: each thread did its ${ROUND} operations ` +
+    `(${r} reads, ${w} writes; the worst writer wait was ${s} s). Play starts another round.</span>`,
+};
+
+type Text = typeof ES;
+
 /**
  * RwLock lectores-escritores: N lectores simultáneos XOR un escritor.
  * Slider de % de lecturas y política de prioridad para provocar (o evitar)
@@ -30,26 +104,24 @@ const ROUND = 4;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">RwLock: muchos lectores O un escritor</div>
-          <div class="caption">
-            Subí el % de lecturas con prioridad a lectores y mirá lo que le pasa al escritor. Cada hilo hace 4 operaciones y el widget se pausa.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Política">
-            <button type="button" [class.on]="policy() === 'readers'" [attr.aria-pressed]="policy() === 'readers'" (click)="setPolicy('readers')">Prioridad lectores</button>
-            <button type="button" [class.on]="policy() === 'writers'" [attr.aria-pressed]="policy() === 'writers'" (click)="setPolicy('writers')">Prioridad escritores</button>
+          <div class="seg" role="group" [attr.aria-label]="t().policy">
+            <button type="button" [class.on]="policy() === 'readers'" [attr.aria-pressed]="policy() === 'readers'" (click)="setPolicy('readers')">{{ t().readersFirst }}</button>
+            <button type="button" [class.on]="policy() === 'writers'" [attr.aria-pressed]="policy() === 'writers'" (click)="setPolicy('writers')">{{ t().writersFirst }}</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
       <div class="sliders">
         <label>
-          % de accesos que son lecturas: <strong>{{ pctReaders() }}%</strong>
+          {{ t().pctReads }} <strong>{{ pctReaders() }}%</strong>
           <input type="range" min="10" max="95" step="5" [value]="pctReaders()" (input)="setPct($event)" />
         </label>
       </div>
@@ -59,15 +131,9 @@ const ROUND = 4;
         <div class="threads">
           @for (th of threads(); track th.id) {
             <div class="thr" [attr.data-st]="th.state">
-              <span class="thr-name">H{{ th.id + 1 }}</span>
-              @switch (th.state) {
-                @case ('idle') { <span class="chip">PENSANDO</span> }
-                @case ('waitR') { <span class="chip want">ESPERA LEER</span> }
-                @case ('waitW') { <span class="chip want">ESPERA ESCRIBIR</span> }
-                @case ('read') { <span class="chip act">LEYENDO</span> }
-                @case ('write') { <span class="chip act">ESCRIBIENDO</span> }
-                @case ('done') { <span class="chip">LISTO</span> }
-              }
+              <span class="thr-name">{{ t().th }}{{ th.id + 1 }}</span>
+              <span class="chip" [class.want]="th.state === 'waitR' || th.state === 'waitW'"
+                    [class.act]="th.state === 'read' || th.state === 'write'">{{ t().states[th.state] }}</span>
               @if (th.state === 'waitR' || th.state === 'waitW') {
                 <span class="wait-ms">{{ (th.wait / 1000).toFixed(1) }}s</span>
               }
@@ -80,27 +146,27 @@ const ROUND = 4;
           <div class="res-label">RwLock&lt;T&gt;</div>
           <div class="res-body">
             @if (writer(); as w) {
-              <span class="chip act big">H{{ w + 1 }} escribe (exclusivo)</span>
+              <span class="chip act big">{{ t().writes(w + 1) }}</span>
             } @else if (readers().length > 0) {
               @for (r of readers(); track r) {
-                <span class="chip act big">H{{ r + 1 }} lee</span>
+                <span class="chip act big">{{ t().reads(r + 1) }}</span>
               }
             } @else {
-              <span class="free">— libre —</span>
+              <span class="free">{{ t().free }}</span>
             }
           </div>
           <div class="queues">
             <div class="q">
-              <span class="q-label">esperan leer:</span>
+              <span class="q-label">{{ t().waitRead }}</span>
               @for (id of waitRIds(); track id) {
-                <span class="chip want">H{{ id + 1 }}</span>
+                <span class="chip want">{{ t().th }}{{ id + 1 }}</span>
               }
               @if (waitRIds().length === 0) { <span class="q-empty">—</span> }
             </div>
             <div class="q">
-              <span class="q-label">esperan escribir:</span>
+              <span class="q-label">{{ t().waitWrite }}</span>
               @for (id of waitWIds(); track id) {
-                <span class="chip want">H{{ id + 1 }}</span>
+                <span class="chip want">{{ t().th }}{{ id + 1 }}</span>
               }
               @if (waitWIds().length === 0) { <span class="q-empty">—</span> }
             </div>
@@ -109,29 +175,22 @@ const ROUND = 4;
 
         <!-- métricas -->
         <div class="side">
-          <div class="metric"><span class="m-label">lecturas completadas</span><span class="m-val">{{ reads() }}</span></div>
-          <div class="metric"><span class="m-label">escrituras completadas</span><span class="m-val">{{ writes() }}</span></div>
-          <div class="metric"><span class="m-label">máx lectores a la vez</span><span class="m-val">{{ maxReaders() }}</span></div>
+          <div class="metric"><span class="m-label">{{ t().readsDone }}</span><span class="m-val">{{ reads() }}</span></div>
+          <div class="metric"><span class="m-label">{{ t().writesDone }}</span><span class="m-val">{{ writes() }}</span></div>
+          <div class="metric"><span class="m-label">{{ t().maxReaders }}</span><span class="m-val">{{ maxReaders() }}</span></div>
           <div class="metric" [class.alert]="starving()">
-            <span class="m-label">peor espera de escritor</span>
+            <span class="m-label">{{ t().worstWait }}</span>
             <span class="m-val">{{ (worstWait() / 1000).toFixed(1) }}s</span>
           </div>
         </div>
       </div>
 
       @if (starving()) {
-        <div class="starve">
-          <strong>Writer starvation</strong>: con prioridad a lectores y lecturas constantes, siempre
-          hay ALGÚN lector adentro → el escritor nunca consigue exclusividad. El sistema progresa
-          (safety y progreso globales OK) pero ese hilo espera sin cota: se viola la espera acotada.
-          Probá cambiar a "prioridad escritores".
-        </div>
+        <div class="starve" [innerHTML]="t().starve"></div>
       }
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir. Regla: los lectores comparten (varios a la vez); el escritor exige el recurso vacío.
-        </span>
+        <span empty>{{ t().empty }}</span>
       </app-event-log>
     </div>
   `,
@@ -187,7 +246,13 @@ export class RwlockDetail implements OnDestroy {
   readonly writes = signal(0);
   readonly maxReaders = signal(0);
   readonly worstWait = signal(0);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
 
   readonly readers = computed(() =>
     this.threads().filter((t) => t.state === 'read').map((t) => t.id),
@@ -229,11 +294,7 @@ export class RwlockDetail implements OnDestroy {
   setPolicy(p: 'readers' | 'writers'): void {
     if (this.policy() === p) return;
     this.policy.set(p);
-    this.logEv(
-      p === 'readers'
-        ? 'Prioridad lectores: un lector nuevo entra siempre que no haya escritor ADENTRO (aunque haya escritores esperando).'
-        : 'Prioridad escritores: apenas un escritor se encola, los lectores nuevos esperan. Se drena a los lectores y el escritor pasa.',
-    );
+    this.logEv((t) => (p === 'readers' ? t.setReaders : t.setWriters));
   }
 
   toggleRun(): void {
@@ -244,7 +305,7 @@ export class RwlockDetail implements OnDestroy {
       // la ronda anterior terminó: otra vuelta de ROUND operaciones por hilo
       if (this.threads().every((t) => t.state === 'done')) {
         this.threads.set(this.fresh());
-        this.logEv(`Otra ronda: cada hilo vuelve a hacer ${ROUND} operaciones.`);
+        this.logEv((t) => t.again);
       }
       this.running.set(true);
       this.lastTs = performance.now();
@@ -282,7 +343,8 @@ export class RwlockDetail implements OnDestroy {
             if (th.state === 'read') this.reads.update((r) => r + 1);
             else {
               this.writes.update((w) => w + 1);
-              this.logEv(`H${th.id + 1} termina de <strong>escribir</strong> y libera el lock exclusivo.`);
+              const n = th.id + 1;
+              this.logEv((t) => t.wroteDone(n));
             }
             th.left--;
             th.state = th.left > 0 ? 'idle' : 'done';
@@ -305,9 +367,8 @@ export class RwlockDetail implements OnDestroy {
         th.state = 'write';
         th.t = 0;
         th.dur = 1000 + Math.random() * 900;
-        this.logEv(
-          `H${id + 1} entra a <strong>escribir</strong> (esperó ${(th.wait / 1000).toFixed(1)}s): recurso exclusivo.`,
-        );
+        const s = (th.wait / 1000).toFixed(1);
+        this.logEv((t) => t.enterWrite(id + 1, s));
       } else if (!writerWaiting || this.policy() === 'readers') {
         // lectores: entran todos los que esperan (si la política lo permite)
         while (this.waitR.length > 0) {
@@ -325,18 +386,17 @@ export class RwlockDetail implements OnDestroy {
     this.threads.set(ths);
     if (ths.every((t) => t.state === 'done')) {
       this.running.set(false);
-      this.logEv(
-        `<span class="evlog-end"><strong>Se pausó solo</strong>: cada hilo hizo sus ${ROUND} operaciones ` +
-          `(${this.reads()} lecturas, ${this.writes()} escrituras; la peor espera de un escritor fue ` +
-          `${(this.worstWait() / 1000).toFixed(1)} s). Reproducir arranca otra ronda.</span>`,
-      );
+      const r = this.reads();
+      const w = this.writes();
+      const s = (this.worstWait() / 1000).toFixed(1);
+      this.logEv((t) => t.allDone(r, w, s));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   reset(): void {
@@ -347,7 +407,7 @@ export class RwlockDetail implements OnDestroy {
     this.writes.set(0);
     this.maxReaders.set(0);
     this.worstWait.set(0);
-    this.events.set([]);
+    this.log.set([]);
     this.waitR = [];
     this.waitW = [];
   }
