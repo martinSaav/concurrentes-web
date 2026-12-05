@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface PPlace {
   id: string;
@@ -209,7 +211,7 @@ const NET_BARBERO: PNet = {
   name: 'Barbero',
   desc: 'El barbero de la práctica: duerme hasta que hay un cliente esperando (T0 necesita ambos tokens). Al terminar (T2), vuelve a dormir y el cliente vuelve a la calle.',
   places: [
-    { id: 'D', label: 'duermiendo', x: 16, y: 22, tokens: 1 },
+    { id: 'D', label: 'durmiendo', x: 16, y: 22, tokens: 1 },
     { id: 'C', label: 'cortando', x: 62, y: 22, tokens: 0 },
     { id: 'E', label: 'cliente esperando', x: 39, y: 54, tokens: 0 },
     { id: 'K', label: 'clientes', x: 39, y: 88, tokens: 4 },
@@ -325,6 +327,162 @@ const NETS = [NET_MUTEX, NET_PRODCONS, NET_CLISERV, NET_RW, NET_INHIB, NET_BARBE
 /** disparos por corrida del disparo automático: después se pausa solo */
 const AUTO_FIRES = 12;
 
+/** textos de una red: nombre, descripción y etiqueta de cada lugar/transición (por id) */
+interface NetText {
+  name: string;
+  desc: string;
+  labels: Record<string, string>;
+}
+
+/** en castellano, los textos salen de las propias redes */
+function netText(n: PNet): NetText {
+  return {
+    name: n.name,
+    desc: n.desc,
+    labels: Object.fromEntries([...n.places, ...n.trans].map((x) => [x.id, x.label])),
+  };
+}
+
+/** un arco que impide disparar: lugar, si es inhibidor, cuántos tokens tiene y cuántos pide */
+interface Problem {
+  from: string;
+  inhib: boolean;
+  has: number;
+  w: number;
+}
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Simulador: disparo de transiciones',
+  caption:
+    'Click en una transición <span class="hab">verde</span> (habilitada) para dispararla. El arco con circulito ─○ es <strong>inhibidor</strong>: exige el lugar VACÍO.',
+  pauseAuto: 'Pausar',
+  auto: 'Disparo automático',
+  resetNet: 'Reiniciar la red',
+  nets: Object.fromEntries(NETS.map((n) => [n.id, netText(n)])) as Record<string, NetText>,
+  dead: 'marcado muerto: ninguna transición habilitada (deadlock)',
+  marking: 'marcado actual M',
+  markingNote: 'M : P → ℕ∪0 — cuántos tokens tiene cada lugar. ESTE vector es el estado del sistema.',
+  fires: 'disparos',
+  noFires: 'todavía no disparaste nada',
+  total: 'total',
+  editHint: 'Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).',
+  idle:
+    'Regla de disparo: t habilitada ⟺ M(p) ≥ W(p,t) en todo lugar de entrada, Y M(p) &lt; W en todo arco inhibidor. Al disparar resta de las entradas y suma en las salidas — atómicamente.',
+  placeTokens: (pid: string, n: number) =>
+    `${pid} ahora tiene <strong>${n}</strong> token${n === 1 ? '' : 's'}. Mirá qué transiciones quedaron habilitadas.`,
+  notEnabled: (tid: string, ps: Problem[]) =>
+    `<strong>${tid}</strong> NO está habilitada: ` +
+    ps.map((p) => (p.inhib ? `${p.from} NO está vacío (arco inhibidor)` : `${p.from} (tiene ${p.has}, necesita ${p.w})`)).join(' y ') +
+    '.',
+  fired: (tid: string, consumed: string[], produced: string[], marking: string) =>
+    `Disparó <strong>${tid}</strong>: consumió de ${consumed.join(', ') || 'nada'} y produjo en ${produced.join(', ')}. Nuevo marcado: (${marking}).`,
+  stuck: (marking: string) =>
+    `<strong>Se pausó solo</strong>: no queda ninguna transición habilitada (la red está trabada en (${marking})).`,
+  autoDone: `<strong>Se pausó solo</strong> después de ${AUTO_FIRES} disparos. Disparo automático sigue desde este marcado.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Simulator: firing transitions',
+  caption:
+    'Click a <span class="hab">green</span> (enabled) transition to fire it. The arc with a small circle ─○ is an <strong>inhibitor</strong>: it requires the place to be EMPTY.',
+  pauseAuto: 'Pause',
+  auto: 'Auto-fire',
+  resetNet: 'Reset the net',
+  nets: {
+    mutex: {
+      name: 'Mutex',
+      desc: 'P2 is the lock: a single token. T0/T1 consume it to enter the CS (P3/P4); T2/T3 give it back. It is the mutex.xml net from the lab.',
+      labels: {
+        P0: 'P0 · A outside', P1: 'P1 · B outside', P2: 'P2 · lock free', P3: 'P3 · A in CS', P4: 'P4 · B in CS',
+        T0: 'T0 · A enters', T1: 'T1 · B enters', T2: 'T2 · A leaves', T3: 'T3 · B leaves',
+      },
+    },
+    prodcons: {
+      name: 'Bounded prod-cons',
+      desc: 'The one from the lectures: p5 = items in the buffer, p6 = free slots (N=3). Buffer full → p6=0 → t2 is dead (producer blocked). Empty → p5=0 → t3 is dead. p5+p6 = N always.',
+      labels: {
+        p1: 'p1 · prod. ready', p2: 'p2 · produced', p6: 'p6 · free (N)', p5: 'p5 · buffer', p3: 'p3 · cons. ready', p4: 'p4 · consumed',
+        t1: 't1 · produce', t2: 't2 · deposit', t3: 't3 · withdraw', t4: 't4 · consume',
+      },
+    },
+    cliserv: {
+      name: 'Client-Server',
+      desc: 'The one from the lectures: the client sends requests through p4 and waits for replies through p5; the server processes them. t3 is only enabled once the reply has arrived: the WAIT is an empty place.',
+      labels: {
+        p1: 'p1 · cli. ready', p2: 'p2 · waiting', p3: 'p3 · answered', p4: 'p4 · requests', p5: 'p5 · replies',
+        p6: 'p6 · srv. ready', p7: 'p7 · processing', p8: 'p8 · replied',
+        t2: 't2 · request', t3: 't3 · receive', t4: 't4 · serve', t5: 't5 · reply',
+      },
+    },
+    inhib: {
+      name: 'Inhibitor arc',
+      desc: 'The slide from the lab. The arc with a small circle (P2 ─○ T1) INVERTS the condition: T1 is enabled only if P2 is EMPTY. Click the places to add/remove tokens and try it.',
+      labels: { P2: 'P2 (inhibitor)' },
+    },
+    rw: {
+      name: 'Reader-Writer',
+      desc: 'The reader-writer from the lab: T0 (reader enters) is inhibited by P4 (there is a writer); T2 (writer enters) is inhibited by P1 (there are readers) and by P4 (there is already a writer). Several readers OR one writer.',
+      labels: {
+        P0: 'P0 · readers', P1: 'P1 · reading', P3: 'P3 · writers', P4: 'P4 · writing',
+        T0: 'T0 · reader enters', T1: 'T1 · reader leaves', T2: 'T2 · writer enters', T3: 'T3 · writer leaves',
+      },
+    },
+    barbero: {
+      name: 'Barber',
+      desc: 'The barber from the lab: sleeps until there is a customer waiting (T0 needs both tokens). When done (T2), goes back to sleep and the customer goes back out to the street.',
+      labels: {
+        D: 'sleeping', C: 'cutting', E: 'customer waiting', K: 'customers',
+        T0: 'T0 · starts cut', T2: 'T2 · finishes', TE: 'TE · customer enters',
+      },
+    },
+    banquero: {
+      name: 'Banker',
+      desc: 'The banker idea from the lab, made readable: the bank has 4 units; C1 needs 3 and C2 needs 2 (weights). They can never both have credit AT THE SAME TIME: asking for everything at once = an always-safe state, no deadlock.',
+      labels: {
+        B: 'bank (4)', C1e: 'C1 waits', C1c: 'C1 has credit', C2e: 'C2 waits', C2c: 'C2 has credit',
+        t1: 't1 · C1 asks', t2: 't2 · C1 repays', t3: 't3 · C2 asks', t4: 't4 · C2 repays',
+      },
+    },
+    pesos: {
+      name: 'Weighted net',
+      desc: 'A GENERAL net: t1 needs 2 tokens from p1 and 1 from p2, and produces 2 in p3. Enabled iff M(p) ≥ W(p,t) on ALL its inputs. t0 restocks raw material.',
+      labels: { t1: 't1 · combine', t0: 't0 · restock' },
+    },
+    carga: {
+      name: 'Charging station',
+      desc: 'Final-exam exercise: 2 chargers, maintenance every 4 charges and only with the station empty. t3 needs 4 finished charges (weight 4) and is inhibited by "charging". Invariants: free + charging = 2 and quota + charging + finished = 4.',
+      labels: {
+        Pe: 'vehicles waiting', Pl: 'free chargers', Pc: 'charging', Pk: 'quota', Pf: 'finished',
+        t1: 't1 · start charge', t2: 't2 · finish charge', t3: 't3 · maintenance',
+      },
+    },
+  },
+  dead: 'dead marking: no transition enabled (deadlock)',
+  marking: 'current marking M',
+  markingNote: 'M : P → ℕ∪0 — how many tokens each place holds. THIS vector is the state of the system.',
+  fires: 'firings',
+  noFires: "you haven't fired anything yet",
+  total: 'total',
+  editHint: 'This net is editable: <strong>clicking a place</strong> adds a token (cycles 0→4→0).',
+  idle:
+    'Firing rule: t enabled ⟺ M(p) ≥ W(p,t) for every input place, AND M(p) &lt; W for every inhibitor arc. Firing subtracts from the inputs and adds to the outputs — atomically.',
+  placeTokens: (pid, n) =>
+    `${pid} now has <strong>${n}</strong> token${n === 1 ? '' : 's'}. Look at which transitions are enabled now.`,
+  notEnabled: (tid, ps) =>
+    `<strong>${tid}</strong> is NOT enabled: ` +
+    ps.map((p) => (p.inhib ? `${p.from} is NOT empty (inhibitor arc)` : `${p.from} (has ${p.has}, needs ${p.w})`)).join(' and ') +
+    '.',
+  fired: (tid, consumed, produced, marking) =>
+    `Fired <strong>${tid}</strong>: consumed from ${consumed.join(', ') || 'nothing'} and produced in ${produced.join(', ')}. New marking: (${marking}).`,
+  stuck: (marking) =>
+    `<strong>It paused by itself</strong>: no transition is enabled anymore (the net is stuck at (${marking})).`,
+  autoDone: `<strong>It paused by itself</strong> after ${AUTO_FIRES} firings. Auto-fire continues from this marking.`,
+};
+
+type Text = typeof ES;
+
 /**
  * Simulador de redes de Petri: transiciones habilitadas en verde, click para
  * disparar. Soporta pesos, arcos curvos y arcos inhibidores (─○). Redes de la
@@ -339,26 +497,23 @@ const AUTO_FIRES = 12;
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Simulador: disparo de transiciones</div>
-          <div class="caption">
-            Click en una transición <span class="hab">verde</span> (habilitada) para dispararla.
-            El arco con circulito ─○ es <strong>inhibidor</strong>: exige el lugar VACÍO.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button class="btn" [class.primary]="!auto()" (click)="toggleAuto()">
-            <app-icon [name]="auto() ? 'pause' : 'play'" />{{ auto() ? 'Pausar' : 'Disparo automático' }}
+            <app-icon [name]="auto() ? 'pause' : 'play'" />{{ auto() ? t().pauseAuto : t().auto }}
           </button>
-          <button class="btn icon" (click)="resetNet()" aria-label="Reiniciar la red" title="Reiniciar"><app-icon name="reset" /></button>
+          <button class="btn icon" (click)="resetNet()" [attr.aria-label]="t().resetNet" [title]="t().reset"><app-icon name="reset" /></button>
         </div>
       </div>
 
       <div class="seg nets">
         @for (n of nets; track n.id) {
-          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
+          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ text(n.id).name }}</button>
         }
       </div>
-      <div class="netdesc">{{ net().desc }}</div>
+      <div class="netdesc">{{ text(net().id).desc }}</div>
 
       <div class="board">
         <div class="arena" [class.dead]="deadlocked()">
@@ -400,61 +555,54 @@ const AUTO_FIRES = 12;
                         fill="#e6edf3" font-weight="800">{{ p.tokens }}</text>
                 }
                 <text [attr.x]="p.x" [attr.y]="p.y - 6.6" text-anchor="middle" font-size="2.9" fill="#9aa4bf">
-                  {{ p.label }}
+                  {{ label(p.id, p.label) }}
                 </text>
               </g>
             }
 
             <!-- transiciones -->
-            @for (t of net().trans; track t.id) {
-              <g class="tr" (click)="fire(t.id)">
-                <rect [attr.x]="t.x - 1.3" [attr.y]="t.y - 4" width="2.6" height="8" rx="0.5"
-                      [attr.fill]="enabledIds().includes(t.id) ? '#3fb950' : '#39445f'"
-                      [attr.stroke]="flash() === t.id ? '#fff' : (enabledIds().includes(t.id) ? '#7ee787' : 'none')"
+            @for (tr of net().trans; track tr.id) {
+              <g class="tr" (click)="fire(tr.id)">
+                <rect [attr.x]="tr.x - 1.3" [attr.y]="tr.y - 4" width="2.6" height="8" rx="0.5"
+                      [attr.fill]="enabledIds().includes(tr.id) ? '#3fb950' : '#39445f'"
+                      [attr.stroke]="flash() === tr.id ? '#fff' : (enabledIds().includes(tr.id) ? '#7ee787' : 'none')"
                       stroke-width="0.6" />
-                <text [attr.x]="tlx(t)" [attr.y]="tly(t)" [attr.text-anchor]="tanchor(t)" font-size="2.9"
-                      [attr.fill]="enabledIds().includes(t.id) ? '#7ee787' : '#5c6a8e'">
-                  {{ t.label }}
+                <text [attr.x]="tlx(tr)" [attr.y]="tly(tr)" [attr.text-anchor]="tanchor(tr)" font-size="2.9"
+                      [attr.fill]="enabledIds().includes(tr.id) ? '#7ee787' : '#5c6a8e'">
+                  {{ label(tr.id, tr.label) }}
                 </text>
               </g>
             }
           </svg>
           @if (deadlocked()) {
-            <div class="dead-banner">marcado muerto: ninguna transición habilitada (deadlock)</div>
+            <div class="dead-banner">{{ t().dead }}</div>
           }
         </div>
 
         <div class="side">
           <div class="panel">
-            <div class="p-title">marcado actual M</div>
+            <div class="p-title">{{ t().marking }}</div>
             <div class="marking">( {{ markingStr() }} )</div>
-            <div class="p-note">M : P → ℕ∪0 — cuántos tokens tiene cada lugar. ESTE vector es el estado del sistema.</div>
+            <div class="p-note">{{ t().markingNote }}</div>
           </div>
           <div class="panel">
-            <div class="p-title">disparos</div>
+            <div class="p-title">{{ t().fires }}</div>
             <app-event-log class="hist" [count]="history().length" [framed]="false">
-              <span empty class="h-empty">todavía no disparaste nada</span>
+              <span empty class="h-empty">{{ t().noFires }}</span>
               @for (h of history(); track $index; let last = $last) {
                 <div class="evlog-row h-row" [class.now]="last">{{ h }}</div>
               }
             </app-event-log>
-            <div class="p-note">total: {{ history().length }}</div>
+            <div class="p-note">{{ t().total }}: {{ history().length }}</div>
           </div>
           @if (net().editable) {
-            <div class="panel edit-hint">
-              Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).
-            </div>
+            <div class="panel edit-hint" [innerHTML]="t().editHint"></div>
           }
         </div>
       </div>
 
-      <div class="status" [class.idle]="statusMsg() === null">
-        @if (statusMsg(); as m) {
-          <span [innerHTML]="m"></span>
-        } @else {
-          Regla de disparo: t habilitada ⟺ M(p) ≥ W(p,t) en todo lugar de entrada, Y M(p) &lt; W en
-          todo arco inhibidor. Al disparar resta de las entradas y suma en las salidas — atómicamente.
-        }
+      <div class="status" [class.idle]="msg() === null">
+        <span [innerHTML]="statusMsg()"></span>
       </div>
     </div>
   `,
@@ -503,7 +651,24 @@ export class PetriDetail implements OnDestroy {
   readonly history = signal<string[]>([]);
   readonly flash = signal<string | null>(null);
   readonly auto = signal(false);
-  readonly statusMsg = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    const m = this.msg();
+    return m ? m(t) : t.idle;
+  });
+
+  text(id: string): NetText {
+    return this.t().nets[id];
+  }
+
+  /** etiqueta de un lugar o transición de la red actual (si no está traducida, la original) */
+  label(id: string, fallback: string): string {
+    return this.text(this.netId()).labels[id] ?? fallback;
+  }
 
   readonly net = computed(() => NETS.find((n) => n.id === this.netId())!);
   readonly markingStr = computed(() => this.places().map((p) => p.tokens).join(', '));
@@ -538,7 +703,7 @@ export class PetriDetail implements OnDestroy {
   resetNet(): void {
     this.places.set(structuredClone(this.net().places));
     this.history.set([]);
-    this.statusMsg.set(null);
+    this.msg.set(null);
   }
 
   clickPlace(pid: string): void {
@@ -547,9 +712,8 @@ export class PetriDetail implements OnDestroy {
     const p = ps.find((x) => x.id === pid)!;
     p.tokens = (p.tokens + 1) % 5;
     this.places.set(ps);
-    this.statusMsg.set(
-      `${pid} ahora tiene <strong>${p.tokens}</strong> token${p.tokens === 1 ? '' : 's'}. Mirá qué transiciones quedaron habilitadas.`,
-    );
+    const n = p.tokens;
+    this.msg.set((t) => t.placeTokens(pid, n));
   }
 
   dots(n: number): unknown[] {
@@ -635,15 +799,11 @@ export class PetriDetail implements OnDestroy {
     if (!this.enabledIds().includes(tid)) {
       const net = this.net();
       const tok = new Map(this.places().map((p) => [p.id, p.tokens]));
-      const problems = net.arcs
+      const problems: Problem[] = net.arcs
         .filter((a) => a.to === tid)
         .filter((a) => (a.inhib ? (tok.get(a.from) ?? 0) >= a.w : (tok.get(a.from) ?? 0) < a.w))
-        .map((a) =>
-          a.inhib
-            ? `${a.from} NO está vacío (arco inhibidor)`
-            : `${a.from} (tiene ${tok.get(a.from)}, necesita ${a.w})`,
-        );
-      this.statusMsg.set(`<strong>${tid}</strong> NO está habilitada: ${problems.join(' y ')}.`);
+        .map((a) => ({ from: a.from, inhib: !!a.inhib, has: tok.get(a.from) ?? 0, w: a.w }));
+      this.msg.set((t) => t.notEnabled(tid, problems));
       return;
     }
     const net = this.net();
@@ -664,9 +824,8 @@ export class PetriDetail implements OnDestroy {
     }
     this.places.set(ps);
     this.history.update((h) => [...h, `${tid}: −[${consumed.join(', ')}] +[${produced.join(', ')}]`]);
-    this.statusMsg.set(
-      `Disparó <strong>${tid}</strong>: consumió de ${consumed.join(', ') || 'nada'} y produjo en ${produced.join(', ')}. Nuevo marcado: (${ps.map((p) => p.tokens).join(', ')}).`,
-    );
+    const marking = ps.map((p) => p.tokens).join(', ');
+    this.msg.set((t) => t.fired(tid, consumed, produced, marking));
     this.flash.set(tid);
     setTimeout(() => this.flash.set(null), 250);
   }
@@ -699,11 +858,8 @@ export class PetriDetail implements OnDestroy {
       const stuck = this.enabledIds().length === 0;
       if (stuck || this.autoLeft <= 0) {
         this.auto.set(false);
-        this.statusMsg.set(
-          stuck
-            ? `<strong>Se pausó solo</strong>: no queda ninguna transición habilitada (la red está trabada en (${this.markingStr()})).`
-            : `<strong>Se pausó solo</strong> después de ${AUTO_FIRES} disparos. Disparo automático sigue desde este marcado.`,
-        );
+        const marking = this.markingStr();
+        this.msg.set((t) => (stuck ? t.stuck(marking) : t.autoDone));
         return;
       }
     }

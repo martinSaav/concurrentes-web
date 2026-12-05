@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, input, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface RNet {
   id: string;
@@ -114,6 +116,75 @@ function isEnabled(t: RNet['trans'][number], m: number[]): boolean {
 }
 const UNBOUND_LIMIT = 6; // si un lugar pasa este valor, declaramos no acotada
 
+/** textos de una red: nombre, descripción y nombre de cada lugar */
+interface NetText {
+  name: string;
+  desc: string;
+  placeIds: string[];
+}
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Grafo de alcance: verificar SIN ejecutar',
+  caption: 'Cada nodo es un marcado; cada arista, un disparo. Disparar acá es moverse en el grafo.',
+  explore: 'Explorar todo (BFS)',
+  /** en castellano, los textos salen de las propias redes */
+  nets: Object.fromEntries(RNETS.map((n) => [n.id, { name: n.name, desc: n.desc, placeIds: n.placeIds }])) as Record<string, NetText>,
+  theNet: 'la red · marcado',
+  graph: (n: number) => `grafo de alcance · ${n} marcado${n === 1 ? '' : 's'}`,
+  infinite: '… y sigue creciendo (grafo infinito)',
+  idle:
+    'Disparar transiciones dibuja el grafo de a un marcado. El BFS lo construye completo: así se verifica <strong>acotación</strong>, <strong>deadlocks</strong> (nodos sin salida) y <strong>reversibilidad</strong> sin correr el programa ni una vez.',
+  notEnabled: (tid: string, key: string) => `<strong>${tid}</strong> no está habilitada con el marcado actual (${key}).`,
+  fired: (tid: string, from: string, to: string) =>
+    `<strong>${tid}</strong>: (${from}) → (${to}). El grafo suma este marcado si es nuevo.`,
+  grew: `Un lugar superó los ${UNBOUND_LIMIT} tokens y puede seguir creciendo: la red <strong>NO es acotada</strong> — su grafo de alcance es infinito.`,
+  unbounded: (n: number) =>
+    `El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
+  bounded: (n: number, d: number) =>
+    `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida)${d === 0 ? ' — la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
+  bfsDone: (n: number) => `BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Reachability graph: verify WITHOUT running',
+  caption: 'Each node is a marking; each edge, a firing. Firing here means moving through the graph.',
+  explore: 'Explore everything (BFS)',
+  nets: {
+    ej1: {
+      name: 'Example 1 (bounded)',
+      desc: 'The cyclic net from the lectures: 5 places, 5 transitions. Its reachability graph has exactly 5 markings and you can always get back to M0 (live and reversible).',
+      placeIds: ['p1', 'p2', 'p3', 'p4', 'p5'],
+    },
+    ej2: {
+      name: 'Example 2 (NOT bounded)',
+      desc: 'Example 2 from the lectures: t1 returns the token to p1 AND adds one to p2 — p2 can grow without limit. Its reachability graph is INFINITE: the net is not bounded.',
+      placeIds: ['p1', 'p2', 'p3'],
+    },
+    carga: {
+      name: 'Charging station (exam)',
+      desc: 'Places: wait = vehicles waiting, free = free chargers, chg = charging, quota = charges left before maintenance, done = finished charges. t1 = start charge, t2 = finish charge, t3 = maintenance (weight 4 from done, inhibited by chg).',
+      placeIds: ['wait', 'free', 'chg', 'quota', 'done'],
+    },
+  },
+  theNet: 'the net · marking',
+  graph: (n) => `reachability graph · ${n} marking${n === 1 ? '' : 's'}`,
+  infinite: '… and it keeps growing (infinite graph)',
+  idle:
+    'Firing transitions draws the graph one marking at a time. BFS builds the whole thing: that is how you verify <strong>boundedness</strong>, <strong>deadlocks</strong> (nodes with no way out) and <strong>reversibility</strong> without running the program even once.',
+  notEnabled: (tid, key) => `<strong>${tid}</strong> is not enabled in the current marking (${key}).`,
+  fired: (tid, from, to) => `<strong>${tid}</strong>: (${from}) → (${to}). The graph adds this marking if it is new.`,
+  grew: `A place went past ${UNBOUND_LIMIT} tokens and can keep growing: the net is <strong>NOT bounded</strong> — its reachability graph is infinite.`,
+  unbounded: (n) =>
+    `BFS doesn't terminate: some places grow without limit → the net is <strong>NOT bounded</strong> and its reachability graph is <strong>infinite</strong> (showing the first ${n}). In prod-cons, this is a buffer that blows up.`,
+  bounded: (n, d) =>
+    `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out)${d === 0 ? ' — the net is live' : ''}, bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
+  bfsDone: (n) => `BFS finished: it explored ${n} markings following every enabled transition.`,
+};
+
+type Text = typeof ES;
+
 interface GNode {
   key: string;
   marking: number[];
@@ -141,28 +212,26 @@ interface GEdge {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Grafo de alcance: verificar SIN ejecutar</div>
-          <div class="caption">
-            Cada nodo es un marcado; cada arista, un disparo. Disparar acá es moverse en el grafo.
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption">{{ t().caption }}</div>
         </div>
         <div class="controls">
-          <button class="btn primary" (click)="explore()"><app-icon name="play" />Explorar todo (BFS)</button>
-          <button class="btn icon" (click)="reset()" aria-label="Reiniciar" title="Reiniciar"><app-icon name="reset" /></button>
+          <button class="btn primary" (click)="explore()"><app-icon name="play" />{{ t().explore }}</button>
+          <button class="btn icon" (click)="reset()" [attr.aria-label]="t().reset" [title]="t().reset"><app-icon name="reset" /></button>
         </div>
       </div>
 
       <div class="seg nets">
         @for (n of nets; track n.id) {
-          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ n.name }}</button>
+          <button type="button" [class.on]="netId() === n.id" (click)="selectNet(n.id)">{{ text(n.id).name }}</button>
         }
       </div>
-      <div class="netdesc">{{ net().desc }}</div>
+      <div class="netdesc">{{ text(net().id).desc }}</div>
 
       <div class="board" [class.stack]="net().stack">
         <!-- red -->
         <div class="arena">
-          <div class="a-label">la red · marcado ({{ curKey() }})</div>
+          <div class="a-label">{{ t().theNet }} ({{ curKey() }})</div>
           <svg viewBox="0 0 100 100">
             <defs>
               <marker id="rarrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
@@ -191,17 +260,17 @@ interface GEdge {
                         fill="#e6edf3" font-weight="800">{{ marking()[i] }}</text>
                 }
                 <text [attr.x]="p.x" [attr.y]="p.y - 7.6" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
-                  {{ net().placeIds[i] }}
+                  {{ text(net().id).placeIds[i] }}
                 </text>
               </g>
             }
-            @for (t of net().trans; track t.id) {
-              <g class="tr" (click)="fire(t.id)">
-                <rect [attr.x]="t.x - 1.5" [attr.y]="t.y - 4.6" width="3" height="9.2" rx="0.6"
-                      [attr.fill]="enabled().includes(t.id) ? '#3fb950' : '#39445f'"
-                      [attr.stroke]="enabled().includes(t.id) ? '#7ee787' : 'none'" stroke-width="0.6" />
-                <text [attr.x]="t.x + 3" [attr.y]="t.y + 1.2" text-anchor="start" font-size="3.2"
-                      [attr.fill]="enabled().includes(t.id) ? '#7ee787' : '#5c6a8e'">{{ t.id }}</text>
+            @for (tr of net().trans; track tr.id) {
+              <g class="tr" (click)="fire(tr.id)">
+                <rect [attr.x]="tr.x - 1.5" [attr.y]="tr.y - 4.6" width="3" height="9.2" rx="0.6"
+                      [attr.fill]="enabled().includes(tr.id) ? '#3fb950' : '#39445f'"
+                      [attr.stroke]="enabled().includes(tr.id) ? '#7ee787' : 'none'" stroke-width="0.6" />
+                <text [attr.x]="tr.x + 3" [attr.y]="tr.y + 1.2" text-anchor="start" font-size="3.2"
+                      [attr.fill]="enabled().includes(tr.id) ? '#7ee787' : '#5c6a8e'">{{ tr.id }}</text>
               </g>
             }
           </svg>
@@ -209,7 +278,7 @@ interface GEdge {
 
         <!-- grafo de alcance -->
         <div class="arena reach">
-          <div class="a-label">grafo de alcance · {{ nodes().length }} marcado{{ nodes().length === 1 ? '' : 's' }}</div>
+          <div class="a-label">{{ t().graph(nodes().length) }}</div>
           <svg viewBox="0 0 100 100">
             <defs>
               <marker id="garrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
@@ -239,7 +308,7 @@ interface GEdge {
             }
             @if (truncated()) {
               <text x="50" y="97" text-anchor="middle" font-size="3.6" fill="#ef9a9a" font-weight="700">
-                … y sigue creciendo (grafo infinito)
+                {{ t().infinite }}
               </text>
             }
           </svg>
@@ -248,18 +317,12 @@ interface GEdge {
 
       @if (verdict(); as v) {
         <div class="verdict" [class.bad]="!v.bounded">
-          <span [innerHTML]="v.html"></span>
+          <span [innerHTML]="v.html(t())"></span>
         </div>
       }
 
-      <div class="status" [class.idle]="statusMsg() === null">
-        @if (statusMsg(); as m) {
-          <span [innerHTML]="m"></span>
-        } @else {
-          Disparar transiciones dibuja el grafo de a un marcado. El BFS lo construye completo:
-          así se verifica <strong>acotación</strong>, <strong>deadlocks</strong> (nodos sin salida)
-          y <strong>reversibilidad</strong> sin correr el programa ni una vez.
-        }
+      <div class="status" [class.idle]="msg() === null">
+        <span [innerHTML]="statusMsg()"></span>
       </div>
     </div>
   `,
@@ -300,8 +363,20 @@ export class ReachDetail implements OnInit {
   readonly nodes = signal<GNode[]>([]);
   readonly edges = signal<GEdge[]>([]);
   readonly truncated = signal(false);
-  readonly statusMsg = signal<string | null>(null);
-  readonly verdict = signal<{ bounded: boolean; html: string } | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
+  readonly verdict = signal<{ bounded: boolean; html: (t: Text) => string } | null>(null);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    const m = this.msg();
+    return m ? m(t) : t.idle;
+  });
+
+  text(id: string): NetText {
+    return this.t().nets[id];
+  }
 
   readonly net = computed(() => RNETS.find((n) => n.id === this.netId())!);
   readonly curKey = computed(() => this.marking().join(','));
@@ -336,7 +411,7 @@ export class ReachDetail implements OnInit {
   reset(): void {
     this.marking.set([...this.net().m0]);
     this.seedGraph();
-    this.statusMsg.set(null);
+    this.msg.set(null);
     this.verdict.set(null);
   }
 
@@ -468,7 +543,8 @@ export class ReachDetail implements OnInit {
 
   fire(tid: string): void {
     if (!this.enabled().includes(tid)) {
-      this.statusMsg.set(`<strong>${tid}</strong> no está habilitada con el marcado actual (${this.curKey()}).`);
+      const key = this.curKey();
+      this.msg.set((t) => t.notEnabled(tid, key));
       return;
     }
     const t = this.net().trans.find((x) => x.id === tid)!;
@@ -478,14 +554,13 @@ export class ReachDetail implements OnInit {
     this.marking.set(m);
     const node = this.addNode(m, fromNode.depth + 1);
     this.addEdge(from, node.key, tid);
-    this.statusMsg.set(
-      `<strong>${tid}</strong>: (${from}) → (${node.key}). ${this.gNode(node.key) ? 'El grafo suma este marcado si es nuevo.' : ''}`,
-    );
+    const to = node.key;
+    this.msg.set((x) => x.fired(tid, from, to));
     if (m.some((v) => v > UNBOUND_LIMIT)) {
       this.truncated.set(true);
       this.verdict.set({
         bounded: false,
-        html: 'Un lugar superó los ' + UNBOUND_LIMIT + ' tokens y puede seguir creciendo: la red <strong>NO es acotada</strong> — su grafo de alcance es infinito.',
+        html: (x) => x.grew,
       });
     }
   }
@@ -532,14 +607,14 @@ export class ReachDetail implements OnInit {
     if (unbounded) {
       this.verdict.set({
         bounded: false,
-        html: `El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
+        html: (t) => t.unbounded(n),
       });
     } else {
       this.verdict.set({
         bounded: true,
-        html: `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${deadlocks} deadlock${deadlocks === 1 ? '' : 's'}</strong> (nodos sin salida)${deadlocks === 0 ? ' — la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
+        html: (t) => t.bounded(n, deadlocks),
       });
     }
-    this.statusMsg.set(`BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`);
+    this.msg.set((t) => t.bfsDone(n));
   }
 }
