@@ -1,23 +1,72 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Seg {
   kind: 'cpu' | 'io';
   start: number;
   dur: number;
-  label: string;
+  /** paso de la receta (el nombre sale de t().labels) */
+  step: number;
 }
 
 /** una request HTTP como la cheapo_request de la teórica */
-const RECIPE: { kind: 'cpu' | 'io'; dur: number; label: string }[] = [
-  { kind: 'cpu', dur: 0.3, label: 'armar' },
-  { kind: 'io', dur: 1.6, label: 'connect' },
-  { kind: 'cpu', dur: 0.2, label: 'write' },
-  { kind: 'io', dur: 1.2, label: 'esperar write' },
-  { kind: 'cpu', dur: 0.2, label: 'read' },
-  { kind: 'io', dur: 1.4, label: 'esperar read' },
-  { kind: 'cpu', dur: 0.4, label: 'parsear' },
+const RECIPE: { kind: 'cpu' | 'io'; dur: number }[] = [
+  { kind: 'cpu', dur: 0.3 },
+  { kind: 'io', dur: 1.6 },
+  { kind: 'cpu', dur: 0.2 },
+  { kind: 'io', dur: 1.2 },
+  { kind: 'cpu', dur: 0.2 },
+  { kind: 'io', dur: 1.4 },
+  { kind: 'cpu', dur: 0.4 },
 ];
+
+const ES = {
+  ...COMMON_ES,
+  title: 'Sincrónico vs asincrónico: el mismo trabajo, un solo hilo',
+  caption:
+    '<span class="key cpu"></span> el hilo <strong>ejecuta</strong> · <span class="key io"></span> el hilo <strong>espera</strong> una syscall',
+  labels: ['armar', 'connect', 'write', 'esperar write', 'read', 'esperar read', 'parsear'],
+  requests: 'requests',
+  syncTitle: 'SINCRÓNICO · 1 hilo por vez',
+  asyncTitle: 'ASINCRÓNICO · 1 hilo, tareas intercaladas',
+  endsIn: 'termina en',
+  req: 'req',
+  task: 'tarea',
+  syncFoot: (pct: number) =>
+    `El hilo está <strong>bloqueado en syscalls</strong> el <strong class="bad-t">${pct}%</strong> del tiempo. Cada request espera a que termine la anterior.`,
+  asyncFoot:
+    'El hilo salta de tarea en tarea: mientras una espera la red, otra usa la CPU. El <strong>tiempo de espera es el mismo</strong> — lo que cambia es que ya no se desperdicia.',
+  speedup: 'speedup',
+  cpuUsed: 'CPU realmente usada',
+  saved: 'tiempo ahorrado',
+  note:
+    'Async <strong>no acelera</strong> ninguna request: cada una tarda lo mismo. Lo que hace es no desperdiciar el hilo mientras espera — por eso el speedup crece con la cantidad de requests concurrentes, y desaparece si el trabajo es CPU-bound.',
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'Synchronous vs asynchronous: the same work, a single thread',
+  caption:
+    '<span class="key cpu"></span> the thread <strong>runs</strong> · <span class="key io"></span> the thread <strong>waits</strong> on a syscall',
+  labels: ['build', 'connect', 'write', 'wait for write', 'read', 'wait for read', 'parse'],
+  requests: 'requests',
+  syncTitle: 'SYNCHRONOUS · 1 thread, one at a time',
+  asyncTitle: 'ASYNCHRONOUS · 1 thread, interleaved tasks',
+  endsIn: 'ends at',
+  req: 'req',
+  task: 'task',
+  syncFoot: (pct) =>
+    `The thread is <strong>blocked in syscalls</strong> <strong class="bad-t">${pct}%</strong> of the time. Each request waits for the previous one to finish.`,
+  asyncFoot:
+    'The thread jumps from task to task: while one waits on the network, another uses the CPU. The <strong>waiting time is the same</strong> — what changes is that it is no longer wasted.',
+  speedup: 'speedup',
+  cpuUsed: 'CPU actually used',
+  saved: 'time saved',
+  note:
+    "Async <strong>doesn't speed up</strong> any request: each one takes just as long. What it does is not waste the thread while it waits — that's why the speedup grows with the number of concurrent requests, and disappears if the work is CPU-bound.",
+};
 
 const CPU_TOTAL = RECIPE.filter((s) => s.kind === 'cpu').reduce((a, s) => a + s.dur, 0);
 const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
@@ -35,19 +84,17 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">Sincrónico vs asincrónico: el mismo trabajo, un solo hilo</div>
-          <div class="caption">
-            <span class="key cpu"></span> el hilo <strong>ejecuta</strong> · <span class="key io"></span> el hilo <strong>espera</strong> una syscall
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa }
-            @else if (cursor() >= total()) { <app-icon name="reset" /> Repetir }
-            @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} }
+            @else if (cursor() >= total()) { <app-icon name="reset" /> {{ t().replay }} }
+            @else { <app-icon name="play" /> {{ t().play }} }
           </button>
           <label class="slider">
-            requests: <strong>{{ n() }}</strong>
+            {{ t().requests }}: <strong>{{ n() }}</strong>
             <input type="range" min="1" max="4" [value]="n()" (input)="setN($event)" />
           </label>
         </div>
@@ -56,12 +103,12 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
       <!-- SINCRÓNICO -->
       <div class="panel">
         <div class="p-head">
-          <span class="p-title">SINCRÓNICO · 1 hilo por vez</span>
-          <span class="p-time">termina en <strong>{{ syncTotal().toFixed(1) }}s</strong></span>
+          <span class="p-title">{{ t().syncTitle }}</span>
+          <span class="p-time">{{ t().endsIn }} <strong>{{ syncTotal().toFixed(1) }}s</strong></span>
         </div>
         @for (row of syncRows(); track $index; let i = $index) {
           <div class="row">
-            <span class="rl">req {{ i + 1 }}</span>
+            <span class="rl">{{ t().req }} {{ i + 1 }}</span>
             <div class="track">
               @for (s of row; track $index) {
                 <div
@@ -70,7 +117,7 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
                   [class.io]="s.kind === 'io'"
                   [style.left.%]="pct(s.start)"
                   [style.width.%]="pct(visibleDur(s))"
-                  [title]="s.label"
+                  [title]="t().labels[s.step]"
                 ></div>
               }
             </div>
@@ -81,26 +128,22 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
           <div class="track">
             @for (s of syncCpu(); track $index) {
               <div class="sg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
-                   [title]="'req ' + (s.owner + 1) + ': ' + s.label"></div>
+                   [title]="t().req + ' ' + (s.owner + 1) + ': ' + t().labels[s.step]"></div>
             }
           </div>
         </div>
-        <div class="p-foot">
-          El hilo está <strong>bloqueado en syscalls</strong> el
-          <strong class="bad-t">{{ syncIdlePct() }}%</strong> del tiempo. Cada request espera a que
-          termine la anterior.
-        </div>
+        <div class="p-foot" [innerHTML]="t().syncFoot(syncIdlePct())"></div>
       </div>
 
       <!-- ASINCRÓNICO -->
       <div class="panel async">
         <div class="p-head">
-          <span class="p-title">ASINCRÓNICO · 1 hilo, tareas intercaladas</span>
-          <span class="p-time">termina en <strong class="ok-t">{{ asyncTotal().toFixed(1) }}s</strong></span>
+          <span class="p-title">{{ t().asyncTitle }}</span>
+          <span class="p-time">{{ t().endsIn }} <strong class="ok-t">{{ asyncTotal().toFixed(1) }}s</strong></span>
         </div>
         @for (row of asyncRows(); track $index; let i = $index) {
           <div class="row">
-            <span class="rl">tarea {{ i + 1 }}</span>
+            <span class="rl">{{ t().task }} {{ i + 1 }}</span>
             <div class="track">
               @for (s of row; track $index) {
                 <div
@@ -109,7 +152,7 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
                   [class.io]="s.kind === 'io'"
                   [style.left.%]="pct(s.start)"
                   [style.width.%]="pct(visibleDur(s))"
-                  [title]="s.label"
+                  [title]="t().labels[s.step]"
                 ></div>
               }
             </div>
@@ -120,21 +163,18 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
           <div class="track">
             @for (s of asyncCpu(); track $index) {
               <div class="sg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
-                   [title]="'req ' + (s.owner + 1) + ': ' + s.label"></div>
+                   [title]="t().req + ' ' + (s.owner + 1) + ': ' + t().labels[s.step]"></div>
             }
           </div>
         </div>
-        <div class="p-foot">
-          El hilo salta de tarea en tarea: mientras una espera la red, otra usa la CPU.
-          El <strong>tiempo de espera es el mismo</strong> — lo que cambia es que ya no se desperdicia.
-        </div>
+        <div class="p-foot" [innerHTML]="t().asyncFoot"></div>
       </div>
 
       <!-- eje + cursor -->
       <div class="axis">
         <div class="axis-track">
-          @for (t of ticks(); track t) {
-            <span class="tick" [style.left.%]="pct(t)">{{ t }}s</span>
+          @for (tk of ticks(); track tk) {
+            <span class="tick" [style.left.%]="pct(tk)">{{ tk }}s</span>
           }
           @if (cursor() > 0) {
             <div class="cursor" [style.left.%]="pct(cursor())"></div>
@@ -144,22 +184,18 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
 
       <div class="mets">
         <div class="met">
-          <span class="m-label">speedup</span>
+          <span class="m-label">{{ t().speedup }}</span>
           <span class="m-val ok-t">{{ speedup() }}×</span>
         </div>
         <div class="met">
-          <span class="m-label">CPU realmente usada</span>
+          <span class="m-label">{{ t().cpuUsed }}</span>
           <span class="m-val">{{ cpuBusy().toFixed(1) }}s</span>
         </div>
         <div class="met">
-          <span class="m-label">tiempo ahorrado</span>
+          <span class="m-label">{{ t().saved }}</span>
           <span class="m-val ok-t">{{ (syncTotal() - asyncTotal()).toFixed(1) }}s</span>
         </div>
-        <div class="met-note">
-          Async <strong>no acelera</strong> ninguna request: cada una tarda lo mismo. Lo que hace es
-          no desperdiciar el hilo mientras espera — por eso el speedup crece con la cantidad de
-          requests concurrentes, y desaparece si el trabajo es CPU-bound.
-        </div>
+        <div class="met-note" [innerHTML]="t().note"></div>
       </div>
     </div>
   `,
@@ -213,6 +249,7 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
   `,
 })
 export class TimelineDetail implements OnDestroy {
+  readonly t = injectText(ES, EN);
   readonly n = signal(3);
   readonly running = signal(false);
   readonly cursor = signal(0); // segundos revelados
@@ -223,8 +260,8 @@ export class TimelineDetail implements OnDestroy {
     let t = 0;
     for (let i = 0; i < this.n(); i++) {
       const segs: Seg[] = [];
-      for (const r of RECIPE) {
-        segs.push({ kind: r.kind, start: t, dur: r.dur, label: r.label });
+      for (const [step, r] of RECIPE.entries()) {
+        segs.push({ kind: r.kind, start: t, dur: r.dur, step });
         t += r.dur;
       }
       rows.push(segs);
@@ -258,16 +295,17 @@ export class TimelineDetail implements OnDestroy {
       }
       if (best < 0) break;
 
-      const step = RECIPE[idx[best]];
+      const s = idx[best];
+      const step = RECIPE[s];
       if (step.kind === 'cpu') {
         const start = Math.max(ready[best], cpuFree);
-        rows[best].push({ kind: 'cpu', start, dur: step.dur, label: step.label });
+        rows[best].push({ kind: 'cpu', start, dur: step.dur, step: s });
         cpuFree = start + step.dur;
         ready[best] = cpuFree;
       } else {
         // el I/O no ocupa el hilo: corre en paralelo desde que la tarea quedó lista
         const start = ready[best];
-        rows[best].push({ kind: 'io', start, dur: step.dur, label: step.label });
+        rows[best].push({ kind: 'io', start, dur: step.dur, step: s });
         ready[best] = start + step.dur;
       }
       idx[best]++;

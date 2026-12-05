@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { COMMON_EN, COMMON_ES } from '../kit/text';
+import { injectText } from '../../i18n';
 
 interface Seg {
   kind: 'cpu' | 'io';
   ms: number;
-  label: string;
 }
 
 type TaskState = 'ready' | 'running' | 'pending' | 'done';
@@ -25,25 +26,25 @@ function mkTasks(): Task[] {
     {
       name: 'fetch_url',
       segs: [
-        { kind: 'cpu', ms: 450, label: 'armar request' },
-        { kind: 'io', ms: 1700, label: 'esperar la red' },
-        { kind: 'cpu', ms: 550, label: 'parsear respuesta' },
+        { kind: 'cpu', ms: 450 },
+        { kind: 'io', ms: 1700 },
+        { kind: 'cpu', ms: 550 },
       ],
     },
     {
       name: 'query_db',
       segs: [
-        { kind: 'cpu', ms: 350, label: 'preparar query' },
-        { kind: 'io', ms: 1300, label: 'esperar la DB' },
-        { kind: 'cpu', ms: 450, label: 'mapear filas' },
+        { kind: 'cpu', ms: 350 },
+        { kind: 'io', ms: 1300 },
+        { kind: 'cpu', ms: 450 },
       ],
     },
     {
       name: 'timer',
       segs: [
-        { kind: 'cpu', ms: 300, label: 'setup' },
-        { kind: 'io', ms: 2100, label: 'sleep(2s).await' },
-        { kind: 'cpu', ms: 300, label: 'callback' },
+        { kind: 'cpu', ms: 300 },
+        { kind: 'io', ms: 2100 },
+        { kind: 'cpu', ms: 300 },
       ],
     },
   ];
@@ -58,6 +59,89 @@ function mkTasks(): Task[] {
   }));
 }
 
+const ES = {
+  ...COMMON_ES,
+  title: 'El executor: 3 tareas, 1 solo hilo',
+  caption:
+    '<span class="key cpu"></span> CPU: la tarea corre · <span class="key io"></span> esperando I/O: la tarea NO ocupa el hilo',
+  /** nombre de cada tramo, por tarea */
+  segLabels: [
+    ['armar request', 'esperar la red', 'parsear respuesta'],
+    ['preparar query', 'esperar la DB', 'mapear filas'],
+    ['setup', 'sleep(2s).await', 'callback'],
+  ],
+  howSleeps: 'Cómo duerme timer',
+  executor: 'EXECUTOR (1 hilo)',
+  allDone: 'todas las tareas completadas',
+  idleExec: 'ocioso — espera que el waker encole algo',
+  stuck: '<code>thread::sleep</code> NO devuelve Pending: el executor queda preso. Nadie más corre.',
+  readyQueue: 'ready queue:',
+  emptyQueue: 'vacía',
+  done: 'completadas',
+  time: 'tiempo',
+  busy: 'hilo ocupado',
+  exec: { dead: 'BLOQUEADO', act: 'POLLEANDO', ok: 'TERMINÓ', idle: 'OCIOSO' } as Record<string, string>,
+  queued: 'EN COLA',
+  blocksThread: 'BLOQUEA EL HILO',
+  running: 'CORRIENDO',
+  pending: 'PENDING · ESPERA I/O',
+  ready: 'READY(VALOR)',
+  logEmpty:
+    'Tocá Reproducir. Fijate cómo el hilo salta de tarea en tarea: cada <code>.await</code> que da <code>Pending</code> le devuelve el control al executor.',
+  setBlocking:
+    'Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.',
+  setAsync: '<code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
+  poll: (name: string) => `executor hace <code>poll(${name})</code> — la tarea avanza hasta su próximo <code>.await</code>.`,
+  readyDone: (name: string) => `<code>${name}</code> devolvió <code>Ready</code>: tarea completada.`,
+  pendingAt: (name: string, label: string) =>
+    `<code>${name}</code> llegó a "${label}" → devuelve <code>Pending</code>, registra su <strong>waker</strong> y suelta el hilo.`,
+  woken: (name: string) => `El I/O de <code>${name}</code> terminó: el <strong>waker</strong> la re-encola en la ready queue.`,
+  finished: (s: string, pct: number, seq: string) =>
+    `Las 3 tareas terminaron en <strong>${s}s</strong> con UN hilo (ocupado el ${pct}% del tiempo). Secuencial hubieran sido ~${seq}s.`,
+};
+
+const EN: typeof ES = {
+  ...COMMON_EN,
+  title: 'The executor: 3 tasks, a single thread',
+  caption:
+    "<span class=\"key cpu\"></span> CPU: the task runs · <span class=\"key io\"></span> waiting on I/O: the task DOESN'T hold the thread",
+  segLabels: [
+    ['build request', 'wait for the network', 'parse response'],
+    ['prepare query', 'wait for the DB', 'map rows'],
+    ['setup', 'sleep(2s).await', 'callback'],
+  ],
+  howSleeps: 'How timer sleeps',
+  executor: 'EXECUTOR (1 thread)',
+  allDone: 'all tasks completed',
+  idleExec: 'idle — waiting for the waker to queue something',
+  stuck: "<code>thread::sleep</code> DOESN'T return Pending: the executor is held hostage. Nothing else runs.",
+  readyQueue: 'ready queue:',
+  emptyQueue: 'empty',
+  done: 'completed',
+  time: 'time',
+  busy: 'thread busy',
+  exec: { dead: 'BLOCKED', act: 'POLLING', ok: 'FINISHED', idle: 'IDLE' },
+  queued: 'QUEUED',
+  blocksThread: 'BLOCKS THE THREAD',
+  running: 'RUNNING',
+  pending: 'PENDING · WAITING ON I/O',
+  ready: 'READY(VALUE)',
+  logEmpty:
+    'Press Play. Watch how the thread jumps from task to task: every <code>.await</code> that yields <code>Pending</code> hands control back to the executor.',
+  setBlocking:
+    'Now <code>timer</code> uses <code>std::thread::sleep</code> (blocking) instead of <code>tokio::time::sleep(...).await</code>. Reset and watch the disaster.',
+  setAsync: '<code>timer</code> goes back to the async sleep (it returns Pending and frees the thread).',
+  poll: (name) => `the executor calls <code>poll(${name})</code> — the task runs until its next <code>.await</code>.`,
+  readyDone: (name) => `<code>${name}</code> returned <code>Ready</code>: task completed.`,
+  pendingAt: (name, label) =>
+    `<code>${name}</code> reached "${label}" → returns <code>Pending</code>, registers its <strong>waker</strong> and lets go of the thread.`,
+  woken: (name) => `<code>${name}</code>'s I/O finished: the <strong>waker</strong> puts it back in the ready queue.`,
+  finished: (s, pct, seq) =>
+    `The 3 tasks finished in <strong>${s}s</strong> with ONE thread (busy ${pct}% of the time). Sequentially it would have taken ~${seq}s.`,
+};
+
+type Text = typeof ES;
+
 /**
  * El executor async: UN hilo polleando 3 tareas. Cada .await con Pending
  * devuelve el control; el waker re-encola cuando el I/O está listo.
@@ -71,20 +155,18 @@ function mkTasks(): Task[] {
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">El executor: 3 tareas, 1 solo hilo</div>
-          <div class="caption">
-            <span class="key cpu"></span> CPU: la tarea corre · <span class="key io"></span> esperando I/O: la tarea NO ocupa el hilo
-          </div>
+          <div class="title">{{ t().title }}</div>
+          <div class="caption" [innerHTML]="t().caption"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
-            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
+            @if (running()) { <app-icon name="pause" /> {{ t().pause }} } @else { <app-icon name="play" /> {{ t().play }} }
           </button>
-          <div class="seg" role="group" aria-label="Cómo duerme timer">
+          <div class="seg" role="group" [attr.aria-label]="t().howSleeps">
             <button type="button" [class.on]="!blocking()" [attr.aria-pressed]="!blocking()" (click)="blocking() && toggleBlocking()">sleep().await</button>
             <button type="button" [class.on]="blocking()" [class.bad]="blocking()" [attr.aria-pressed]="blocking()" (click)="!blocking() && toggleBlocking()">thread::sleep</button>
           </div>
-          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> {{ t().reset }}</button>
         </div>
       </div>
 
@@ -93,69 +175,66 @@ function mkTasks(): Task[] {
           <!-- executor -->
           <div class="exec" [attr.data-st]="execCls()">
             <div class="ex-head">
-              <span class="ex-label">EXECUTOR (1 hilo)</span>
+              <span class="ex-label">{{ t().executor }}</span>
               <span [class]="'chip ' + execCls()">{{ execLabel() }}</span>
             </div>
             <div class="ex-body">
               @if (current(); as c) {
                 <span class="ex-task">poll({{ c.name }})</span>
               } @else if (allDone()) {
-                <span class="ex-free">todas las tareas completadas</span>
+                <span class="ex-free">{{ t().allDone }}</span>
               } @else {
-                <span class="ex-free">ocioso — espera que el waker encole algo</span>
+                <span class="ex-free">{{ t().idleExec }}</span>
               }
             </div>
             @if (stuck()) {
-              <div class="ex-alert">
-                <code>thread::sleep</code> NO devuelve Pending: el executor queda preso.
-                Nadie más corre.
-              </div>
+              <div class="ex-alert" [innerHTML]="t().stuck"></div>
             }
           </div>
 
           <!-- ready queue -->
           <div class="rq">
-            <span class="rq-label">ready queue:</span>
+            <span class="rq-label">{{ t().readyQueue }}</span>
             @for (id of readyIds(); track id) {
               <span class="chip want">{{ taskName(id) }}</span>
             }
-            @if (readyIds().length === 0) { <span class="rq-empty">vacía</span> }
+            @if (readyIds().length === 0) { <span class="rq-empty">{{ t().emptyQueue }}</span> }
           </div>
 
           <!-- métricas -->
           <div class="mets">
-            <span class="met">completadas <strong>{{ doneCount() }}/3</strong></span>
-            <span class="met">tiempo <strong>{{ (simT() / 1000).toFixed(1) }}s</strong></span>
-            <span class="met">hilo ocupado <strong>{{ utilization() }}%</strong></span>
+            <span class="met">{{ t().done }} <strong>{{ doneCount() }}/3</strong></span>
+            <span class="met">{{ t().time }} <strong>{{ (simT() / 1000).toFixed(1) }}s</strong></span>
+            <span class="met">{{ t().busy }} <strong>{{ utilization() }}%</strong></span>
           </div>
         </div>
 
         <!-- tareas -->
         <div class="tasks">
-          @for (t of tasks(); track t.id) {
-            <div class="task" [attr.data-st]="taskCls(t)">
+          @for (tk of tasks(); track tk.id) {
+            <div class="task" [attr.data-st]="taskCls(tk)">
               <div class="t-head">
-                <span class="t-name">{{ t.name }}</span>
-                <span [class]="'chip ' + taskCls(t)">
-                  @switch (t.state) {
-                    @case ('ready') { EN COLA }
-                    @case ('running') { {{ taskCls(t) === 'dead' ? 'BLOQUEA EL HILO' : 'CORRIENDO' }} }
-                    @case ('pending') { PENDING · ESPERA I/O }
-                    @case ('done') { READY(VALOR) }
+                <span class="t-name">{{ tk.name }}</span>
+                <span [class]="'chip ' + taskCls(tk)">
+                  @switch (tk.state) {
+                    @case ('ready') { {{ t().queued }} }
+                    @case ('running') { {{ taskCls(tk) === 'dead' ? t().blocksThread : t().running }} }
+                    @case ('pending') { {{ t().pending }} }
+                    @case ('done') { {{ t().ready }} }
                   }
                 </span>
               </div>
               <div class="strip">
-                @for (s of t.segs; track $index; let i = $index) {
+                @for (s of tk.segs; track $index; let i = $index) {
                   <div
                     class="sg"
                     [class.cpu]="s.kind === 'cpu'"
                     [class.io]="s.kind === 'io'"
                     [style.flex]="s.ms"
-                    [title]="s.label"
+                    [title]="t().segLabels[tk.id][i]"
                   >
-                    <div class="seg-fill" [style.width.%]="segFill(t, i)"></div>
-                    <span class="seg-label">{{ s.kind === 'io' ? 'I/O' : 'CPU' }} · {{ s.label }}</span>
+                    <div class="seg-fill" [style.width.%]="segFill(tk, i)"></div>
+                    <span class="seg-label">{{ s.kind === 'io' ? 'I/O' : 'CPU' }} · {{ t().segLabels[tk.id][i] }}</span>
                   </div>
                 }
               </div>
@@ -165,10 +244,7 @@ function mkTasks(): Task[] {
       </div>
 
       <app-event-log [entries]="events()">
-        <span empty>
-          Tocá Reproducir. Fijate cómo el hilo salta de tarea en tarea: cada <code>.await</code> que da
-          <code>Pending</code> le devuelve el control al executor.
-        </span>
+        <span empty [innerHTML]="t().logEmpty"></span>
       </app-event-log>
     </div>
   `,
@@ -226,7 +302,13 @@ export class AsyncDetail implements OnDestroy {
   readonly blocking = signal(false);
   readonly tasks = signal<Task[]>(mkTasks());
   readonly currentId = signal<number | null>(null);
-  readonly events = signal<string[]>([]);
+  readonly t = injectText(ES, EN);
+  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
+  private readonly log = signal<((t: Text) => string)[]>([]);
+  readonly events = computed(() => {
+    const t = this.t();
+    return this.log().map((f) => f(t));
+  });
   readonly simT = signal(0);
   readonly busyT = signal(0);
 
@@ -248,9 +330,7 @@ export class AsyncDetail implements OnDestroy {
   readonly execCls = computed(() =>
     this.stuck() ? 'dead' : this.current() ? 'act' : this.allDone() ? 'ok' : 'idle',
   );
-  readonly execLabel = computed(() =>
-    this.stuck() ? 'BLOQUEADO' : this.current() ? 'POLLEANDO' : this.allDone() ? 'TERMINÓ' : 'OCIOSO',
-  );
+  readonly execLabel = computed(() => this.t().exec[this.execCls()]);
 
   readonly stuck = computed(() => {
     const c = this.current();
@@ -282,11 +362,8 @@ export class AsyncDetail implements OnDestroy {
 
   toggleBlocking(): void {
     this.blocking.update((v) => !v);
-    this.logEv(
-      this.blocking()
-        ? 'Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.'
-        : '<code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
-    );
+    const b = this.blocking();
+    this.logEv((t) => (b ? t.setBlocking : t.setAsync));
   }
 
   toggleRun(): void {
@@ -316,7 +393,8 @@ export class AsyncDetail implements OnDestroy {
       const id = this.readyQueue.shift()!;
       this.currentId.set(id);
       ts[id].state = 'running';
-      this.logEv(`executor hace <code>poll(${ts[id].name})</code> — la tarea avanza hasta su próximo <code>.await</code>.`);
+      const name = ts[id].name;
+      this.logEv((x) => x.poll(name));
     }
 
     // avanzar la tarea que tiene el hilo
@@ -334,13 +412,13 @@ export class AsyncDetail implements OnDestroy {
           if (t.segIdx >= t.segs.length) {
             t.state = 'done';
             this.currentId.set(null);
-            this.logEv(`<code>${t.name}</code> devolvió <code>Ready</code>: tarea completada.`);
+            const name = t.name;
+            this.logEv((x) => x.readyDone(name));
           } else if (t.segs[t.segIdx].kind === 'io' && !(this.blocking() && t.id === 2)) {
             t.state = 'pending';
             this.currentId.set(null);
-            this.logEv(
-              `<code>${t.name}</code> llegó a "${t.segs[t.segIdx].label}" → devuelve <code>Pending</code>, registra su <strong>waker</strong> y suelta el hilo.`,
-            );
+            const { name, id, segIdx } = t;
+            this.logEv((x) => x.pendingAt(name, x.segLabels[id][segIdx]));
           }
           // si el próximo seg es cpu (o io bloqueante), sigue corriendo
         }
@@ -357,7 +435,8 @@ export class AsyncDetail implements OnDestroy {
         t.segT = 0;
         t.state = 'ready';
         this.readyQueue.push(t.id);
-        this.logEv(`El I/O de <code>${t.name}</code> terminó: el <strong>waker</strong> la re-encola en la ready queue.`);
+        const name = t.name;
+        this.logEv((x) => x.woken(name));
       }
     }
 
@@ -365,9 +444,10 @@ export class AsyncDetail implements OnDestroy {
     this.tasks.set(ts);
     if (done) {
       this.running.set(false);
-      this.logEv(
-        `Las 3 tareas terminaron en <strong>${(this.simT() / 1000).toFixed(1)}s</strong> con UN hilo (ocupado el ${this.utilization()}% del tiempo). Secuencial hubieran sido ~${this.seqTotal()}s.`,
-      );
+      const s = (this.simT() / 1000).toFixed(1);
+      const pct = this.utilization();
+      const seq = this.seqTotal();
+      this.logEv((x) => x.finished(s, pct, seq));
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
@@ -378,8 +458,8 @@ export class AsyncDetail implements OnDestroy {
     return (total / 1000).toFixed(1);
   }
 
-  private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-199), html]);
+  private logEv(f: (t: Text) => string): void {
+    this.log.update((e) => [...e.slice(-199), f]);
   }
 
   reset(): void {
@@ -388,7 +468,7 @@ export class AsyncDetail implements OnDestroy {
     this.tasks.set(mkTasks());
     this.currentId.set(null);
     this.readyQueue = [0, 1, 2];
-    this.events.set([]);
+    this.log.set([]);
     this.simT.set(0);
     this.busyT.set(0);
   }
