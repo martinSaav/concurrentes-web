@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 interface Producer {
   id: number;
@@ -17,6 +18,8 @@ interface Item {
 }
 
 const CAP = 3;
+/** mensajes de cada productor por ronda: después dropea su Sender solo y el canal se cierra */
+const QUOTA = 6;
 
 /**
  * Canal mpsc: 3 productores clonan el Sender, un único Receiver consume.
@@ -25,7 +28,7 @@ const CAP = 3;
  */
 @Component({
   selector: 'app-mpsc-detail',
-  imports: [Icon],
+  imports: [EventLog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -33,11 +36,11 @@ const CAP = 3;
         <div class="titles">
           <div class="title">Canal mpsc: múltiples productores, un consumidor</div>
           <div class="caption">
-            Click en un productor para <strong>dropear su Sender</strong>. ¿Qué pasa cuando caen los tres?
+            Cada productor manda 6 mensajes y dropea su Sender. Click en uno para <strong>dropearlo</strong> antes. ¿Qué pasa cuando caen los tres?
           </div>
         </div>
         <div class="controls">
-          <button type="button" class="btn primary" (click)="toggleRun()" [disabled]="consumerDone()">
+          <button type="button" class="btn primary" (click)="toggleRun()">
             @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
           </button>
           <div class="seg" role="group" aria-label="Tipo de canal">
@@ -129,15 +132,12 @@ const CAP = 3;
         </div>
       </div>
 
-      <div class="status" [class.idle]="events().length === 0" [class.done]="consumerDone()">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()" [done]="consumerDone()">
+        <span empty>
           Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único —
           por eso "mpsc". Después probá dropear productores de a uno.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -200,7 +200,6 @@ export class MpscDetail implements OnDestroy {
   readonly events = signal<string[]>([]);
 
   readonly channelClosed = computed(() => this.producers().every((p) => !p.alive));
-  readonly lastEvents = computed(() => this.events().slice(-3));
   readonly freeSlots = computed(() => Array.from({ length: Math.max(0, CAP - this.queue().length) }));
   readonly consCls = computed(() =>
     this.consumerDone() ? 'ok' : !this.running() ? 'idle' : this.processing() ? 'act' : 'want',
@@ -272,11 +271,22 @@ export class MpscDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
-      if (this.consumerDone()) return;
+      // la ronda anterior terminó (canal cerrado y vacío): tres Senders nuevos
+      if (this.consumerDone()) this.newRound();
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
+  }
+
+  private newRound(): void {
+    this.producers.set(this.fresh());
+    this.queue.set([]);
+    this.processing.set(null);
+    this.consT.set(0);
+    this.received.set(0);
+    this.consumerDone.set(false);
+    this.logEv(`Otra ronda: tres Senders nuevos, ${QUOTA} mensajes cada uno.`);
   }
 
   private readonly tick = (now: number): void => {
@@ -302,6 +312,16 @@ export class MpscDetail implements OnDestroy {
           p.blocked = false;
           p.t = 0;
           p.dur = this.prodDur();
+          if (p.sent >= QUOTA) {
+            // terminó lo suyo: el Sender sale de scope y se dropea solo
+            p.alive = false;
+            const left = ps.filter((x) => x.alive).length;
+            this.logEv(
+              left > 0
+                ? `P${p.id + 1} mandó sus ${QUOTA} mensajes y su <code>Sender</code> se dropea. Quedan ${left}.`
+                : `P${p.id + 1} mandó sus ${QUOTA} mensajes y era el último <code>Sender</code>: el canal se cierra.`,
+            );
+          }
         }
       } else {
         p.t += dt;
@@ -331,6 +351,9 @@ export class MpscDetail implements OnDestroy {
           this.logEv(
             `<code>rx.recv()</code> devolvió <code>Err</code>: canal cerrado y vacío. El consumidor procesó <strong>${this.received()}</strong> mensajes y termina limpiamente.`,
           );
+          this.logEv(
+            '<span class="evlog-end"><strong>Se pausó solo</strong>: el canal quedó cerrado y vacío. Reproducir arranca otra ronda.</span>',
+          );
           return;
         }
       }
@@ -340,7 +363,7 @@ export class MpscDetail implements OnDestroy {
   };
 
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {

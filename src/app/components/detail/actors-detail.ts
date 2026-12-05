@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { EventLog } from '../kit/event-log';
 
 interface Msg {
   /** número de mensaje (m1, m2, …) */
@@ -17,6 +18,9 @@ interface Actor {
   processed: number; // estado interno: muta SIN locks
 }
 
+/** mensajes que entran "de la red" por ronda en tráfico automático */
+const AUTO_MSGS = 10;
+
 /**
  * Modelo de actores: 3 actores con mailbox. Cada actor procesa DE A UN
  * mensaje y puede mandar mensajes a otros al procesar. Click en un actor
@@ -24,7 +28,7 @@ interface Actor {
  */
 @Component({
   selector: 'app-actors-detail',
-  imports: [Icon],
+  imports: [EventLog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -32,7 +36,7 @@ interface Actor {
         <div class="titles">
           <div class="title">Actores: mailbox + procesamiento secuencial</div>
           <div class="caption">
-            Click en un actor para mandarle un mensaje. Al procesar, a veces le escribe a otro actor.
+            Click en un actor para mandarle un mensaje. Al procesar, a veces le escribe a otro actor. Cuando se vacían los mailboxes, se pausa solo.
           </div>
         </div>
         <div class="controls">
@@ -96,15 +100,12 @@ interface Actor {
         La exclusión mutua no viene de un lock: viene de la <strong>secuencialidad del mailbox</strong>.
       </div>
 
-      <div class="status" [class.idle]="events().length === 0">
-        @if (events().length === 0) {
+      <app-event-log [entries]="events()">
+        <span empty>
           Tocá Reproducir y clickeá actores para cargarles el mailbox. Pasá a tráfico automático para ver
           actores mandándose mensajes entre ellos.
-        }
-        @for (e of lastEvents(); track $index) {
-          <div [innerHTML]="e"></div>
-        }
-      </div>
+        </span>
+      </app-event-log>
     </div>
   `,
   styles: `
@@ -147,11 +148,11 @@ export class ActorsDetail implements OnDestroy {
   readonly actors = signal<Actor[]>(this.fresh());
   readonly events = signal<string[]>([]);
 
-  readonly lastEvents = computed(() => this.events().slice(-3));
 
   private rafId = 0;
   private lastTs = 0;
   private autoAcc = 0;
+  private autoLeft = 0; // mensajes automáticos que faltan en esta ronda
   private seq = 0;
 
   private fresh(): Actor[] {
@@ -181,6 +182,7 @@ export class ActorsDetail implements OnDestroy {
 
   toggleAuto(): void {
     this.auto.update((v) => !v);
+    this.autoLeft = this.auto() ? AUTO_MSGS : 0;
     if (this.auto() && !this.running()) this.toggleRun();
   }
 
@@ -200,6 +202,15 @@ export class ActorsDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      // en tráfico automático, cada Reproducir con todo quieto es otra ronda de mensajes
+      if (this.auto() && this.autoLeft === 0 && this.quiet(this.actors())) {
+        this.autoLeft = AUTO_MSGS;
+        this.logEv(`Otra ronda: entran ${AUTO_MSGS} mensajes de la red.`);
+      } else if (!this.auto() && this.quiet(this.actors())) {
+        // solo tus clicks y nada en los mailboxes: no hay nada que correr
+        this.logEv('Los mailboxes están vacíos: click en un actor para mandarle un mensaje.');
+        return;
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
@@ -240,22 +251,38 @@ export class ActorsDetail implements OnDestroy {
       this.logEv(`<code>m${n}</code>: <strong>${o.from}</strong> → mailbox de <strong>${as[o.to].name}</strong> (los actores colaboran mandándose mensajes).`);
     }
 
-    // tráfico automático
-    if (this.auto()) {
+    // tráfico automático: una tanda acotada de mensajes por ronda
+    if (this.auto() && this.autoLeft > 0) {
       this.autoAcc += dt;
       if (this.autoAcc > 900) {
         this.autoAcc = 0;
+        this.autoLeft--;
         const to = Math.floor(Math.random() * 3);
         as[to].mailbox.push({ n: ++this.seq, from: 'red' });
       }
     }
 
     this.actors.set(as);
+    // nadie procesa, los mailboxes están vacíos y no falta tráfico: se pausa solo
+    if (this.autoLeft === 0 && this.quiet(as)) {
+      this.running.set(false);
+      const total = as.reduce((n, a) => n + a.processed, 0);
+      this.logEv(
+        `<span class="evlog-end"><strong>Se pausó solo</strong>: los mailboxes quedaron vacíos (${total} mensajes procesados). ` +
+          (this.auto() ? 'Reproducir manda otra tanda.' : 'Click en un actor para mandarle otro.') +
+          '</span>',
+      );
+      return;
+    }
     this.rafId = requestAnimationFrame(this.tick);
   };
 
+  private quiet(as: Actor[]): boolean {
+    return as.every((a) => !a.processing && a.mailbox.length === 0);
+  }
+
   private logEv(html: string): void {
-    this.events.update((e) => [...e.slice(-30), html]);
+    this.events.update((e) => [...e.slice(-199), html]);
   }
 
   reset(): void {
@@ -265,6 +292,7 @@ export class ActorsDetail implements OnDestroy {
     this.actors.set(this.fresh());
     this.events.set([]);
     this.autoAcc = 0;
+    this.autoLeft = 0;
     this.seq = 0;
   }
 
