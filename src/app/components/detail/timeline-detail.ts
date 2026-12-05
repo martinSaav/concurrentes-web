@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Seg {
   kind: 'cpu' | 'io';
@@ -20,7 +21,6 @@ const RECIPE: { kind: 'cpu' | 'io'; dur: number; label: string }[] = [
 
 const CPU_TOTAL = RECIPE.filter((s) => s.kind === 'cpu').reduce((a, s) => a + s.dur, 0);
 const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
-const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
 
 /**
  * El timeline de la teórica: el hilo sincrónico pasa la mayor parte del
@@ -29,19 +29,22 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
  */
 @Component({
   selector: 'app-timeline-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">⏱ Sincrónico vs asincrónico: el mismo trabajo, un solo hilo</div>
+          <div class="title">Sincrónico vs asincrónico: el mismo trabajo, un solo hilo</div>
           <div class="caption">
-            Azul = el hilo <strong>ejecuta</strong>. Rayado = el hilo <strong>espera</strong> una syscall.
+            <span class="key cpu"></span> el hilo <strong>ejecuta</strong> · <span class="key io"></span> el hilo <strong>espera</strong> una syscall
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">
-            {{ running() ? '⏸ Pausa' : cursor() >= total() ? '↺ Repetir' : '▶ Play' }}
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa }
+            @else if (cursor() >= total()) { <app-icon name="reset" /> Repetir }
+            @else { <app-icon name="play" /> Reproducir }
           </button>
           <label class="slider">
             requests: <strong>{{ n() }}</strong>
@@ -53,21 +56,20 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
       <!-- SINCRÓNICO -->
       <div class="panel">
         <div class="p-head">
-          <span class="p-title">🐌 SINCRÓNICO · 1 hilo por vez</span>
+          <span class="p-title">SINCRÓNICO · 1 hilo por vez</span>
           <span class="p-time">termina en <strong>{{ syncTotal().toFixed(1) }}s</strong></span>
         </div>
         @for (row of syncRows(); track $index; let i = $index) {
           <div class="row">
-            <span class="rl" [style.color]="colors[i]">req {{ i + 1 }}</span>
+            <span class="rl">req {{ i + 1 }}</span>
             <div class="track">
               @for (s of row; track $index) {
                 <div
-                  class="seg"
+                  class="sg"
                   [class.cpu]="s.kind === 'cpu'"
                   [class.io]="s.kind === 'io'"
                   [style.left.%]="pct(s.start)"
                   [style.width.%]="pct(visibleDur(s))"
-                  [style.background]="s.kind === 'cpu' ? colors[i] : null"
                   [title]="s.label"
                 ></div>
               }
@@ -78,8 +80,8 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
           <span class="rl">CPU</span>
           <div class="track">
             @for (s of syncCpu(); track $index) {
-              <div class="seg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
-                   [style.background]="colors[s.owner]"></div>
+              <div class="sg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
+                   [title]="'req ' + (s.owner + 1) + ': ' + s.label"></div>
             }
           </div>
         </div>
@@ -93,21 +95,20 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
       <!-- ASINCRÓNICO -->
       <div class="panel async">
         <div class="p-head">
-          <span class="p-title">⚡ ASINCRÓNICO · 1 hilo, tareas intercaladas</span>
+          <span class="p-title">ASINCRÓNICO · 1 hilo, tareas intercaladas</span>
           <span class="p-time">termina en <strong class="ok-t">{{ asyncTotal().toFixed(1) }}s</strong></span>
         </div>
         @for (row of asyncRows(); track $index; let i = $index) {
           <div class="row">
-            <span class="rl" [style.color]="colors[i]">tarea {{ i + 1 }}</span>
+            <span class="rl">tarea {{ i + 1 }}</span>
             <div class="track">
               @for (s of row; track $index) {
                 <div
-                  class="seg"
+                  class="sg"
                   [class.cpu]="s.kind === 'cpu'"
                   [class.io]="s.kind === 'io'"
                   [style.left.%]="pct(s.start)"
                   [style.width.%]="pct(visibleDur(s))"
-                  [style.background]="s.kind === 'cpu' ? colors[i] : null"
                   [title]="s.label"
                 ></div>
               }
@@ -118,8 +119,8 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
           <span class="rl">CPU</span>
           <div class="track">
             @for (s of asyncCpu(); track $index) {
-              <div class="seg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
-                   [style.background]="colors[s.owner]"></div>
+              <div class="sg cpu busy" [style.left.%]="pct(s.start)" [style.width.%]="pct(visibleDur(s))"
+                   [title]="'req ' + (s.owner + 1) + ': ' + s.label"></div>
             }
           </div>
         </div>
@@ -163,46 +164,42 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 106px; }
     .slider { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-dim); }
     .slider strong { color: var(--text); font-family: Consolas, monospace; }
-    .slider input { accent-color: var(--accent); width: 90px; }
+    .slider input { accent-color: var(--st-act); width: 90px; }
+    .key { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; }
+    .key.cpu { background: var(--st-act); }
+    .key.io { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 3px, #6b5118 3px, #6b5118 6px); }
 
-    .panel { background: #10151f; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
-    .panel.async { border-color: #2ea04366; }
+    .panel { background: var(--w-card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
     .p-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
     .p-title { font-size: 0.82rem; font-weight: 800; color: #fff; }
     .p-time { font-size: 0.76rem; color: var(--text-dim); }
-    .p-time strong { font-family: Consolas, monospace; color: #ef9a9a; }
-    .p-time strong.ok-t { color: #7ee787; }
+    .p-time strong { font-family: Consolas, monospace; color: var(--st-dead-fg); }
+    .p-time strong.ok-t { color: var(--st-ok-fg); }
 
     .row { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; margin-bottom: 4px; }
     .rl { font-size: 0.68rem; font-family: Consolas, monospace; text-align: right; color: var(--text-dim); }
-    .track { position: relative; height: 16px; background: #0b0f19; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-    .seg { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
-    .seg.io { background: repeating-linear-gradient(45deg, #2b3350, #2b3350 4px, #363f61 4px, #363f61 8px); }
+    .track { position: relative; height: 16px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .sg { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+    .sg.cpu { background: var(--st-act); box-shadow: inset -1px 0 0 var(--w-stage); }
+    .sg.io { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 4px, #5a4416 4px, #5a4416 8px); }
     .cpurow { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
-    .cpurow .rl { color: #8b95b5; font-weight: 700; }
+    .cpurow .rl { color: var(--text); font-weight: 700; }
     .cpurow .track { height: 12px; }
 
     .p-foot { margin-top: 8px; font-size: 0.75rem; color: var(--text-dim); line-height: 1.5; }
     .p-foot strong { color: var(--text); }
-    .bad-t { color: #ef9a9a; }
-    .ok-t { color: #7ee787; }
+    .bad-t { color: var(--st-dead-fg); }
+    .ok-t { color: var(--st-ok-fg); }
 
     .axis { display: grid; grid-template-columns: 52px 1fr; gap: 8px; margin-bottom: 12px; }
     .axis-track { position: relative; height: 18px; grid-column: 2; }
-    .tick { position: absolute; top: 0; transform: translateX(-50%); font-size: 0.6rem; color: #5c6a8e; font-family: Consolas, monospace; }
-    .cursor { position: absolute; top: -160px; bottom: 0; width: 2px; background: #ffd54f; box-shadow: 0 0 8px rgba(255, 213, 79, 0.5); pointer-events: none; }
+    .tick { position: absolute; top: 0; transform: translateX(-50%); font-size: 0.6rem; color: var(--st-idle); font-family: Consolas, monospace; }
+    .cursor { position: absolute; top: -160px; bottom: 0; width: 2px; background: #e6edf3; pointer-events: none; }
 
     .mets { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
-    .met { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 8px 14px; display: flex; flex-direction: column; }
+    .met { background: var(--w-card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 14px; display: flex; flex-direction: column; }
     .m-label { font-size: 0.66rem; color: var(--text-dim); }
     .m-val { font-family: Consolas, monospace; font-weight: 800; font-size: 1.1rem; color: var(--text); }
     .met-note { flex: 1; min-width: 220px; font-size: 0.76rem; color: var(--text-dim); line-height: 1.5; align-self: center; }
@@ -216,8 +213,6 @@ const COLORS = ['#58a6ff', '#7ee787', '#ffd54f', '#f0883e'];
   `,
 })
 export class TimelineDetail implements OnDestroy {
-  readonly colors = COLORS;
-
   readonly n = signal(3);
   readonly running = signal(false);
   readonly cursor = signal(0); // segundos revelados

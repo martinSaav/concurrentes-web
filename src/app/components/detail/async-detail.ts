@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
+import { Icon } from '../kit/icon';
 
 interface Seg {
   kind: 'cpu' | 'io';
@@ -17,8 +18,6 @@ interface Task {
   state: TaskState;
   waitT: number; // tiempo en la ready queue sin ser polleada
 }
-
-const COLORS = ['#58a6ff', '#7ee787', '#ffd54f'];
 
 function mkTasks(): Task[] {
   const specs: { name: string; segs: Seg[] }[] = [
@@ -65,42 +64,49 @@ function mkTasks(): Task[] {
  */
 @Component({
   selector: 'app-async-detail',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
-          <div class="title">⚡ El executor: 3 tareas, 1 solo hilo</div>
+          <div class="title">El executor: 3 tareas, 1 solo hilo</div>
           <div class="caption">
-            Azul = CPU (la tarea corre). Violeta = esperando I/O (la tarea NO ocupa el hilo).
+            <span class="key cpu"></span> CPU: la tarea corre · <span class="key io"></span> esperando I/O: la tarea NO ocupa el hilo
           </div>
         </div>
         <div class="controls">
-          <button class="ctl play" (click)="toggleRun()">{{ running() ? '⏸ Pausa' : '▶ Correr' }}</button>
-          <button class="ctl" [class.badon]="blocking()" (click)="toggleBlocking()">
-            {{ blocking() ? '💀 sleep bloqueante ON' : 'probar sleep bloqueante' }}
+          <button type="button" class="btn primary" (click)="toggleRun()">
+            @if (running()) { <app-icon name="pause" /> Pausa } @else { <app-icon name="play" /> Reproducir }
           </button>
-          <button class="ctl" (click)="reset()">↺ Reset</button>
+          <div class="seg" role="group" aria-label="Cómo duerme timer">
+            <button type="button" [class.on]="!blocking()" [attr.aria-pressed]="!blocking()" (click)="blocking() && toggleBlocking()">sleep().await</button>
+            <button type="button" [class.on]="blocking()" [class.bad]="blocking()" [attr.aria-pressed]="blocking()" (click)="!blocking() && toggleBlocking()">thread::sleep</button>
+          </div>
+          <button type="button" class="btn" (click)="reset()"><app-icon name="reset" /> Reiniciar</button>
         </div>
       </div>
 
       <div class="board">
         <div class="left">
           <!-- executor -->
-          <div class="exec" [class.busy]="current() !== null" [class.stuck]="stuck()">
-            <div class="ex-label">EXECUTOR (1 hilo)</div>
+          <div class="exec" [attr.data-st]="execCls()">
+            <div class="ex-head">
+              <span class="ex-label">EXECUTOR (1 hilo)</span>
+              <span [class]="'chip ' + execCls()">{{ execLabel() }}</span>
+            </div>
             <div class="ex-body">
               @if (current(); as c) {
-                <span class="ex-task" [style.background]="colors[c.id]">poll({{ c.name }})</span>
+                <span class="ex-task">poll({{ c.name }})</span>
               } @else if (allDone()) {
-                <span class="ex-free">✔ todas las tareas completadas</span>
+                <span class="ex-free">todas las tareas completadas</span>
               } @else {
                 <span class="ex-free">ocioso — espera que el waker encole algo</span>
               }
             </div>
             @if (stuck()) {
               <div class="ex-alert">
-                ⚠️ <code>thread::sleep</code> NO devuelve Pending: el executor queda preso.
+                <code>thread::sleep</code> NO devuelve Pending: el executor queda preso.
                 Nadie más corre.
               </div>
             }
@@ -110,7 +116,7 @@ function mkTasks(): Task[] {
           <div class="rq">
             <span class="rq-label">ready queue:</span>
             @for (id of readyIds(); track id) {
-              <span class="rq-item" [style.background]="colors[id]">{{ taskName(id) }}</span>
+              <span class="chip want">{{ taskName(id) }}</span>
             }
             @if (readyIds().length === 0) { <span class="rq-empty">vacía</span> }
           </div>
@@ -126,29 +132,29 @@ function mkTasks(): Task[] {
         <!-- tareas -->
         <div class="tasks">
           @for (t of tasks(); track t.id) {
-            <div class="task" [style.--tc]="colors[t.id]" [class.tdone]="t.state === 'done'">
+            <div class="task" [attr.data-st]="taskCls(t)">
               <div class="t-head">
                 <span class="t-name">{{ t.name }}</span>
-                <span class="t-state">
+                <span [class]="'chip ' + taskCls(t)">
                   @switch (t.state) {
-                    @case ('ready') { 🟡 ready }
-                    @case ('running') { ▶ corriendo }
-                    @case ('pending') { 💤 Pending (espera I/O) }
-                    @case ('done') { ✔ Ready(valor) }
+                    @case ('ready') { EN COLA }
+                    @case ('running') { {{ taskCls(t) === 'dead' ? 'BLOQUEA EL HILO' : 'CORRIENDO' }} }
+                    @case ('pending') { PENDING · ESPERA I/O }
+                    @case ('done') { READY(VALOR) }
                   }
                 </span>
               </div>
               <div class="strip">
                 @for (s of t.segs; track $index; let i = $index) {
                   <div
-                    class="seg"
+                    class="sg"
                     [class.cpu]="s.kind === 'cpu'"
                     [class.io]="s.kind === 'io'"
                     [style.flex]="s.ms"
                     [title]="s.label"
                   >
                     <div class="seg-fill" [style.width.%]="segFill(t, i)"></div>
-                    <span class="seg-label">{{ s.kind === 'io' ? '⏳' : '⚙' }} {{ s.label }}</span>
+                    <span class="seg-label">{{ s.kind === 'io' ? 'I/O' : 'CPU' }} · {{ s.label }}</span>
                   </div>
                 }
               </div>
@@ -159,7 +165,7 @@ function mkTasks(): Task[] {
 
       <div class="status" [class.idle]="events().length === 0">
         @if (events().length === 0) {
-          Presioná ▶. Fijate cómo el hilo salta de tarea en tarea: cada <code>.await</code> que da
+          Tocá Reproducir. Fijate cómo el hilo salta de tarea en tarea: cada <code>.await</code> que da
           <code>Pending</code> le devuelve el control al executor.
         }
         @for (e of lastEvents(); track $index) {
@@ -169,53 +175,47 @@ function mkTasks(): Task[] {
     </div>
   `,
   styles: `
-    .anim { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .title { font-weight: 700; font-size: 1.02rem; color: #fff; }
-    .caption { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .ctl { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 0.86rem; }
-    .ctl:hover { background: #2d3750; }
-    .ctl.play { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 700; min-width: 96px; }
-    .ctl.badon { background: #c73e3a; border-color: #c73e3a; color: #fff; font-weight: 700; }
+    .key { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; }
+    .key.cpu { background: var(--st-act); }
+    .key.io { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 3px, #6b5118 3px, #6b5118 6px); }
+    .seg button.on.bad { background: var(--st-dead); color: #fff; }
 
     .board { display: grid; grid-template-columns: 250px 1fr; gap: 12px; align-items: start; }
     .left { display: flex; flex-direction: column; gap: 8px; }
-    .exec { background: radial-gradient(ellipse at 50% 40%, #202a40 0%, #171e2e 80%); border: 2px solid #39445f; border-radius: 10px; padding: 10px 12px; transition: border-color 0.2s; }
-    .exec.busy { border-color: #58a6ff; }
-    .exec.stuck { border-color: #ef5350; box-shadow: 0 0 14px rgba(239, 83, 80, 0.25); }
-    .ex-label { font-size: 0.64rem; letter-spacing: 2px; color: #5c6a8e; font-weight: 800; margin-bottom: 6px; }
+    .exec { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; transition: border-color 0.2s; }
+    .exec[data-st='act'] { border-color: var(--st-act); background: var(--st-act-bg); }
+    .exec[data-st='dead'] { border-color: var(--st-dead); background: var(--st-dead-bg); }
+    .exec[data-st='ok'] { border-color: var(--st-ok); }
+    .ex-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .ex-label { font-size: 0.64rem; letter-spacing: 2px; color: var(--st-idle); font-weight: 800; }
     .ex-body { min-height: 30px; display: flex; align-items: center; }
-    .ex-task { color: #0d1117; font-weight: 800; font-family: Consolas, monospace; font-size: 0.78rem; border-radius: 7px; padding: 4px 10px; }
-    .ex-free { color: #5c6a8e; font-style: italic; font-size: 0.78rem; }
-    .ex-alert { margin-top: 8px; color: #ef9a9a; font-size: 0.72rem; line-height: 1.45; }
+    .ex-task { color: #fff; font-weight: 800; font-family: Consolas, monospace; font-size: 0.82rem; }
+    .ex-free { color: var(--st-idle); font-style: italic; font-size: 0.78rem; }
+    .ex-alert { margin-top: 8px; color: var(--st-dead-fg); font-size: 0.72rem; line-height: 1.45; }
 
-    .rq { background: #10151f; border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; min-height: 36px; }
-    .rq-label { font-size: 0.68rem; color: #5c6a8e; }
-    .rq-item { color: #0d1117; font-weight: 800; font-size: 0.66rem; font-family: Consolas, monospace; border-radius: 5px; padding: 2px 7px; }
-    .rq-empty { font-size: 0.7rem; color: #5c6a8e; font-style: italic; }
+    .rq { background: var(--w-card); border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; min-height: 36px; }
+    .rq-label { font-size: 0.68rem; color: var(--st-idle); }
+    .rq-empty { font-size: 0.7rem; color: var(--st-idle); font-style: italic; }
 
     .mets { display: flex; flex-direction: column; gap: 5px; }
-    .met { background: #10151f; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 0.74rem; color: var(--text-dim); }
+    .met { background: var(--w-card); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 0.74rem; color: var(--text-dim); }
     .met strong { color: var(--text); font-family: Consolas, monospace; margin-left: 6px; }
 
     .tasks { display: flex; flex-direction: column; gap: 10px; }
-    .task { background: #10151f; border: 1px solid var(--border); border-left: 4px solid var(--tc); border-radius: 10px; padding: 9px 11px; transition: opacity 0.3s; }
-    .task.tdone { opacity: 0.6; }
-    .t-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; margin-bottom: 7px; flex-wrap: wrap; }
-    .t-name { font-weight: 800; font-family: Consolas, monospace; color: var(--tc); }
+    .task { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 9px 11px; transition: border-color 0.2s; }
+    .task[data-st='act'] { border-color: var(--st-act); }
+    .task[data-st='want'] { border-color: var(--st-wait); border-style: dashed; }
+    .task[data-st='dead'] { border-color: var(--st-dead); }
+    .task[data-st='ok'] { border-color: var(--st-ok); }
+    .t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.8rem; margin-bottom: 7px; flex-wrap: wrap; }
+    .t-name { font-weight: 800; font-family: Consolas, monospace; color: var(--text); }
     .t-state { color: var(--text-dim); font-size: 0.72rem; }
     .strip { display: flex; gap: 3px; height: 26px; }
-    .seg { position: relative; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); min-width: 40px; }
-    .seg.cpu { background: rgba(88, 166, 255, 0.1); }
-    .seg.io { background: rgba(167, 139, 250, 0.1); }
+    .sg { position: relative; border-radius: 5px; overflow: hidden; border: 1px solid var(--w-line); min-width: 40px; background: var(--w-stage); }
     .seg-fill { position: absolute; inset: 0 auto 0 0; }
-    .seg.cpu .seg-fill { background: rgba(88, 166, 255, 0.45); }
-    .seg.io .seg-fill { background: rgba(167, 139, 250, 0.45); }
+    .sg.cpu .seg-fill { background: var(--st-act); opacity: 0.55; }
+    .sg.io .seg-fill { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 4px, #6b5118 4px, #6b5118 8px); }
     .seg-label { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 6px; font-size: 0.6rem; color: var(--text); white-space: nowrap; overflow: hidden; }
-
-    .status { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-height: 46px; font-size: 0.85rem; line-height: 1.55; }
-    .status.idle { color: var(--text-dim); font-style: italic; }
 
     @media (max-width: 720px) {
       .board { grid-template-columns: 1fr; }
@@ -223,7 +223,6 @@ function mkTasks(): Task[] {
   `,
 })
 export class AsyncDetail implements OnDestroy {
-  readonly colors = COLORS;
 
   readonly running = signal(false);
   readonly blocking = signal(false);
@@ -244,6 +243,18 @@ export class AsyncDetail implements OnDestroy {
     this.simT() === 0 ? 0 : Math.round((this.busyT() / this.simT()) * 100),
   );
   /** el executor está preso en un sleep bloqueante */
+  taskCls(t: Task): string {
+    if (t.state === 'done') return 'ok';
+    if (t.state === 'running') return this.stuck() ? 'dead' : 'act';
+    return t.state === 'ready' ? 'want' : 'idle';
+  }
+  readonly execCls = computed(() =>
+    this.stuck() ? 'dead' : this.current() ? 'act' : this.allDone() ? 'ok' : 'idle',
+  );
+  readonly execLabel = computed(() =>
+    this.stuck() ? 'BLOQUEADO' : this.current() ? 'POLLEANDO' : this.allDone() ? 'TERMINÓ' : 'OCIOSO',
+  );
+
   readonly stuck = computed(() => {
     const c = this.current();
     return !!c && c.segs[c.segIdx]?.kind === 'io' && this.blocking() && c.id === 2 && c.state === 'running';
@@ -276,8 +287,8 @@ export class AsyncDetail implements OnDestroy {
     this.blocking.update((v) => !v);
     this.logEv(
       this.blocking()
-        ? '💀 Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.'
-        : '✅ <code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
+        ? 'Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.'
+        : '<code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
     );
   }
 
@@ -326,7 +337,7 @@ export class AsyncDetail implements OnDestroy {
           if (t.segIdx >= t.segs.length) {
             t.state = 'done';
             this.currentId.set(null);
-            this.logEv(`✔ <code>${t.name}</code> devolvió <code>Ready</code>: tarea completada.`);
+            this.logEv(`<code>${t.name}</code> devolvió <code>Ready</code>: tarea completada.`);
           } else if (t.segs[t.segIdx].kind === 'io' && !(this.blocking() && t.id === 2)) {
             t.state = 'pending';
             this.currentId.set(null);
@@ -349,7 +360,7 @@ export class AsyncDetail implements OnDestroy {
         t.segT = 0;
         t.state = 'ready';
         this.readyQueue.push(t.id);
-        this.logEv(`🔔 el I/O de <code>${t.name}</code> terminó: el <strong>waker</strong> la re-encola en la ready queue.`);
+        this.logEv(`El I/O de <code>${t.name}</code> terminó: el <strong>waker</strong> la re-encola en la ready queue.`);
       }
     }
 
@@ -358,7 +369,7 @@ export class AsyncDetail implements OnDestroy {
     if (done) {
       this.running.set(false);
       this.logEv(
-        `🏁 Las 3 tareas terminaron en <strong>${(this.simT() / 1000).toFixed(1)}s</strong> con UN hilo (ocupado el ${this.utilization()}% del tiempo). Secuencial hubieran sido ~${this.seqTotal()}s.`,
+        `Las 3 tareas terminaron en <strong>${(this.simT() / 1000).toFixed(1)}s</strong> con UN hilo (ocupado el ${this.utilization()}% del tiempo). Secuencial hubieran sido ~${this.seqTotal()}s.`,
       );
       return;
     }
