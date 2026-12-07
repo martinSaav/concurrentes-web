@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { InfoTip } from './components/info-tip';
 import { Search } from './components/search';
 import { I18n, Lang } from './i18n';
 
@@ -30,7 +31,7 @@ const EN: typeof ES = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Search],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Search, InfoTip],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

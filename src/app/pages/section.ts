@@ -74,7 +74,7 @@ import { Refs } from '../components/refs';
   ],
   template: `
     @if (section(); as sec) {
-      <div class="page" [style.--c]="sec.color">
+      <div class="page" [style.--c]="sec.color" [attr.data-scope]="sec.slug">
         <header class="sec-head">
           <div class="chip">{{ sec.tag }}</div>
           <h1><span class="icon">{{ sec.icon }}</span> {{ sec.title }}</h1>
