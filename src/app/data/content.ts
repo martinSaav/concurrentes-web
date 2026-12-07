@@ -94,7 +94,7 @@ export const SECTIONS: Section[] = [
 <p>Toda la materia se puede leer como el recorrido por <strong>cinco modelos</strong> para estructurar un programa concurrente. Elegir el modelo correcto para el problema es la decisión de diseño más importante:</p>
 <div class="tablewrap"><table>
 <tr><th>Modelo</th><th>Idea</th><th>Ideal para</th><th>Desventaja</th></tr>
-<tr><td>1 · Estado mutable compartido</td><td>Procesos comparten variables; se serializa el acceso con locks a las regiones que no pueden superponerse</td><td>Bases de datos en memoria, servidores multicliente que escriben la misma estructura, juegos en red</td><td>Hay que proteger cada acceso; los locks pueden ralentizar el sistema y traen carreras/deadlocks</td></tr>
+<tr><td>1 · Estado mutable compartido</td><td>Procesos comparten variables; se serializa el acceso con locks a las regiones que no pueden superponerse</td><td>Bases de datos en memoria, servidores multicliente que escriben la misma estructura, juegos en red</td><td>Hay que proteger cada acceso; los locks pueden ralentizar el sistema y traen race conditions/deadlocks</td></tr>
 <tr><td>2 · Fork-Join</td><td>La tarea se parte en subtareas <strong>independientes</strong> (fork), se resuelven en paralelo y se unen (join)</td><td>Cómputo científico, datos masivos, algoritmos recursivos (mergesort, búsqueda en grafos), procesamiento de imágenes</td><td>Requiere que las subtareas sean independientes: no aplica a todos los problemas</td></tr>
 <tr><td>3 · Canales / Mensajes</td><td>Vías de comunicación entre procesos: en vez de compartir memoria, se transmite información</td><td>Sistemas distribuidos, microservicios, pipelines de procesamiento, monitoreo de sensores</td><td>Complejidad en coordinar los mensajes</td></tr>
 <tr><td>4 · Asincrónico</td><td>Muchas tareas colaborativas en pocos threads; nadie bloquea al esperar I/O</td><td>Servidores web con miles de peticiones, apps que consumen APIs externas, cualquier cosa I/O-bound</td><td>Difícil de leer si se abusa de callbacks o promesas mal estructuradas</td></tr>
@@ -163,7 +163,7 @@ let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
       {
         title: 'Por qué Rust: ownership y "fearless concurrency"',
         html: `
-<p>La gran idea: las condiciones de carrera sobre datos (<strong>data races</strong>) necesitan (1) dos o más hilos accediendo al mismo dato, (2) al menos una escritura, (3) sin sincronización. El sistema de <strong>ownership</strong> de Rust hace que esa combinación <strong>no compile</strong>:</p>
+<p>La gran idea: las race conditions sobre datos (<strong>data races</strong>) necesitan (1) dos o más hilos accediendo al mismo dato, (2) al menos una escritura, (3) sin sincronización. El sistema de <strong>ownership</strong> de Rust hace que esa combinación <strong>no compile</strong>:</p>
 <ul>
 <li>O tenés <strong>una</strong> referencia mutable (<code>&amp;mut T</code>), <strong>o</strong> muchas inmutables (<code>&amp;T</code>) — nunca ambas.</li>
 <li><strong><code>Send</code></strong>: el tipo puede <strong>transferirse</strong> a otro hilo. <strong><code>Sync</code></strong>: puede <strong>compartirse por referencia</strong> (<code>&amp;T</code> es <code>Send</code>). Son marker traits que el compilador deriva y chequea.</li>
@@ -268,7 +268,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <tr><td><code>simd.rs</code></td><td>Intrinsics NEON de <code>std::arch::aarch64</code>: <code>vmulq_f32</code> (vertical) y <code>vaddvq_f32</code> (horizontal), 8 píxeles por iteración.</td></tr>
 <tr><td><code>wgpu.rs</code> + <code>wgpu.wgsl</code></td><td>GPU: un thread por píxel (tema siguiente). En <code>CUDA.ipynb</code>, lo mismo en CUDA.</td></tr>
 </table></div>
-<span class="warn">En <code>ryon.rs</code> cada task escribe una fila distinta de la imagen de salida: no hay carrera real, pero el compilador no puede probarlo. Por eso el ejemplo envuelve el puntero en un <code>SendPointer</code> con <code>unsafe impl Send/Sync</code> y escribe con <code>ptr::write_bytes</code>. Esa garantía de que las regiones no se pisan la está dando el programador, no Rust.</span>`,
+<span class="warn">En <code>ryon.rs</code> cada task escribe una fila distinta de la imagen de salida: no hay race condition real, pero el compilador no puede probarlo. Por eso el ejemplo envuelve el puntero en un <code>SendPointer</code> con <code>unsafe impl Send/Sync</code> y escribe con <code>ptr::write_bytes</code>. Esa garantía de que las regiones no se pisan la está dando el programador, no Rust.</span>`,
       },
       {
         title: 'GPU: throughput sobre latencia',
@@ -472,7 +472,7 @@ else
    S.L remove q
    q.state := ready</span></td></tr>
 </table></div>
-<p><strong>Ambas operaciones son atómicas</strong>: si dos procesos quieren ejecutarlas, una va a tener que esperar. Eso lo asegura el sistema operativo — acá no hay condición de carrera.</p>
+<p><strong>Ambas operaciones son atómicas</strong>: si dos procesos quieren ejecutarlas, una va a tener que esperar. Eso lo asegura el sistema operativo — acá no hay race condition.</p>
 <p><strong>Invariantes</strong> (condiciones que deben cumplirse <em>siempre</em>; sirven para probar que nunca se llega a un estado inválido):</p>
 <ul>
 <li><span class="formula">S.V ≥ 0</span> — nunca puede haber un número negativo de recursos.</li>
@@ -878,7 +878,7 @@ let received = rx.recv().unwrap();</span>
 <p>Se encolan los mensajes que se reciben; cada actor procesa su mailbox <strong>de forma secuencial</strong>. De esta manera <strong>evitan las secciones críticas</strong>: hay memoria local para cada actor que se va a mutar a partir del procesamiento secuencial de cada mensaje.</p>
 <ul>
 <li>Su estado interno es un <strong>mutex implícito</strong>: como solo pueden procesar un mensaje por vez, mientras maneja ese mensaje no puede procesar otro al mismo tiempo → no voy a poder tener dos cosas intentando mutar el estado interno al mismo tiempo.</li>
-<li>Los mensajes son estructuras simples <strong>inmutables</strong>: no hay condiciones de carrera entre los datos, no hay que poner locks entre los datos; una vez que el emisor tiene el mensaje que le va a enviar, el receptor no lo puede modificar.</li>
+<li>Los mensajes son estructuras simples <strong>inmutables</strong>: no hay race conditions entre los datos, no hay que poner locks entre los datos; una vez que el emisor tiene el mensaje que le va a enviar, el receptor no lo puede modificar.</li>
 <li>Los actores creados por otro son <strong>actores hijos</strong>, y el actual es su <strong>supervisor</strong>. <strong>No comparten memoria</strong> con otros actores.</li>
 </ul>
 <span class="tip">¿Por qué los actores no necesitan Mutex? Porque el estado es privado y el mailbox serializa el acceso: procesar de a un mensaje ES la exclusión mutua. El precio: todo pasa a ser asincrónico y hay que diseñar los mensajes.</span>`,

@@ -9,7 +9,7 @@ const ES = {
   titleHi: 'sin miedo',
   sub:
     'El resumen completo de la materia — de los hilos y locks a los sistemas distribuidos, en Rust — con ' +
-    '<strong>simulaciones interactivas</strong>: carreras de datos, semáforos, filósofos comensales, actores, ' +
+    '<strong>simulaciones interactivas</strong>: race conditions, semáforos, filósofos comensales, actores, ' +
     'elección de líder y two-phase commit.',
   all: 'Todas las secciones',
   topics: (n: number) => `${n} tema${n === 1 ? '' : 's'}`,
