@@ -8,6 +8,15 @@ interface Task {
   size: number; // >1 se subdivide; 1 se ejecuta y termina
 }
 
+type WState = 'idle' | 'act' | 'steal' | 'wait';
+
+/** tramo de la línea de tiempo de un worker: [a, b) ms en el mismo estado */
+interface Seg {
+  s: WState;
+  a: number;
+  b: number;
+}
+
 interface Worker {
   id: number;
   deque: Task[];
@@ -17,6 +26,10 @@ interface Worker {
   done: number;
   steals: number;
   blocked: number; // ms esperando el lock de la cola compartida
+  rest: number; // ms de pausa antes de buscar trabajo (para que se vea cada paso)
+  restS: WState; // estado que muestra durante la pausa
+  out: Task[]; // subtareas que espera dejar en la cola compartida (necesita el lock)
+  tl: Seg[];
 }
 
 interface Flying {
@@ -24,94 +37,146 @@ interface Flying {
   from: number;
   to: number;
   t: number;
+  k: number; // slot del que salió en el deque de la víctima (contando desde el fondo)
+}
+
+/** bloque dibujado: centro (x, y), ancho según el tamaño y progreso si se ejecuta */
+interface Block {
+  id: number;
+  size: number;
+  x: number;
+  y: number;
+  w: number;
+  p: number; // 0..1 mientras se ejecuta; -1 si espera en una cola
+  pop: boolean; // recién creada: entra con animación
 }
 
 const NW = 4;
+const START_SIZE = 5;
+const LEAVES = 2 ** (START_SIZE - 1);
+const FLIGHT_MS = 550;
+const LOCK_MS = 200; // cuánto retiene el lock quien entra a la cola compartida
+
+/* geometría del SVG: una columna por worker; en el celular, columnas más
+   angostas para que los cuatro entren sin scroll */
+interface Cols {
+  W: number; // ancho del viewBox
+  col: number; // ancho de cada columna
+  tube: number; // ancho del deque
+  tlw: number; // ancho de la línea de tiempo
+  b0: number; // ancho de un bloque = b0 + tamaño * bk
+  bk: number;
+}
+const WIDE: Cols = { W: 640, col: 160, tube: 100, tlw: 120, b0: 20, bk: 13 };
+const NARROW: Cols = { W: 420, col: 105, tube: 84, tlw: 90, b0: 16, bk: 12 };
+const NARROW_MQ = '(max-width: 720px)';
+const Q_TOP = 22;
+const Q_BOT = 186;
+const PITCH = 24;
+const MAXV = 6; // bloques visibles por deque
+/** centro del bloque k-ésimo contando desde el fondo del deque */
+const slotY = (k: number) => Q_BOT - 14 - k * PITCH;
+const SH_Y = 34; // fila de la cola compartida
+const SH_X0 = 72;
+
+interface Layout {
+  exec: number; // bloque en ejecución
+  hex: number; // centro del worker
+  done: number; // tareas terminadas
+  tl: number; // línea de tiempo
+  h: number; // alto del viewBox
+}
+const PER: Layout = { exec: 206, hex: 244, done: 288, tl: 310, h: 322 }; // con lugar para "ladrón"/"víctima"
+const SHR: Layout = { exec: 118, hex: 158, done: 192, tl: 214, h: 226 };
+
+/** relleno de cada bloque: más grande, más claro */
+const SIZE_FILL = ['#202a36', '#26323f', '#2c3a49', '#334354', '#3a4c5f'];
+
+function hexPts(cx: number, cy: number, r = 22): string {
+  return Array.from({ length: 6 }, (_, k) => {
+    const a = (Math.PI / 3) * k;
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+}
+
+const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 const ES = {
   ...COMMON_ES,
   title: 'Work stealing: cómo se reparten las tareas',
-  caption: 'El dueño saca del <strong>fondo</strong>; el ladrón roba del <strong>tope</strong>. Nunca se pisan.',
+  captionPer: 'El dueño saca del <strong>fondo</strong> de su deque; el ladrón roba del <strong>tope</strong>. Nunca se pisan.',
+  captionShared: 'Una sola cola protegida por un <strong>lock</strong>: para tomar una tarea hay que esperar turno.',
   whereTasks: 'Dónde viven las tareas',
   perWorker: 'Deque por worker',
   shared: 'Cola compartida',
-  sharedQueue: 'cola compartida',
-  lockFree: 'LOCK LIBRE',
-  empty: 'vacía',
-  waitsLock: 'ESPERA EL LOCK',
-  runs: 'EJECUTA',
-  noWork: 'SIN TRABAJO',
-  stealHere: '↑ roban de acá',
-  ownerHere: '↓ el dueño saca de acá',
-  dequeEmpty: 'deque vacío',
-  taskSize: 'tarea size',
-  done: 'hechas',
+  diagram: 'Cuatro workers con sus colas de tareas; los que se quedan sin trabajo les roban a los demás.',
+  thief: 'ladrón',
+  victim: 'víctima',
+  lgIdle: 'ocioso',
+  lgRun: 'ejecuta',
+  lgSteal: 'roba',
+  lgWait: 'espera el lock',
+  lgDone: 'tarea terminada',
+  lgSize: 'ancho = tamaño de la tarea',
+  lgTime: 'línea de tiempo',
+  tasksDone: 'tareas hechas',
+  elapsed: 'tiempo total',
   steals: 'robos',
-  waited: (s: string) => `esperó ${s}s`,
-  steal: 'robo',
-  tasksDone: 'tareas completadas',
-  contention: 'tiempo perdido en contención',
-  notePer:
-    'Cada worker usa <strong>su propio deque</strong>: saca del fondo, y los ladrones roban del tope. Como uno saca por delante y otro por atrás, <strong>no compiten</strong> → casi no hace falta sincronizar.',
-  noteShared:
-    'Con una <strong>única cola compartida</strong>, cada worker que quiere agregar o tomar una tarea <strong>debe lockearla</strong>: los demás esperan su turno. Mirá crecer el tiempo de contención.',
-  idle: 'Arranca con <strong>todo el trabajo en W1</strong> (como un fork-join recién lanzado). Los demás están ociosos: mirá cómo se lo reparten solos.',
-  setPer: 'Deque por worker: cada uno trabaja en el suyo y roba solo cuando se queda sin nada.',
-  setShared: 'Cola compartida: una sola cola para los 4, protegida por un lock. Funciona… pero todos hacen fila.',
+  contention: 'espera por el lock',
+  idlePer: 'Todo el trabajo arranca en <strong>W1</strong>, como un fork-join recién lanzado. Dale play.',
+  idleShared: 'Todo el trabajo arranca en la <strong>cola compartida</strong>. Dale play.',
+  runPer: 'W1 trabaja; los demás no tienen nada en su deque y salen a <strong>robar</strong>.',
+  runShared: 'Para sacar <strong>o dejar</strong> una tarea hay que tomar el lock: las líneas punteadas son los que esperan.',
   stole: (w: number, v: number) =>
-    `<strong>W${w}</strong> se quedó sin trabajo y le roba una tarea del <strong>tope</strong> del deque de W${v}. ` +
-    `El dueño sigue sacando del fondo, así que <strong>no se pisan</strong>.`,
+    `<strong>W${w}</strong> se quedó sin trabajo: le roba a <strong>W${v}</strong> la tarea del tope, la más grande.`,
   finishedPer: (n: number, steals: number) =>
-    `Terminaron las <strong>${n}</strong> tareas hoja. Se hicieron <strong>${steals} robos</strong> para balancear la carga, y la sincronización fue mínima.`,
+    `Listo: <strong>${n}</strong> tareas con <strong>${steals} robos</strong>, y casi sin sincronizar.`,
   finishedShared: (n: number, s: string) =>
-    `Terminaron las <strong>${n}</strong> tareas hoja. Se perdieron <strong>${s}s</strong> esperando el lock de la cola compartida.`,
+    `Listo: <strong>${n}</strong> tareas, pero se perdieron <strong>${s}s</strong> esperando el lock.`,
 };
 
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'Work stealing: how tasks get shared out',
-  caption: 'The owner takes from the <strong>bottom</strong>; the thief steals from the <strong>top</strong>. They never collide.',
+  captionPer: 'The owner takes from the <strong>bottom</strong> of its deque; the thief steals from the <strong>top</strong>. They never collide.',
+  captionShared: 'A single queue guarded by a <strong>lock</strong>: taking a task means waiting your turn.',
   whereTasks: 'Where tasks live',
   perWorker: 'Deque per worker',
   shared: 'Shared queue',
-  sharedQueue: 'shared queue',
-  lockFree: 'LOCK FREE',
-  empty: 'empty',
-  waitsLock: 'WAITS FOR THE LOCK',
-  runs: 'RUNNING',
-  noWork: 'NO WORK',
-  stealHere: '↑ thieves steal here',
-  ownerHere: '↓ the owner takes here',
-  dequeEmpty: 'empty deque',
-  taskSize: 'task size',
-  done: 'done',
+  diagram: 'Four workers with their task queues; the ones that run out of work steal from the others.',
+  thief: 'thief',
+  victim: 'victim',
+  lgIdle: 'idle',
+  lgRun: 'running',
+  lgSteal: 'stealing',
+  lgWait: 'waits for the lock',
+  lgDone: 'task done',
+  lgSize: 'width = task size',
+  lgTime: 'timeline',
+  tasksDone: 'tasks done',
+  elapsed: 'total time',
   steals: 'steals',
-  waited: (s) => `waited ${s}s`,
-  steal: 'steal',
-  tasksDone: 'tasks completed',
-  contention: 'time lost to contention',
-  notePer:
-    'Each worker uses <strong>its own deque</strong>: it takes from the bottom, and thieves steal from the top. Since one takes from the front and the other from the back, <strong>they don\'t compete</strong> → almost no synchronization is needed.',
-  noteShared:
-    'With a <strong>single shared queue</strong>, every worker that wants to add or take a task <strong>has to lock it</strong>: the others wait their turn. Watch the contention time grow.',
-  idle: 'It starts with <strong>all the work in W1</strong> (like a freshly launched fork-join). The others are idle: watch them share it out on their own.',
-  setPer: 'Deque per worker: each one works on its own and only steals when it runs out.',
-  setShared: 'Shared queue: a single queue for all 4, protected by a lock. It works… but everyone stands in line.',
+  contention: 'lock wait',
+  idlePer: 'All the work starts in <strong>W1</strong>, like a freshly launched fork-join. Press play.',
+  idleShared: 'All the work starts in the <strong>shared queue</strong>. Press play.',
+  runPer: 'W1 works; the others have nothing in their deques and go out to <strong>steal</strong>.',
+  runShared: 'Taking <strong>or adding</strong> a task requires the lock: the dashed lines are the workers waiting for it.',
   stole: (w, v) =>
-    `<strong>W${w}</strong> ran out of work and steals a task from the <strong>top</strong> of W${v}'s deque. ` +
-    `The owner keeps taking from the bottom, so <strong>they don't collide</strong>.`,
+    `<strong>W${w}</strong> ran out of work: it steals the task on top of <strong>W${v}</strong>'s deque, the biggest one.`,
   finishedPer: (n, steals) =>
-    `All <strong>${n}</strong> leaf tasks are done. It took <strong>${steals} steals</strong> to balance the load, and synchronization was minimal.`,
+    `Done: <strong>${n}</strong> tasks with <strong>${steals} steals</strong>, and almost no synchronization.`,
   finishedShared: (n, s) =>
-    `All <strong>${n}</strong> leaf tasks are done. <strong>${s}s</strong> were lost waiting for the shared queue's lock.`,
+    `Done: <strong>${n}</strong> tasks, but <strong>${s}s</strong> were lost waiting for the lock.`,
 };
 
 type Text = typeof ES;
 
 /**
- * Work stealing: cada worker tiene su deque; saca del FONDO y roba del
- * TOPE de otro (por eso no hay conflicto con el dueño). Toggle a "cola
- * compartida única" para ver la contención que justifica el diseño.
+ * Work stealing dibujado: cada worker tiene su deque (una columna); saca
+ * del FONDO y, si se queda sin nada, roba del TOPE de otro (el robo vuela
+ * en arco). Toggle a "cola compartida única" con lock para ver la
+ * contención que justifica el diseño. Debajo de cada worker, sus tareas
+ * terminadas y su línea de tiempo (ejecuta / roba o espera / ocioso).
  */
 @Component({
   selector: 'app-workstealing-detail',
@@ -122,7 +187,7 @@ type Text = typeof ES;
       <div class="head">
         <div class="titles">
           <div class="title">{{ t().title }}</div>
-          <div class="caption" [innerHTML]="t().caption"></div>
+          <div class="caption" [innerHTML]="perWorker() ? t().captionPer : t().captionShared"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
@@ -136,135 +201,160 @@ type Text = typeof ES;
         </div>
       </div>
 
-      <div class="board">
-        <!-- cola compartida (modo alternativo) -->
-        @if (!perWorker()) {
-          <div class="shared">
-            <div class="sh-head">
-              {{ t().sharedQueue }} ({{ shared().length }})
-              @if (lockOwner() !== null) {
-                <span class="chip act">LOCK: W{{ lockOwner()! + 1 }}</span>
-              } @else {
-                <span class="chip">{{ t().lockFree }}</span>
-              }
-            </div>
-            <div class="sh-body">
-              @for (tk of shared().slice(0, 14); track tk.id) {
-                <span class="task sm">{{ tk.size }}</span>
-              }
-              @if (shared().length > 14) { <span class="more">+{{ shared().length - 14 }}</span> }
-              @if (shared().length === 0) { <span class="empty">{{ t().empty }}</span> }
-            </div>
-          </div>
-        }
+      <div class="stage">
+        <div class="svgw">
+          <svg [attr.viewBox]="'0 0 ' + C().W + ' ' + L().h" role="img" [attr.aria-label]="t().diagram">
+            <defs>
+              <marker id="ws-arrow" orient="auto" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="6" refY="4">
+                <path d="M0 0 L8 4 L0 8 Z" fill="#e0a43a" />
+              </marker>
+            </defs>
 
-        <div class="workers">
-          @for (w of workers(); track w.id) {
-            <div class="worker" [attr.data-st]="isBlocked(w) ? 'want' : w.current ? 'act' : 'idle'">
-              <div class="w-head">
-                <span class="wn">W{{ w.id + 1 }}</span>
-                @if (isBlocked(w)) { <span class="chip want">{{ t().waitsLock }}</span> }
-                @else if (w.current) { <span class="chip act">{{ t().runs }}</span> }
-                @else { <span class="chip">{{ t().noWork }}</span> }
-              </div>
-
-              @if (perWorker()) {
-                <div class="deque">
-                  <div class="dq-label top">{{ t().stealHere }}</div>
-                  <div class="dq-body">
-                    @for (tk of w.deque; track tk.id; let i = $index) {
-                      <span class="task" [class.tp]="i === 0" [class.bt]="i === w.deque.length - 1">{{ tk.size }}</span>
-                    }
-                    @if (w.deque.length === 0) { <span class="empty">{{ t().dequeEmpty }}</span> }
-                  </div>
-                  <div class="dq-label bot">{{ t().ownerHere }}</div>
-                </div>
+            @if (perWorker()) {
+              @for (g of geo(); track $index) {
+                <rect class="tube" [attr.x]="g.cx - C().tube / 2" [attr.y]="qTop" [attr.width]="C().tube" [attr.height]="qBot - qTop" rx="10" />
+                <line class="wire" [attr.x1]="g.cx" [attr.y1]="qBot" [attr.x2]="g.cx" [attr.y2]="L().hex - 19" />
               }
+            } @else {
+              <rect class="tube" x="64" y="16" [attr.width]="C().W - 88" height="36" rx="8" />
+              @for (g of geo(); track $index) {
+                <line class="lk-line" [attr.data-st]="lockLine($index)" x1="36" y1="46" [attr.x2]="g.cx" [attr.y2]="L().exec - 14" />
+              }
+              <g class="lock" [class.held]="lockOwner() !== null">
+                <path d="M30 31 v-5 a6 6 0 0 1 12 0 v5" />
+                <rect x="26" y="30" width="20" height="16" rx="3" />
+              </g>
+              @if (sharedRow().more; as m) { <text class="more" [attr.x]="C().W - 40" y="38">+{{ m }}</text> }
+            }
 
-              <div class="exec">
-                @if (w.current) {
-                  <div class="ex-task">{{ t().taskSize }} {{ w.current.size }}</div>
-                  <div class="bar-track"><div class="bar" [style.width.%]="(w.t / w.dur) * 100"></div></div>
-                } @else {
-                  <div class="ex-idle">—</div>
+            @for (w of workers(); track w.id; let i = $index) {
+              <g class="wk" [attr.data-st]="states()[i]">
+                <polygon class="hx" [attr.points]="geo()[i].hex" />
+                <text class="hx-t" [attr.x]="geo()[i].cx" [attr.y]="L().hex + 4">W{{ i + 1 }}</text>
+                @if (roles()[i]; as r) {
+                  <text class="role" [class.thief]="r === 'thief'" [attr.x]="geo()[i].cx" [attr.y]="L().hex + 35">
+                    {{ r === 'thief' ? t().thief : t().victim }}
+                  </text>
                 }
-              </div>
+                @for (d of dots()[i]; track d) {
+                  <rect class="dot" [attr.x]="geo()[i].cx - 35 + (d % 8) * 9" [attr.y]="L().done + (d >= 8 ? 9 : 0)" width="7" height="7" rx="1.5" />
+                }
+                <rect class="track" [attr.x]="geo()[i].cx - C().tlw / 2" [attr.y]="L().tl" [attr.width]="C().tlw" height="6" rx="3" />
+                @for (s of tl()[i]; track $index) {
+                  <rect class="sg" [attr.data-s]="s.s" [attr.x]="s.x" [attr.y]="L().tl" [attr.width]="s.w" height="6" />
+                }
+              </g>
+            }
 
-              <div class="w-stats">
-                <span>{{ t().done }} {{ w.done }}</span>
-                @if (perWorker()) { <span>{{ t().steals }} {{ w.steals }}</span> }
-                @if (!perWorker() && w.blocked > 0) { <span class="wait-t">{{ t().waited((w.blocked / 1000).toFixed(1)) }}</span> }
-              </div>
-            </div>
-          }
+            @for (b of blocks(); track b.id) {
+              <g class="blk" [style.transform]="tr(b.x, b.y)">
+                <g [class.pop]="b.pop">
+                  <rect class="bb" [class.run]="b.p >= 0" [attr.fill]="fill(b.size)" [attr.x]="-b.w / 2" y="-10" [attr.width]="b.w" height="20" rx="3" />
+                  @if (b.p >= 0) { <rect class="bp" [attr.x]="-b.w / 2" y="-10" [attr.width]="b.w * b.p" height="20" rx="3" /> }
+                  <text class="bn" y="4">{{ b.size }}</text>
+                </g>
+              </g>
+            }
+            @for (m of more(); track $index) {
+              @if (m) { <text class="more" [attr.x]="geo()[$index].cx" [attr.y]="slotTop + 4">+{{ m }}</text> }
+            }
+
+            @for (f of flights(); track f.id) {
+              <path class="arc" [attr.d]="f.d" marker-end="url(#ws-arrow)" />
+              <g class="blk fly" [style.transform]="tr(f.x, f.y)">
+                <rect class="bb steal" [attr.fill]="fill(f.size)" [attr.x]="-f.w / 2" y="-10" [attr.width]="f.w" height="20" rx="3" />
+                <text class="bn" y="4">{{ f.size }}</text>
+              </g>
+            }
+          </svg>
         </div>
 
-        <!-- tarea robada en vuelo -->
-        @if (flying(); as f) {
-          <div class="fly" [style.left.%]="flyX(f)" [style.top.%]="flyY(f)">{{ t().steal }} · {{ f.task.size }}</div>
-        }
+        <div class="lg">
+          <span><i class="sw idle"></i>{{ t().lgIdle }}</span>
+          <span><i class="sw act"></i>{{ t().lgRun }}</span>
+          <span><i class="sw wait"></i>{{ perWorker() ? t().lgSteal : t().lgWait }}</span>
+          <span><i class="sw ok"></i>{{ t().lgDone }}</span>
+          <span><i class="sw sz"></i>{{ t().lgSize }}</span>
+          <span><i class="sw tl"></i>{{ t().lgTime }}</span>
+        </div>
       </div>
 
       <div class="mets">
-        <div class="met"><span class="m-label">{{ t().tasksDone }}</span><span class="m-val">{{ totalDone() }}</span></div>
-        <div class="met"><span class="m-label">{{ t().steals }}</span><span class="m-val">{{ totalSteals() }}</span></div>
-        <div class="met" [class.bad]="totalBlocked() > 0">
-          <span class="m-label">{{ t().contention }}</span>
-          <span class="m-val">{{ (totalBlocked() / 1000).toFixed(1) }}s</span>
+        <div class="stat"><div class="s-k">{{ t().tasksDone }}</div><div class="s-v">{{ totalDone() }}/{{ leaves }}</div></div>
+        <div class="stat"><div class="s-k">{{ t().elapsed }}</div><div class="s-v">{{ (clock() / 1000).toFixed(1) }}s</div></div>
+        <div class="stat"><div class="s-k">{{ t().steals }}</div><div class="s-v">{{ totalSteals() }}</div></div>
+        <div class="stat" [class.bad]="totalBlocked() > 0">
+          <div class="s-k">{{ t().contention }}</div>
+          <div class="s-v">{{ (totalBlocked() / 1000).toFixed(1) }}s</div>
         </div>
-        <div class="met-note" [innerHTML]="note()"></div>
       </div>
 
-      <div class="status" [class.idle]="!msg()">
-        <span [innerHTML]="statusMsg()"></span>
-      </div>
+      <div class="st-line" [innerHTML]="statusMsg()"></div>
     </div>
   `,
   styles: `
-    .board { position: relative; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; padding: 12px; }
-    .shared { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; }
-    .sh-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: var(--text-dim); font-weight: 700; margin-bottom: 6px; }
-    .sh-body { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; min-height: 22px; }
+    .svgw svg { display: block; width: 100%; height: auto; }
+    .tube { fill: #0f141b; stroke: var(--w-line); }
+    .wire { stroke: var(--st-idle-line); stroke-width: 1.5; }
+    .lk-line { stroke: var(--st-idle-line); }
+    .lk-line[data-st='act'] { stroke: var(--st-act); stroke-width: 2; }
+    .lk-line[data-st='wait'] { stroke: var(--st-wait); stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .lock { fill: none; stroke: var(--st-idle); stroke-width: 2; transition: stroke 0.15s; }
+    .lock rect { fill: var(--w-card); }
+    .lock.held { stroke: var(--st-act); }
+    .lock.held rect { fill: var(--st-act-bg); }
 
-    .workers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .worker { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.2s; }
-    .worker[data-st='act'] { border-color: var(--st-act); }
-    .worker[data-st='want'] { border-color: var(--st-wait); border-style: dashed; }
-    .w-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
-    .wn { font-weight: 800; font-size: 0.8rem; color: #fff; }
+    .hx { fill: var(--w-card); stroke: var(--st-idle); stroke-width: 1.5; transition: fill 0.2s, stroke 0.2s; }
+    .wk[data-st='act'] .hx { fill: var(--st-act-bg); stroke: var(--st-act); }
+    .wk[data-st='steal'] .hx, .wk[data-st='wait'] .hx { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-dasharray: 4 3; }
+    .hx-t { fill: #e6edf3; font-size: 12px; font-weight: 800; text-anchor: middle; }
+    .role { fill: var(--text-dim); font-size: 11px; font-weight: 700; text-anchor: middle; }
+    .role.thief { fill: var(--st-wait-fg); }
+    .dot { fill: var(--st-ok); animation: ws-pop 0.3s ease-out; transform-box: fill-box; transform-origin: center; }
+    .track { fill: #0d1117; stroke: var(--w-line); stroke-width: 0.5; }
+    .sg { fill: var(--st-act); }
+    .sg[data-s='steal'], .sg[data-s='wait'] { fill: var(--st-wait); }
 
-    .deque { background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 6px; padding: 4px; }
-    .dq-label { font-size: 0.56rem; color: var(--st-idle); text-align: center; }
-    .dq-body { display: flex; flex-direction: column; gap: 2px; align-items: center; padding: 3px 0; min-height: 42px; justify-content: center; }
-    .task { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 15px; padding: 0 4px; background: var(--w-card); border: 1px solid var(--st-idle-line); border-radius: 3px; font-size: 0.6rem; font-family: Consolas, monospace; color: var(--text); }
-    .task.sm { height: 14px; }
-    /* tope (de donde roban) punteado; fondo (de donde saca el dueño) sólido y claro */
-    .task.tp { border-style: dashed; border-color: var(--st-idle); }
-    .task.bt { border-color: #e6edf3; }
-    .empty { font-size: 0.6rem; color: var(--st-idle); font-style: italic; }
-    .more { font-size: 0.6rem; color: var(--text-dim); font-family: Consolas, monospace; }
+    .blk { transition: transform 0.32s ease; }
+    .blk.fly { transition: none; }
+    .pop { animation: ws-pop 0.3s ease-out; transform-box: fill-box; transform-origin: center; }
+    .bb { stroke: #5a6b80; }
+    .bb.run { stroke: var(--st-act); }
+    .bb.steal { stroke: var(--st-wait); stroke-width: 1.5; }
+    .bp { fill: var(--st-act); opacity: 0.55; }
+    .bn { fill: #d5dde6; font: 700 11px Consolas, monospace; text-anchor: middle; pointer-events: none; }
+    .more { fill: var(--text-dim); font: 700 10px Consolas, monospace; text-anchor: middle; }
+    .arc { fill: none; stroke: var(--st-wait); stroke-width: 1.5; stroke-dasharray: 5 4; animation: ws-march 0.6s linear infinite; }
+    @keyframes ws-pop { from { opacity: 0; transform: scale(0.5); } }
+    @keyframes ws-march { to { stroke-dashoffset: -9; } }
 
-    .exec { min-height: 26px; }
-    .ex-task { font-size: 0.62rem; color: var(--text); margin-bottom: 3px; }
-    .ex-idle { font-size: 0.62rem; color: var(--st-idle); }
-    .bar-track { height: 5px; background: var(--w-stage); border-radius: 3px; overflow: hidden; }
-    .bar { height: 100%; background: var(--st-act); }
-    .w-stats { display: flex; gap: 8px; font-size: 0.62rem; color: var(--text-dim); font-family: Consolas, monospace; flex-wrap: wrap; }
+    .lg { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 8px; font-size: 0.72rem; color: var(--text-dim); }
+    .lg span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { display: inline-block; width: 11px; height: 11px; border: 1.5px solid; border-radius: 3px; }
+    .sw.idle { border-color: var(--st-idle); background: var(--w-card); }
+    .sw.act { border-color: var(--st-act); background: var(--st-act-bg); }
+    .sw.wait { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .sw.ok { border-color: var(--st-ok); background: var(--st-ok); }
+    .sw.sz { width: 24px; border: 1px solid #5a6b80; background: #2c3a49; }
+    .sw.tl { width: 24px; height: 6px; border: none; background: linear-gradient(90deg, var(--st-act) 55%, var(--st-wait) 55% 75%, #0d1117 75%); }
 
-    .fly { position: absolute; transform: translate(-50%, -50%); background: var(--st-act-bg); border: 1.5px solid var(--st-act); color: var(--st-act-fg); border-radius: 6px; padding: 2px 8px; font-size: 0.66rem; font-weight: 700; font-family: Consolas, monospace; z-index: 3; }
+    .mets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .mets .stat { flex: 1; min-width: 110px; }
+    .s-v { font: 800 1.05rem Consolas, monospace; color: var(--text); }
+    .stat.bad { border-color: var(--st-wait); }
+    .stat.bad .s-v { color: var(--st-wait-fg); }
+    .st-line { margin-top: 10px; min-height: 2.8em; font-size: 0.86rem; line-height: 1.5; color: var(--text-dim); }
+    .st-line strong { color: var(--text); }
 
-    .mets { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: stretch; }
-    .met { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 7px 13px; display: flex; flex-direction: column; }
-    .met.bad { border-color: var(--st-wait); }
-    .met.bad .m-val { color: var(--st-wait-fg); }
-    .m-label { font-size: 0.64rem; color: var(--text-dim); }
-    .m-val { font-family: Consolas, monospace; font-weight: 800; font-size: 1.05rem; color: var(--text); }
-    .met-note { flex: 1; min-width: 220px; font-size: 0.74rem; color: var(--text-dim); line-height: 1.5; align-self: center; }
-    .met-note strong { color: var(--text); }
-    .wait-t { color: var(--st-wait-fg); }
-
+    /* en el celular el viewBox es más angosto pero igual se achica: textos un poco más grandes */
     @media (max-width: 720px) {
-      .workers { grid-template-columns: repeat(2, 1fr); }
+      .hx-t { font-size: 15px; }
+      .role, .bn { font-size: 13px; }
+      .more { font-size: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .blk, .hx, .lock { transition: none; }
+      .pop, .dot, .arc { animation: none; }
     }
   `,
 })
@@ -274,25 +364,139 @@ export class WorkstealingDetail implements OnDestroy {
   readonly workers = signal<Worker[]>(this.fresh());
   readonly shared = signal<Task[]>([]);
   readonly lockOwner = signal<number | null>(null);
-  readonly flying = signal<Flying | null>(null);
+  /** robos en curso (varios ladrones pueden robar a la vez, uno por ladrón) */
+  readonly flying = signal<Flying[]>([]);
   readonly t = injectText(ES, EN);
   /** mensaje del momento, armado con los textos del idioma actual */
   readonly msg = signal<((t: Text) => string) | null>(null);
 
+  readonly leaves = LEAVES;
+  readonly qTop = Q_TOP;
+  readonly qBot = Q_BOT;
+  readonly slotTop = slotY(MAXV - 1);
+
+  private readonly mq = matchMedia(NARROW_MQ);
+  private readonly narrow = signal(this.mq.matches);
+  private readonly onMq = (e: MediaQueryListEvent) => this.narrow.set(e.matches);
+
+  readonly C = computed(() => (this.narrow() ? NARROW : WIDE));
+  readonly L = computed(() => (this.perWorker() ? PER : SHR));
+  readonly geo = computed(() => {
+    const L = this.L();
+    return Array.from({ length: NW }, (_, i) => ({ cx: this.cx(i), hex: hexPts(this.cx(i), L.hex) }));
+  });
+
   readonly statusMsg = computed(() => {
     const t = this.t();
     const m = this.msg();
-    return m ? m(t) : t.idle;
+    return m ? m(t) : this.perWorker() ? t.idlePer : t.idleShared;
   });
 
   readonly totalDone = computed(() => this.workers().reduce((a, w) => a + w.done, 0));
   readonly totalSteals = computed(() => this.workers().reduce((a, w) => a + w.steals, 0));
   readonly totalBlocked = computed(() => this.workers().reduce((a, w) => a + w.blocked, 0));
 
+  readonly states = computed<WState[]>(() => this.workers().map((w) => this.stateOf(w)));
+
+  readonly roles = computed(() => {
+    const r: ('thief' | 'victim' | null)[] = Array(NW).fill(null);
+    for (const f of this.flying()) {
+      r[f.to] = 'thief';
+      r[f.from] = 'victim';
+    }
+    return r;
+  });
+
+  readonly dots = computed(() => this.workers().map((w) => Array.from({ length: w.done }, (_, k) => k)));
+
+  /** tramos de la línea de tiempo en coordenadas del SVG (lo ocioso es el fondo) */
+  readonly tl = computed(() => {
+    const ws = this.workers();
+    const T = Math.max(this.clock(), 4000);
+    const tw = this.C().tlw;
+    return ws.map((w) => {
+      const x0 = this.cx(w.id) - tw / 2;
+      return w.tl
+        .filter((s) => s.s !== 'idle')
+        .map((s) => ({ s: s.s, x: x0 + (s.a / T) * tw, w: Math.max(0.6, ((s.b - s.a) / T) * tw) }));
+    });
+  });
+
+  /** cola compartida: bloques en fila desde la cabeza (al lado del lock) */
+  readonly sharedRow = computed(() => {
+    const items: Block[] = [];
+    const q = this.shared();
+    const max = this.C().W - 50; // deja lugar para el "+n"
+    let x = SH_X0;
+    for (const tk of q) {
+      const w = this.bw(tk.size);
+      if (x + w > max) break;
+      items.push(this.block(tk, x + w / 2, SH_Y, -1));
+      x += w + 4;
+    }
+    return { items, more: q.length - items.length };
+  });
+
+  /** cuántos bloques no entran en cada deque (se muestran como "+n" arriba) */
+  readonly more = computed(() =>
+    this.workers().map((w) => (this.perWorker() && w.deque.length > MAXV ? w.deque.length - (MAXV - 1) : 0)),
+  );
+
+  /**
+   * Todos los bloques en un solo @for ordenado por id: el mismo elemento
+   * pasa de la cola al slot de ejecución y la transición CSS lo desliza.
+   */
+  readonly blocks = computed<Block[]>(() => {
+    const per = this.perWorker();
+    const L = this.L();
+    const out: Block[] = [];
+    for (const w of this.workers()) {
+      const cx = this.cx(w.id);
+      if (w.current) out.push(this.block(w.current, cx, L.exec, Math.min(1, w.t / w.dur)));
+      // las dos mitades esperando el lock para entrar a la cola compartida
+      w.out.forEach((tk, j) => out.push(this.block(tk, cx + (j ? 1 : -1) * (this.bw(tk.size) / 2 + 2), L.exec, -1)));
+      if (per) {
+        const n = w.deque.length;
+        const vis = n > MAXV ? MAXV - 1 : n;
+        for (let i = n - vis; i < n; i++) out.push(this.block(w.deque[i], cx, slotY(n - 1 - i), -1));
+      }
+    }
+    if (!per) out.push(...this.sharedRow().items);
+    return out.sort((a, b) => a.id - b.id);
+  });
+
+  /** robos en vuelo: arco de la víctima (tope) al fondo del deque del ladrón */
+  readonly flights = computed(() =>
+    this.flying().map((f) => {
+      const x0 = this.cx(f.from);
+      const y0 = slotY(f.k);
+      const x1 = this.cx(f.to);
+      const y1 = slotY(0);
+      const cx = (x0 + x1) / 2;
+      const cy = (48 - y0 - y1) / 2; // el arco culmina en y = 12
+      const u = ease(f.t);
+      const a = (1 - u) * (1 - u);
+      const b = 2 * (1 - u) * u;
+      const c = u * u;
+      return {
+        id: f.task.id,
+        d: `M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}`,
+        x: a * x0 + b * cx + c * x1,
+        y: a * y0 + b * cy + c * y1,
+        size: f.task.size,
+        w: this.bw(f.task.size),
+      };
+    }),
+  );
+
   private seq = 100;
   private rafId = 0;
   private lastTs = 0;
   private lockTimer = 0;
+  /** ms simulados desde el arranque (sin contar pausas) */
+  readonly clock = signal(0);
+  /** tareas que llegaron volando: ya se vieron, no entran con animación */
+  private readonly landed = new Set<number>();
 
   private fresh(): Worker[] {
     const ws: Worker[] = Array.from({ length: NW }, (_, id) => ({
@@ -304,26 +508,67 @@ export class WorkstealingDetail implements OnDestroy {
       done: 0,
       steals: 0,
       blocked: 0,
+      rest: 0,
+      restS: 'idle',
+      out: [],
+      tl: [],
     }));
     // con deques, todo el trabajo arranca en W1 (fork-join recién lanzado);
     // con cola compartida, la tarea inicial vive en la cola global
-    if (this.perWorker()) ws[0].deque.push({ id: 1, size: 5 });
+    if (this.perWorker()) ws[0].deque.push({ id: 1, size: START_SIZE });
     return ws;
   }
 
-  isBlocked(w: Worker): boolean {
-    return !this.perWorker() && !w.current && this.lockOwner() !== null && this.lockOwner() !== w.id;
+  constructor() {
+    this.mq.addEventListener('change', this.onMq);
   }
 
-  note(): string {
-    return this.perWorker() ? this.t().notePer : this.t().noteShared;
+  /** centro de la columna del worker i */
+  private cx(i: number): number {
+    const c = this.C();
+    return c.col / 2 + i * c.col;
+  }
+
+  /** ancho de un bloque: proporcional al tamaño de la tarea */
+  private bw(size: number): number {
+    const c = this.C();
+    return c.b0 + size * c.bk;
+  }
+
+  private block(tk: Task, x: number, y: number, p: number): Block {
+    return { id: tk.id, size: tk.size, x, y, w: this.bw(tk.size), p, pop: !this.landed.has(tk.id) };
+  }
+
+  tr(x: number, y: number): string {
+    return `translate(${x}px, ${y}px)`;
+  }
+
+  fill(size: number): string {
+    return SIZE_FILL[Math.min(size, SIZE_FILL.length) - 1];
+  }
+
+  private isBlocked(w: Worker): boolean {
+    const o = this.lockOwner();
+    const wants = w.out.length > 0 || this.shared().length > 0;
+    return !this.perWorker() && !w.current && wants && o !== null && o !== w.id;
+  }
+
+  private stateOf(w: Worker): WState {
+    if (w.current) return 'act';
+    if (w.rest > 0) return w.restS;
+    if (this.perWorker()) return this.flying().some((f) => f.to === w.id) ? 'steal' : 'idle';
+    return this.isBlocked(w) ? 'wait' : 'idle';
+  }
+
+  lockLine(i: number): string {
+    if (this.lockOwner() === i) return 'act';
+    return this.states()[i] === 'wait' ? 'wait' : '';
   }
 
   setMode(v: boolean): void {
     if (this.perWorker() === v) return;
     this.perWorker.set(v);
     this.reset();
-    this.msg.set((t) => (v ? t.setPer : t.setShared));
   }
 
   toggleRun(): void {
@@ -331,48 +576,51 @@ export class WorkstealingDetail implements OnDestroy {
       this.running.set(false);
       cancelAnimationFrame(this.rafId);
     } else {
+      if (this.totalDone() === LEAVES) this.reset();
+      if (!this.msg()) this.msg.set((t) => (this.perWorker() ? t.runPer : t.runShared));
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
   }
 
-  /* posición aproximada de cada worker para animar el robo (en % del board) */
-  private wx(id: number): number {
-    return 12.5 + id * 25;
-  }
-  flyX(f: Flying): number {
-    return this.wx(f.from) + (this.wx(f.to) - this.wx(f.from)) * f.t;
-  }
-  flyY(f: Flying): number {
-    return this.perWorker() ? 45 : 60;
-  }
-
   private readonly tick = (now: number): void => {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
-    const ws = this.workers().map((w) => ({ ...w, deque: [...w.deque] }));
+    const per = this.perWorker();
+    const ws = this.workers().map((w) => ({ ...w, deque: [...w.deque], out: [...w.out], tl: [...w.tl] }));
 
-    // tarea en vuelo (robo)
-    const f = this.flying();
-    if (f) {
-      const nt = f.t + dt / 450;
+    // tareas en vuelo (robos): cada una aterriza en el fondo del deque de su ladrón
+    const flying: Flying[] = [];
+    for (const f of this.flying()) {
+      const nt = f.t + dt / FLIGHT_MS;
       if (nt >= 1) {
-        ws[f.to].deque.push(f.task);
-        this.flying.set(null);
+        const thief = ws[f.to];
+        thief.deque.push(f.task);
+        thief.rest = 120;
+        thief.restS = 'steal';
+        this.landed.add(f.task.id);
       } else {
-        this.flying.set({ ...f, t: nt });
+        flying.push({ ...f, t: nt });
       }
     }
+    this.flying.set(flying);
 
     // el lock de la cola compartida se libera solo
-    if (!this.perWorker() && this.lockOwner() !== null) {
+    if (!per && this.lockOwner() !== null) {
       this.lockTimer -= dt;
       if (this.lockTimer <= 0) this.lockOwner.set(null);
     }
 
     for (const w of ws) {
+      // al terminar la pausa sigue en el mismo tick: así saca su tarea antes
+      // de que otro worker la vea disponible para robar
+      if (w.rest > 0) {
+        w.rest -= dt;
+        if (w.rest > 0) continue;
+      }
+
       // ejecutar la tarea actual
       if (w.current) {
         w.t += dt;
@@ -383,10 +631,12 @@ export class WorkstealingDetail implements OnDestroy {
             // fork: dos subtareas al fondo de su propio deque (o a la cola compartida)
             const a = { id: this.seq++, size: task.size - 1 };
             const b = { id: this.seq++, size: task.size - 1 };
-            if (this.perWorker()) {
+            if (per) {
               w.deque.push(a, b);
+              w.rest = 120; // que se vean las dos mitades antes de sacar una
+              w.restS = 'act';
             } else {
-              this.shared.update((s) => [...s, a, b]);
+              w.out = [a, b]; // para dejarlas en la cola compartida también hace falta el lock
             }
           } else {
             w.done++;
@@ -396,58 +646,70 @@ export class WorkstealingDetail implements OnDestroy {
       }
 
       // buscar trabajo
-      if (this.perWorker()) {
+      if (per) {
         if (w.deque.length > 0) {
           // el dueño saca del FONDO
-          const task = w.deque.pop()!;
-          w.current = task;
+          w.current = w.deque.pop()!;
           w.t = 0;
           w.dur = 420 + Math.random() * 260;
-        } else if (!this.flying()) {
-          // robar del TOPE del deque más cargado
+        } else if (!flying.some((f) => f.to === w.id)) {
+          // robar del TOPE del deque más cargado (no a uno en pausa: si recién
+          // recibió una tarea robada, se la volverían a robar en ping-pong)
           const victim = ws
-            .filter((v) => v.id !== w.id && v.deque.length > 0)
+            .filter((v) => v.id !== w.id && v.deque.length > 0 && v.rest <= 0)
             .sort((a, b) => b.deque.length - a.deque.length)[0];
           if (victim) {
+            const k = Math.min(victim.deque.length - 1, MAXV - 1);
             const task = victim.deque.shift()!;
             w.steals++;
-            this.flying.set({ task, from: victim.id, to: w.id, t: 0 });
+            flying.push({ task, from: victim.id, to: w.id, t: 0, k });
+            this.flying.set([...flying]);
             const thief = w.id + 1;
             const from = victim.id + 1;
             this.msg.set((t) => t.stole(thief, from));
           }
         }
-      } else {
-        // cola compartida: hay que tomar el lock
-        if (this.shared().length > 0) {
-          if (this.lockOwner() === null) {
-            this.lockOwner.set(w.id);
-            this.lockTimer = 180;
-            const task = this.shared()[0];
+      } else if (w.out.length > 0 || this.shared().length > 0) {
+        // cola compartida: tanto para dejar como para tomar hay que tener el lock
+        if (this.lockOwner() === null) {
+          this.lockOwner.set(w.id);
+          this.lockTimer = LOCK_MS;
+          if (w.out.length > 0) {
+            const out = w.out;
+            this.shared.update((s) => [...s, ...out]);
+            w.out = [];
+            w.rest = LOCK_MS; // ocupado dentro de la sección crítica
+            w.restS = 'act';
+          } else {
+            w.current = this.shared()[0];
             this.shared.update((s) => s.slice(1));
-            w.current = task;
             w.t = 0;
             w.dur = 420 + Math.random() * 260;
-          } else if (this.lockOwner() !== w.id) {
-            w.blocked += dt;
           }
+        } else if (this.lockOwner() !== w.id) {
+          w.blocked += dt;
         }
       }
+    }
+
+    // línea de tiempo: extender el último tramo o abrir uno nuevo
+    const simT = this.clock() + dt;
+    this.clock.set(simT);
+    for (const w of ws) {
+      const s = this.stateOf(w);
+      const last = w.tl[w.tl.length - 1];
+      if (last && last.s === s) w.tl[w.tl.length - 1] = { ...last, b: simT };
+      else w.tl.push({ s, a: simT - dt, b: simT });
     }
 
     this.workers.set(ws);
 
     // ¿terminó todo?
-    const idle =
-      ws.every((w) => !w.current && (this.perWorker() ? w.deque.length === 0 : true)) &&
-      (this.perWorker() ? true : this.shared().length === 0) &&
-      !this.flying();
-    if (idle && this.totalDone() > 0) {
+    if (this.totalDone() === LEAVES && ws.every((w) => !w.current)) {
       this.running.set(false);
       const n = this.totalDone();
       const steals = this.totalSteals();
       const s = (this.totalBlocked() / 1000).toFixed(1);
-      const per = this.perWorker();
       this.msg.set((t) => (per ? t.finishedPer(n, steals) : t.finishedShared(n, s)));
       return;
     }
@@ -457,15 +719,18 @@ export class WorkstealingDetail implements OnDestroy {
   reset(): void {
     this.running.set(false);
     cancelAnimationFrame(this.rafId);
+    this.landed.clear();
+    this.clock.set(0);
     this.workers.set(this.fresh());
-    this.shared.set(this.perWorker() ? [] : [{ id: 1, size: 5 }]);
+    this.shared.set(this.perWorker() ? [] : [{ id: 1, size: START_SIZE }]);
     this.lockOwner.set(null);
-    this.flying.set(null);
+    this.flying.set([]);
     this.msg.set(null);
     this.seq = 100;
   }
 
   ngOnDestroy(): void {
     cancelAnimationFrame(this.rafId);
+    this.mq.removeEventListener('change', this.onMq);
   }
 }
