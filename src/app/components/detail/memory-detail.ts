@@ -32,7 +32,8 @@ const EN: typeof ES = {
 /**
  * Mapa de memoria: proceso single-threaded vs multithreaded.
  * Diagrama estático: borde sólido = lo que comparten todos los hilos
- * (code/data/files), borde punteado = lo privado de cada hilo (registers/stack).
+ * (code/data/files y el heap, a todo el ancho), borde punteado = lo privado de cada
+ * hilo (registers/stack).
  * El color queda para el estado: el hilo en ejecución va en azul.
  */
 @Component({
@@ -48,38 +49,43 @@ const EN: typeof ES = {
       </div>
 
       <div class="canvas">
-        <svg viewBox="0 0 100 62" preserveAspectRatio="xMidYMid meet">
+        <svg viewBox="0 0 100 69.5" preserveAspectRatio="xMidYMid meet">
           <!-- ============ proceso single-threaded ============ -->
-          <rect x="3" y="4" width="41" height="52" rx="1.5" class="proc" />
+          <rect x="3" y="4" width="41" height="59.5" rx="1.5" class="proc" />
           @for (seg of segs; track seg; let i = $index) {
             <rect [attr.x]="5.5 + i * 12.8" y="6.5" width="11.5" height="6" rx="1" class="cell shared" />
             <text [attr.x]="11.25 + i * 12.8" y="10.7" text-anchor="middle" class="cl">{{ seg }}</text>
           }
-          <rect x="5.5" y="14.5" width="17" height="6" rx="1" class="cell private" />
-          <text x="14" y="18.7" text-anchor="middle" class="cl">registers</text>
-          <rect x="24.5" y="14.5" width="17" height="6" rx="1" class="cell private" />
-          <text x="33" y="18.7" text-anchor="middle" class="cl">stack</text>
-          <path [attr.d]="squiggle(23.5, 27)" class="thread" />
-          <text x="7" y="40" class="lbl">thread →</text>
-          <text x="23.5" y="59.5" text-anchor="middle" class="cap">single-threaded process</text>
+          <rect x="5.5" y="14.5" width="37.1" height="6" rx="1" class="cell shared" />
+          <text x="24.05" y="18.7" text-anchor="middle" class="cl">heap</text>
+          <rect x="5.5" y="22" width="17.55" height="6" rx="1" class="cell private" />
+          <text x="14.28" y="26.2" text-anchor="middle" class="cl">registers</text>
+          <rect x="25.05" y="22" width="17.55" height="6" rx="1" class="cell private" />
+          <text x="33.83" y="26.2" text-anchor="middle" class="cl">stack</text>
+          <path [attr.d]="squiggle(23.5, 34.5)" class="thread" />
+          <text x="7" y="47.5" class="lbl">thread →</text>
+          <text x="23.5" y="67" text-anchor="middle" class="cap">single-threaded process</text>
 
           <!-- ============ proceso multithreaded ============ -->
-          <rect x="52" y="4" width="45" height="52" rx="1.5" class="proc" />
+          <rect x="52" y="4" width="45" height="59.5" rx="1.5" class="proc" />
           @for (seg of segs; track seg; let i = $index) {
             <rect [attr.x]="54.5 + i * 14.1" y="6.5" width="12.8" height="6" rx="1" class="cell shared" />
             <text [attr.x]="60.9 + i * 14.1" y="10.7" text-anchor="middle" class="cl">{{ seg }}</text>
           }
+          <!-- un solo heap para todos los hilos: cruza las tres columnas -->
+          <rect x="54.5" y="14.5" width="41" height="6" rx="1" class="cell shared" />
+          <text x="75" y="18.7" text-anchor="middle" class="cl">heap</text>
           @for (t of threads; track t) {
-            <rect [attr.x]="colX(t)" y="14.5" [attr.width]="colW" height="5.4" rx="1" class="cell private" />
-            <text [attr.x]="colX(t) + colW / 2" y="18.4" text-anchor="middle" class="cl sm">registers</text>
-            <rect [attr.x]="colX(t)" y="21.2" [attr.width]="colW" height="5.4" rx="1" class="cell private" />
-            <text [attr.x]="colX(t) + colW / 2" y="25.1" text-anchor="middle" class="cl sm">stack</text>
+            <rect [attr.x]="colX(t)" y="22" [attr.width]="colW" height="5.4" rx="1" class="cell private" />
+            <text [attr.x]="colX(t) + colW / 2" y="25.9" text-anchor="middle" class="cl sm">registers</text>
+            <rect [attr.x]="colX(t)" y="28.7" [attr.width]="colW" height="5.4" rx="1" class="cell private" />
+            <text [attr.x]="colX(t) + colW / 2" y="32.6" text-anchor="middle" class="cl sm">stack</text>
             @if (t > 0) {
-              <line [attr.x1]="colX(t) - 0.9" y1="28.5" [attr.x2]="colX(t) - 0.9" y2="54" class="sep" />
+              <line [attr.x1]="colX(t) - 0.9" y1="36" [attr.x2]="colX(t) - 0.9" y2="61.5" class="sep" />
             }
-            <path [attr.d]="squiggle(colX(t) + colW / 2, 30)" class="thread" />
+            <path [attr.d]="squiggle(colX(t) + colW / 2, 37.5)" class="thread" />
           }
-          <text x="74.5" y="59.5" text-anchor="middle" class="cap">multithreaded process</text>
+          <text x="74.5" y="67" text-anchor="middle" class="cap">multithreaded process</text>
         </svg>
       </div>
 
@@ -130,7 +136,7 @@ export class MemoryDetail {
   /** ancho de cada columna de hilo en el proceso multithreaded */
   readonly colW = (41 - 1.6 * (N - 1)) / N;
   colX(i: number): number {
-    return 54 + i * (this.colW + 1.6);
+    return 54.5 + i * (this.colW + 1.6);
   }
 
   /** serpentina vertical que representa el flujo de ejecución de un hilo */
