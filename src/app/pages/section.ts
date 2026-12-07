@@ -32,6 +32,7 @@ import { WaitdieDetail } from '../components/detail/waitdie-detail';
 import { SimdDetail } from '../components/detail/simd-detail';
 import { GpuDetail } from '../components/detail/gpu-detail';
 import { QuizDetail } from '../components/detail/quiz-detail';
+import { Refs } from '../components/refs';
 
 @Component({
   selector: 'app-section',
@@ -69,6 +70,7 @@ import { QuizDetail } from '../components/detail/quiz-detail';
     SimdDetail,
     GpuDetail,
     QuizDetail,
+    Refs,
   ],
   template: `
     @if (section(); as sec) {
@@ -219,6 +221,9 @@ import { QuizDetail } from '../components/detail/quiz-detail';
                 @defer (on viewport; prefetch on idle) { <app-quiz-detail /> }
                 @placeholder { <div class="wph"></div> }
               }
+            }
+            @if (t.refs; as refs) {
+              <app-refs [refs]="refs" />
             }
           </article>
         }

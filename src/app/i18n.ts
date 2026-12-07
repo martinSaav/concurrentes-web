@@ -23,11 +23,19 @@ export class I18n {
   readonly lang = signal<Lang>(storedLang());
   private readonly en = signal<Section[] | null>(null);
 
-  /** las secciones en el idioma elegido; en inglés, lo que falte traducir queda en castellano */
+  /**
+   * las secciones en el idioma elegido; en inglés, lo que falte traducir queda en castellano.
+   * Las referencias se cargan una sola vez, en los temas en castellano: los temas en inglés
+   * las toman del tema en la misma posición.
+   */
   readonly sections = computed<Section[]>(() => {
     const en = this.lang() === 'en' ? this.en() : null;
     if (!en) return SECTIONS;
-    return SECTIONS.map((s) => en.find((x) => x.slug === s.slug) ?? s);
+    return SECTIONS.map((s) => {
+      const e = en.find((x) => x.slug === s.slug);
+      if (!e) return s;
+      return { ...e, topics: e.topics.map((t, i) => ({ ...t, refs: s.topics[i]?.refs })) };
+    });
   });
 
   constructor() {

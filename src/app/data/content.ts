@@ -1,6 +1,10 @@
+import { REFS, Ref } from './refs';
+
 export interface Topic {
   title: string;
   html: string;
+  /** bibliografía y material para seguir leyendo, al pie del tema */
+  refs?: Ref[];
   widget?:
     | 'race-detail'
     | 'mutex-detail'
@@ -1051,6 +1055,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
     topics: [
       {
         title: 'Qué cambia al distribuir',
+        refs: REFS.distribuidos.distribute,
         html: `
 <p>Concurrencia distribuida = los "hilos" son procesos en máquinas distintas que solo se comunican por <strong>red (sockets)</strong>. Desaparecen las herramientas de memoria compartida (no hay Mutex global) y aparecen problemas nuevos: <strong>mensajes que se pierden o demoran</strong>, <strong>nodos que se caen</strong>, y <strong>nadie tiene el reloj ni la foto global</strong> del sistema.</p>
 <p>Los tres grandes problemas que ve la materia: <strong>exclusión mutua distribuida</strong> (centralizado, token ring, Ricart-Agrawala), <strong>elección de líder</strong> (ring, bully) y <strong>transacciones/commit atómico</strong> (two-phase commit).</p>
@@ -1067,6 +1072,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
       },
       {
         title: 'Sockets: el modelo cliente-servidor',
+        refs: REFS.distribuidos.sockets,
         widget: 'sockets-detail',
         html: `
 <p>Los <strong>sockets</strong> permiten la comunicación entre dos procesos diferentes, ya sea en la misma máquina o en dos distintas. En el modelo cliente-servidor:</p>
@@ -1115,6 +1121,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Relojes lógicos de Lamport',
+        refs: REFS.distribuidos.lamport,
         widget: 'lamport-detail',
         html: `
 <p>En un sistema distribuido <strong>no hay reloj global</strong>: cada máquina tiene el suyo y nunca coinciden exactamente. Si ordenamos eventos por la hora local de cada uno, puede pasar algo absurdo: <strong>un mensaje que se recibe "antes" de haber sido enviado</strong>.</p>
@@ -1136,6 +1143,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Exclusión mutua distribuida',
+        refs: REFS.distribuidos.mutex,
         widget: 'distmutex-detail',
         html: `
 <p>El mismo problema de la sección crítica, sin memoria compartida. Hay que seguir garantizando lo mismo que en una sola máquina: <strong>a lo sumo un proceso en la sección crítica</strong> (safety), <strong>sin deadlock ni starvation</strong> (liveness) y, en lo posible, atendiendo los pedidos en orden.</p>
@@ -1174,6 +1182,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Ricart-Agrawala: exclusión mutua con timestamps',
+        refs: REFS.distribuidos.ricart,
         widget: 'ricart-detail',
         html: `
 <p>El algoritmo <strong>distribuido</strong> de exclusión mutua: no hay coordinador ni token. Para entrar a la sección crítica, un proceso arma un mensaje con el <strong>nombre de la sección crítica</strong>, su <strong>número de proceso</strong> y su <strong>timestamp</strong> de Lamport, y lo <strong>broadcastea</strong> a todos. Entra recién cuando recibió <strong>OK de los n − 1 restantes</strong>.</p>
@@ -1194,6 +1203,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Elección de líder: anillo y bully',
+        refs: REFS.distribuidos.election,
         widget: 'leader-detail',
         html: `
 <p>Muchos algoritmos distribuidos necesitan un <strong>coordinador</strong> (el centralizado de arriba, 2PC…). Cuando muere, hay que elegir otro: típicamente <strong>el vivo de mayor id</strong>. La elección arranca cuando un nodo <strong>detecta por timeout</strong> que el líder no responde.</p>
@@ -1206,6 +1216,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Transacciones: propiedades ACID',
+        refs: REFS.distribuidos.acid,
         html: `
 <p>Una <strong>transacción</strong> es un conjunto de operaciones que se ejecutan como una unidad. Sus <strong>primitivas</strong>:</p>
 <ul>
@@ -1227,6 +1238,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Cómo se implementan las transacciones',
+        refs: REFS.distribuidos.implementation,
         html: `
 <p><strong>1 · Private Workspace.</strong> Al iniciar una transacción, el proceso recibe una <strong>copia de todos los archivos</strong> a los que tiene acceso. Trabaja sobre la copia local, y al hacer commit se revisa si hay conflictos (si otro proceso realizó modificaciones); si no los hay, se persisten los cambios.</p>
 <ul>
@@ -1242,6 +1254,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Control de concurrencia I: two-phase locking',
+        refs: REFS.distribuidos.twoPhaseLocking,
         widget: 'twopl-detail',
         html: `
 <p>Controlar la concurrencia está relacionado con la sincronización y el <strong>ordenamiento</strong> de la ejecución de las transacciones, y con evitar deadlocks. El primer enfoque es el <strong>bloqueo</strong>:</p>
@@ -1258,6 +1271,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Control de concurrencia II: optimista y timestamps',
+        refs: REFS.distribuidos.optimistic,
         widget: 'optimistic-detail',
         html: `
 <p><strong>Concurrencia optimista</strong> (el modelo de GitHub). Los cambios se hacen <strong>sin lockeos</strong>, porque se asume que no va a haber conflictos. El proceso modifica los archivos sin ningún control; al commitear <strong>se verifica</strong> si el resto de las transacciones modificó los mismos archivos y, si es así, <strong>se aborta la transacción</strong>.</p>
@@ -1280,6 +1294,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Cuál elegir: 2PL, timestamps u optimista',
+        refs: REFS.distribuidos.choose,
         html: `
 <p>Los tres garantizan transacciones <strong>serializables</strong>. Lo que cambia es <strong>cuándo detectan un conflicto</strong> y <strong>qué hacen</strong> con él:</p>
 <div class="tablewrap"><table>
@@ -1302,6 +1317,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Transacciones distribuidas: two-phase commit',
+        refs: REFS.distribuidos.twoPhaseCommit,
         widget: 'twophase-detail',
         html: `
 <p>Una transacción toca datos en varios nodos y debe ser <strong>atómica</strong>: commitean <strong>todos o ninguno</strong>. 2PC lo resuelve con un coordinador y dos fases (<code>twophase_coordinator.rs</code> / <code>twophase_stakeholder.rs</code>):</p>
@@ -1317,6 +1333,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       },
       {
         title: 'Ejercicio de final resuelto: compra de pasajes con 2PL',
+        refs: REFS.distribuidos.ticketsExercise,
         html: `
 <p><strong>Planteo</strong> (tipo final): una aerolínea vende pasajes online. Comprar implica <strong>reservar el asiento</strong> en el sistema de vuelos y <strong>cobrarle al cliente</strong> en el sistema de pagos, que debita su cuenta y acredita a la aerolínea. Muchos clientes compran al mismo tiempo. Se pide una solución con un modelo de transacciones usando <strong>two-phase locking</strong>.</p>
 <p><strong>Qué puede salir mal sin control de concurrencia:</strong></p>
@@ -1400,6 +1417,7 @@ liberar_vencidas():                      // periódico
       },
       {
         title: 'Deadlock distribuido',
+        refs: REFS.distribuidos.deadlock,
         widget: 'waitgraph-detail',
         html: `
 <p>Con transacciones tomando locks en varios nodos, el deadlock reaparece — pero ahora <strong>nadie ve el grafo de espera completo</strong>: cada nodo conoce solo sus aristas. Las dificultades que se suman respecto de una sola máquina:</p>
@@ -1430,6 +1448,7 @@ liberar_vencidas():                      // periódico
       },
       {
         title: 'Prevención de deadlocks: wait-die y wound-wait',
+        refs: REFS.distribuidos.waitDie,
         widget: 'waitdie-detail',
         html: `
 <p>En vez de detectar el ciclo y romperlo después, estos algoritmos <strong>impiden que se forme</strong>. A cada transacción se le asigna un <strong>timestamp único y global al iniciar</strong> (con relojes de Lamport): menor timestamp = transacción más vieja.</p>
@@ -1449,6 +1468,7 @@ liberar_vencidas():                      // periódico
       },
       {
         title: 'Ambientes distribuidos: entidades y comportamiento',
+        refs: REFS.distribuidos.environments,
         html: `
 <p>El modelo formal para razonar sobre sistemas distribuidos. Una <strong>entidad</strong> es la unidad de cómputo del ambiente: puede ser un proceso, un procesador, etc. Cada entidad tiene estas <strong>capacidades</strong>:</p>
 <ul>
@@ -1469,6 +1489,7 @@ liberar_vencidas():                      // periódico
       },
       {
         title: 'Axiomas, restricciones y complejidad',
+        refs: REFS.distribuidos.environments,
         html: `
 <p>Una entidad se comunica con otras mediante <strong>mensajes</strong> (secuencias finitas de bits). Puede que solo pueda comunicarse con un subconjunto del resto:</p>
 <ul>
@@ -1491,6 +1512,7 @@ liberar_vencidas():                      // periódico
       },
       {
         title: 'Tiempo, eventos y conocimiento',
+        refs: REFS.distribuidos.environments,
         html: `
 <p>Las entidades son <strong>reactivas</strong>: solo responden a eventos que reciben. Tipos de eventos: <em>impulso espontáneo</em>, <em>recepción de un mensaje</em> y <em>alarma del reloj activada</em>.</p>
 <p>Los distintos <strong>delays</strong> resultan en distintas ejecuciones del protocolo, con posibles <strong>resultados diferentes</strong>. Los eventos disparan acciones que pueden generar nuevos eventos; si suceden, los nuevos eventos ocurrirán en un tiempo futuro: <span class="formula">Future(t)</span>. Una ejecución se describe por la secuencia de eventos que ocurrieron.</p>
