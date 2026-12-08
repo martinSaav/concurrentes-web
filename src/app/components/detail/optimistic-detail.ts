@@ -4,44 +4,93 @@ import { StepControls } from '../kit/step-controls';
 import { StepFooter } from '../kit/step-footer';
 import { injectText } from '../../i18n';
 
-interface Step {
-  aState?: 'work' | 'ok' | 'fail' | 'wait';
-  bState?: 'work' | 'ok' | 'fail' | 'wait';
-  version: number; // versión commiteada del dato
-  aRead?: number; // versión que leyó A
-  bRead?: number;
-  lock?: 'A' | 'B' | null;
-  conflict?: boolean;
+type Lane = 'A' | 'B';
+
+/* el escenario de cada modo, como figuras de una línea de tiempo (un paso
+   por columna). Cada figura aparece en el paso indicado y queda. */
+interface Bar {
+  lane: Lane;
+  s: number; // primer paso
+  e: number; // último paso
+  kind: 'work' | 'wait';
+  endAs?: 'ok' | 'wasted'; // en qué se convierte al llegar a endAt
+  endAt?: number;
+}
+interface Arrow {
+  lane: Lane;
+  at: number;
+  dir: 'read' | 'commit' | 'reject';
+  v?: number; // versión leída
+}
+interface Ver {
+  s: number;
+  v: number;
+}
+interface Lock {
+  lane: Lane;
+  s: number;
+  e: number;
+}
+interface Scenario {
+  vers: Ver[];
+  bars: Bar[];
+  arrows: Arrow[];
+  locks: Lock[];
 }
 
-const OPTIMISTIC: Step[] = [
-  { version: 1 },
-  { aState: 'work', version: 1, aRead: 1 },
-  { aState: 'work', bState: 'work', version: 1, aRead: 1, bRead: 1 },
-  { aState: 'work', bState: 'work', version: 1, aRead: 1, bRead: 1 },
-  { aState: 'ok', bState: 'work', version: 2, aRead: 1, bRead: 1 },
-  { aState: 'ok', bState: 'fail', version: 2, aRead: 1, bRead: 1, conflict: true },
-  { aState: 'ok', bState: 'work', version: 2, bRead: 2 },
-  { aState: 'ok', bState: 'ok', version: 3, bRead: 2 },
-];
+const OPTIMISTIC: Scenario = {
+  vers: [{ s: 0, v: 1 }, { s: 4, v: 2 }, { s: 7, v: 3 }],
+  bars: [
+    { lane: 'A', s: 1, e: 4, kind: 'work', endAs: 'ok', endAt: 4 },
+    { lane: 'B', s: 2, e: 5, kind: 'work', endAs: 'wasted', endAt: 5 },
+    { lane: 'B', s: 6, e: 7, kind: 'work', endAs: 'ok', endAt: 7 },
+  ],
+  arrows: [
+    { lane: 'A', at: 1, dir: 'read', v: 1 },
+    { lane: 'B', at: 2, dir: 'read', v: 1 },
+    { lane: 'A', at: 4, dir: 'commit' },
+    { lane: 'B', at: 5, dir: 'reject' },
+    { lane: 'B', at: 6, dir: 'read', v: 2 },
+    { lane: 'B', at: 7, dir: 'commit' },
+  ],
+  locks: [],
+};
 
-const PESSIMISTIC: Step[] = [
-  { version: 1, lock: null },
-  { aState: 'work', version: 1, lock: 'A' },
-  { aState: 'work', bState: 'wait', version: 1, aRead: 1, lock: 'A' },
-  { aState: 'work', bState: 'wait', version: 1, aRead: 1, lock: 'A' },
-  { aState: 'ok', bState: 'wait', version: 2, aRead: 1, lock: 'A' },
-  { aState: 'ok', bState: 'work', version: 2, lock: 'B' },
-  { aState: 'ok', bState: 'work', version: 2, bRead: 2, lock: 'B' },
-  { aState: 'ok', bState: 'ok', version: 3, bRead: 2, lock: null },
-];
+const PESSIMISTIC: Scenario = {
+  vers: [{ s: 0, v: 1 }, { s: 4, v: 2 }, { s: 7, v: 3 }],
+  bars: [
+    { lane: 'A', s: 1, e: 4, kind: 'work', endAs: 'ok', endAt: 4 },
+    { lane: 'B', s: 2, e: 4, kind: 'wait' },
+    { lane: 'B', s: 5, e: 7, kind: 'work', endAs: 'ok', endAt: 7 },
+  ],
+  arrows: [
+    { lane: 'A', at: 2, dir: 'read', v: 1 },
+    { lane: 'A', at: 4, dir: 'commit' },
+    { lane: 'B', at: 6, dir: 'read', v: 2 },
+    { lane: 'B', at: 7, dir: 'commit' },
+  ],
+  locks: [
+    { lane: 'A', s: 1, e: 4 },
+    { lane: 'B', s: 5, e: 7 },
+  ],
+};
 
-/** lo que hace cada cliente y la explicación, paso a paso */
-interface Line {
-  a: string;
-  b: string;
-  msg: string;
+const STEPS = 8;
+
+/* geometría: una columna por paso; en el celular, columnas más angostas */
+interface Geo {
+  W: number;
+  x0: number;
+  cw: number;
 }
+const WIDE: Geo = { W: 640, x0: 76, cw: 69 };
+const NARROW: Geo = { W: 420, x0: 44, cw: 46 };
+const NARROW_MQ = '(max-width: 720px)';
+const H = 216;
+const LANE_Y: Record<Lane, number> = { A: 40, B: 176 };
+const DATA_Y = 108;
+const BAR_H = 16;
+const VER_H = 26;
 
 const ES = {
   title: 'Optimista vs pesimista: dos clientes, un dato',
@@ -49,47 +98,43 @@ const ES = {
   control: 'Control de concurrencia',
   optimistic: 'Optimista',
   withLocks: 'Con locks',
-  client: 'Cliente',
-  read: 'leyó',
-  shared: 'dato compartido',
-  lockOf: (who: string) => `lock de ${who}`,
-  lockFree: 'lock libre',
-  noLocks: 'sin locks',
-  mismatch: 'versión leída ≠ versión actual',
-  cmpOpt:
-    '<strong>Optimista</strong> · sin bloqueos, máximo paralelismo · detecta el conflicto <em>al commitear</em> · el perdedor <strong>rehace todo</strong>',
-  cmpPess:
-    '<strong>Pesimista (2PL)</strong> · bloquea desde el principio · sin trabajo desperdiciado · puede haber <strong>deadlocks</strong> y menos concurrencia',
-  working: 'TRABAJANDO',
-  committed: 'COMMITEÓ',
-  aborted: 'ABORTADA',
-  blocked: 'BLOQUEADO',
-  idle: 'INACTIVO',
+  diagram:
+    'Línea de tiempo con dos clientes y el dato compartido: lecturas y commits como flechas, el trabajo de cada cliente como barras.',
+  data: 'dato',
+  lgWork: 'trabaja',
+  lgOk: 'commiteado',
+  lgWasted: 'trabajo descartado',
+  lgWait: 'bloqueado',
+  lgLock: 'tiene el lock',
+  lgArrow: 'lee / escribe',
+  wasted: 'trabajo descartado',
+  blocked: 'tiempo bloqueado',
+  steps: (n: number) => `${n} ${n === 1 ? 'paso' : 'pasos'}`,
   intro: 'Tocá Reproducir. Escenario clásico: dos clientes leen el mismo dato y los dos quieren modificarlo.',
   outroPess:
-    '<strong>Cuándo conviene cada uno</strong>: el pesimista, cuando hay <strong>muchas escrituras sobre los mismos datos</strong> — abortar y rehacer sería carísimo.',
+    '<strong>Cuándo conviene</strong>: el pesimista, cuando hay <strong>muchas escrituras sobre los mismos datos</strong>: abortar y rehacer sería carísimo.',
   outroOpt:
-    '<strong>Cuándo conviene cada uno</strong>: el optimista, cuando hay <strong>muchas más consultas que modificaciones</strong> — los conflictos son raros, así que casi nunca se paga el costo de rehacer. Es el modelo de Git/GitHub.',
+    '<strong>Cuándo conviene</strong>: el optimista, cuando hay <strong>muchas más consultas que modificaciones</strong>: los conflictos son raros y casi nunca se paga rehacer. Es el modelo de Git/GitHub.',
   opt: [
-    { a: '—', b: '—', msg: 'El dato está en <strong>v1</strong>. Nadie lo tocó todavía. En el modelo <strong>optimista</strong> se asume que los conflictos son raros: <strong>nadie toma locks</strong>.' },
-    { a: 'lee v1', b: '—', msg: '<strong>Cliente A lee</strong> el dato y se guarda que leyó la <strong>versión 1</strong>. No bloquea nada: otros pueden leer y escribir mientras tanto.' },
-    { a: 'trabaja', b: 'lee v1', msg: '<strong>Cliente B lee el mismo dato</strong>, también en v1. Los dos tienen su copia local. Acá ya está el conflicto latente… y nadie se enteró.' },
-    { a: 'modifica local', b: 'modifica local', msg: 'Ambos modifican <strong>su copia local</strong>, sin ningún control. En esta fase el modelo optimista es <strong>totalmente paralelo</strong>: cero bloqueos.' },
-    { a: 'commit', b: 'modifica local', msg: '<strong>A commitea</strong>: el sistema verifica si la versión sigue siendo la que A leyó (v1). <strong>Sí lo es</strong> → se aplican los cambios y el dato pasa a <strong>v2</strong>.' },
-    { a: 'listo', b: 'conflicto: aborta', msg: '<strong>B intenta commitear</strong>: leyó v1, pero el dato ya está en <strong>v2</strong>. Alguien lo modificó en el medio → <strong>se detecta el conflicto y la transacción de B se ABORTA</strong>. Todo su trabajo se descarta.' },
-    { a: 'listo', b: 'reintenta: lee v2', msg: 'B <strong>reintenta desde cero</strong>: vuelve a leer, ahora en v2, y rehace su trabajo sobre el valor actualizado.' },
-    { a: 'listo', b: 'commit', msg: 'Ahora sí: la versión que leyó B coincide con la actual → commitea y el dato pasa a <strong>v3</strong>. <strong>Ventaja</strong>: libre de deadlocks, muy paralelo. <strong>Desventaja</strong>: rehacer todo es caro en alta carga.' },
-  ] as Line[],
+    'El dato está en <strong>v1</strong>. En el modelo <strong>optimista</strong> se asume que los conflictos son raros: <strong>nadie toma locks</strong>.',
+    '<strong>A lee</strong> el dato y anota que leyó la <strong>v1</strong>. No bloquea nada.',
+    '<strong>B lee el mismo dato</strong>, también en v1. El conflicto ya está latente… y nadie se enteró.',
+    'Los dos modifican <strong>su copia local</strong> a la vez: cero bloqueos, paralelismo total.',
+    '<strong>A commitea</strong>: el dato sigue en la versión que leyó (v1), así que se aplica y pasa a <strong>v2</strong>.',
+    '<strong>B intenta commitear</strong>: leyó v1, pero el dato ya está en v2. <strong>Conflicto: B aborta</strong> y todo su trabajo se descarta.',
+    'B <strong>reintenta desde cero</strong>: vuelve a leer, ahora la v2, y rehace su trabajo.',
+    'Ahora la versión coincide: B commitea y el dato pasa a <strong>v3</strong>. Sin deadlocks, muy paralelo; pero rehacer es caro con mucha carga.',
+  ],
   pess: [
-    { a: '—', b: '—', msg: 'Mismo escenario, pero con <strong>bloqueo (2PL)</strong>: antes de tocar el dato hay que tomar el lock.' },
-    { a: 'toma el lock', b: '—', msg: '<strong>A toma el lock</strong> del dato. Ahora es el único que puede tocarlo.' },
-    { a: 'lee v1', b: 'bloqueado', msg: '<strong>B quiere el lock y se BLOQUEA</strong>: queda esperando, sin hacer nada útil. Acá está el costo del modelo pesimista — pero también su garantía.' },
-    { a: 'modifica', b: 'bloqueado', msg: 'A trabaja tranquilo: nadie puede leer un estado intermedio.' },
-    { a: 'commit', b: 'bloqueado', msg: 'A commitea → el dato pasa a <strong>v2</strong>. Sigue reteniendo el lock (en <em>strict</em> 2PL se libera recién ahora).' },
-    { a: 'libera el lock', b: 'toma el lock', msg: 'A libera y <strong>B despierta</strong> con el lock. No hubo conflicto ni trabajo desperdiciado: B simplemente esperó su turno.' },
-    { a: 'listo', b: 'lee v2 y modifica', msg: 'B lee el valor <strong>ya actualizado</strong> (v2) y trabaja sobre él. Nunca leyó un dato viejo.' },
-    { a: 'listo', b: 'commit', msg: 'B commitea → <strong>v3</strong>. <strong>Ventaja</strong>: cero trabajo desperdiciado. <strong>Desventaja</strong>: B estuvo bloqueado sin hacer nada, y si dos transacciones se piden locks cruzados → <strong>deadlock</strong>.' },
-  ] as Line[],
+    'Mismo escenario con <strong>locks (2PL)</strong>: antes de tocar el dato hay que tomar el lock.',
+    '<strong>A toma el lock</strong>: ahora es el único que puede tocar el dato.',
+    'A lee la v1. <strong>B pide el lock y se bloquea</strong>: espera sin hacer nada útil. Ese es el costo, y también la garantía.',
+    'A trabaja tranquilo: nadie puede ver un estado intermedio.',
+    'A commitea y el dato pasa a <strong>v2</strong>. En <em>strict</em> 2PL el lock se suelta recién ahora.',
+    'A suelta el lock y <strong>B despierta</strong> con él. Ni conflicto ni trabajo tirado: B esperó su turno.',
+    'B lee el valor <strong>ya actualizado</strong> (v2): nunca ve un dato viejo.',
+    'B commitea y el dato pasa a <strong>v3</strong>. Cero trabajo descartado, pero B estuvo bloqueado; y con locks cruzados puede haber <strong>deadlock</strong>.',
+  ],
 };
 
 const EN: typeof ES = {
@@ -98,52 +143,52 @@ const EN: typeof ES = {
   control: 'Concurrency control',
   optimistic: 'Optimistic',
   withLocks: 'With locks',
-  client: 'Client',
-  read: 'read',
-  shared: 'shared data',
-  lockOf: (who) => `${who}'s lock`,
-  lockFree: 'lock free',
-  noLocks: 'no locks',
-  mismatch: 'version read ≠ current version',
-  cmpOpt:
-    '<strong>Optimistic</strong> · no locking, maximum parallelism · detects the conflict <em>on commit</em> · the loser <strong>redoes everything</strong>',
-  cmpPess:
-    '<strong>Pessimistic (2PL)</strong> · locks from the start · no wasted work · there can be <strong>deadlocks</strong> and less concurrency',
-  working: 'WORKING',
-  committed: 'COMMITTED',
-  aborted: 'ABORTED',
-  blocked: 'BLOCKED',
-  idle: 'IDLE',
+  diagram:
+    'Timeline with two clients and the shared data: reads and commits as arrows, each client’s work as bars.',
+  data: 'data',
+  lgWork: 'working',
+  lgOk: 'committed',
+  lgWasted: 'discarded work',
+  lgWait: 'blocked',
+  lgLock: 'holds the lock',
+  lgArrow: 'reads / writes',
+  wasted: 'discarded work',
+  blocked: 'time blocked',
+  steps: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
   intro: 'Press Play. Classic scenario: two clients read the same data and both want to modify it.',
   outroPess:
-    '<strong>When each one fits</strong>: pessimistic, when there are <strong>many writes to the same data</strong> — aborting and redoing would be very expensive.',
+    '<strong>When it fits</strong>: pessimistic, when there are <strong>many writes to the same data</strong>: aborting and redoing would be very expensive.',
   outroOpt:
-    "<strong>When each one fits</strong>: optimistic, when there are <strong>far more queries than modifications</strong> — conflicts are rare, so the cost of redoing is almost never paid. It's the Git/GitHub model.",
+    '<strong>When it fits</strong>: optimistic, when there are <strong>far more queries than modifications</strong>: conflicts are rare and redoing is almost never paid. It’s the Git/GitHub model.',
   opt: [
-    { a: '—', b: '—', msg: "The data is at <strong>v1</strong>. Nobody has touched it yet. The <strong>optimistic</strong> model assumes conflicts are rare: <strong>nobody takes locks</strong>." },
-    { a: 'reads v1', b: '—', msg: "<strong>Client A reads</strong> the data and remembers it read <strong>version 1</strong>. It locks nothing: others can read and write in the meantime." },
-    { a: 'works', b: 'reads v1', msg: "<strong>Client B reads the same data</strong>, also at v1. Both have their local copy. The conflict is already latent here… and nobody noticed." },
-    { a: 'modifies locally', b: 'modifies locally', msg: 'Both modify <strong>their local copy</strong>, without any control. In this phase the optimistic model is <strong>fully parallel</strong>: zero blocking.' },
-    { a: 'commit', b: 'modifies locally', msg: "<strong>A commits</strong>: the system checks whether the version is still the one A read (v1). <strong>It is</strong> → the changes are applied and the data moves to <strong>v2</strong>." },
-    { a: 'done', b: 'conflict: aborts', msg: "<strong>B tries to commit</strong>: it read v1, but the data is already at <strong>v2</strong>. Someone modified it in between → <strong>the conflict is detected and B's transaction is ABORTED</strong>. All its work is thrown away." },
-    { a: 'done', b: 'retries: reads v2', msg: 'B <strong>retries from scratch</strong>: it reads again, now at v2, and redoes its work on the updated value.' },
-    { a: 'done', b: 'commit', msg: 'Now it works: the version B read matches the current one → it commits and the data moves to <strong>v3</strong>. <strong>Advantage</strong>: deadlock-free, very parallel. <strong>Disadvantage</strong>: redoing everything is expensive under high load.' },
+    'The data is at <strong>v1</strong>. The <strong>optimistic</strong> model assumes conflicts are rare: <strong>nobody takes locks</strong>.',
+    '<strong>A reads</strong> the data and notes it read <strong>v1</strong>. It locks nothing.',
+    '<strong>B reads the same data</strong>, also at v1. The conflict is already latent… and nobody noticed.',
+    'Both modify <strong>their local copy</strong> at once: zero blocking, full parallelism.',
+    '<strong>A commits</strong>: the data is still at the version it read (v1), so the change applies and it moves to <strong>v2</strong>.',
+    '<strong>B tries to commit</strong>: it read v1, but the data is already at v2. <strong>Conflict: B aborts</strong> and all its work is thrown away.',
+    'B <strong>retries from scratch</strong>: it reads again, now v2, and redoes its work.',
+    'Now the version matches: B commits and the data moves to <strong>v3</strong>. Deadlock-free and very parallel; but redoing is expensive under heavy load.',
   ],
   pess: [
-    { a: '—', b: '—', msg: 'Same scenario, but with <strong>locking (2PL)</strong>: before touching the data you have to take the lock.' },
-    { a: 'takes the lock', b: '—', msg: "<strong>A takes the data's lock</strong>. It's now the only one that can touch it." },
-    { a: 'reads v1', b: 'blocked', msg: "<strong>B wants the lock and BLOCKS</strong>: it's left waiting, doing nothing useful. This is the cost of the pessimistic model — but also its guarantee." },
-    { a: 'modifies', b: 'blocked', msg: 'A works undisturbed: nobody can read an intermediate state.' },
-    { a: 'commit', b: 'blocked', msg: 'A commits → the data moves to <strong>v2</strong>. It still holds the lock (in <em>strict</em> 2PL it is released only now).' },
-    { a: 'releases the lock', b: 'takes the lock', msg: 'A releases and <strong>B wakes up</strong> with the lock. There was no conflict and no wasted work: B simply waited its turn.' },
-    { a: 'done', b: 'reads v2 and modifies', msg: 'B reads the <strong>already updated</strong> value (v2) and works on it. It never read stale data.' },
-    { a: 'done', b: 'commit', msg: 'B commits → <strong>v3</strong>. <strong>Advantage</strong>: zero wasted work. <strong>Disadvantage</strong>: B was blocked doing nothing, and if two transactions request crossed locks → <strong>deadlock</strong>.' },
+    'Same scenario with <strong>locks (2PL)</strong>: before touching the data you have to take the lock.',
+    '<strong>A takes the lock</strong>: it is now the only one that can touch the data.',
+    'A reads v1. <strong>B asks for the lock and blocks</strong>: it waits doing nothing useful. That is the cost, and also the guarantee.',
+    'A works undisturbed: nobody can see an intermediate state.',
+    'A commits and the data moves to <strong>v2</strong>. In <em>strict</em> 2PL the lock is released only now.',
+    'A releases the lock and <strong>B wakes up</strong> holding it. No conflict, no wasted work: B waited its turn.',
+    'B reads the <strong>already updated</strong> value (v2): it never sees stale data.',
+    'B commits and the data moves to <strong>v3</strong>. Zero discarded work, but B was blocked; and crossed locks can lead to <strong>deadlock</strong>.',
   ],
 };
 
 /**
- * Control de concurrencia: optimista (sin locks, verifica al commitear
- * y aborta si hubo conflicto) vs pesimista (2PL, bloquea y espera).
+ * Control de concurrencia como línea de tiempo: arriba el cliente A, abajo
+ * el B y en el medio el dato con sus versiones. Las lecturas y commits son
+ * flechas; el trabajo, barras que terminan verdes (commit) o rayadas en rojo
+ * (abortado). Optimista: sin locks, verifica al commitear y el perdedor
+ * rehace. Pesimista (2PL): el lock se ve como una tira sobre quien lo tiene
+ * y el otro espera (barra punteada).
  */
 @Component({
   selector: 'app-optimistic-detail',
@@ -165,79 +210,158 @@ const EN: typeof ES = {
         </div>
       </div>
 
-      <div class="board">
-        <!-- cliente A -->
-        <div class="client" [attr.data-st]="cur()?.aState">
-          <div class="c-head">{{ t().client }} A <span [class]="'chip ' + chip(cur()?.aState)[0]">{{ chip(cur()?.aState)[1] }}</span></div>
-          <div class="c-act">{{ line().a }}</div>
-          @if (cur()?.aRead) {
-            <div class="c-read">{{ t().read }} <strong>v{{ cur()!.aRead }}</strong></div>
-          }
-        </div>
+      <div class="stage">
+        <svg [attr.viewBox]="'0 0 ' + G().W + ' ' + h" role="img" [attr.aria-label]="t().diagram">
+          <defs>
+            <pattern id="opt-waste" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="6" height="6" fill="var(--st-dead-bg)" />
+              <rect width="3" height="6" fill="var(--st-dead)" opacity="0.55" />
+            </pattern>
+            @for (m of markers; track m.id) {
+              <marker [attr.id]="'opt-ar-' + m.id" orient="auto" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="6" refY="4">
+                <path d="M0 0 L8 4 L0 8 Z" [style.fill]="m.c" />
+              </marker>
+            }
+          </defs>
 
-        <!-- el dato -->
-        <div class="data" [class.conflict]="cur()?.conflict">
-          <div class="d-label">{{ t().shared }}</div>
-          <div class="d-ver">v{{ cur()?.version ?? 1 }}</div>
-          @if (pess()) {
-            <div class="d-lock" [class.taken]="!!cur()?.lock">
-              @if (cur()?.lock; as l) { {{ t().lockOf(l) }} } @else { {{ t().lockFree }} }
-            </div>
-          } @else {
-            <div class="d-lock free">{{ t().noLocks }}</div>
+          <!-- carriles -->
+          @for (ln of lanes; track ln.id) {
+            <line class="rail" [attr.x1]="G().x0" [attr.x2]="G().x0 + 8 * G().cw" [attr.y1]="ln.y" [attr.y2]="ln.y" />
+            <circle class="who" [attr.cx]="G().x0 / 2" [attr.cy]="ln.y" r="13" />
+            <text class="who-t" [attr.x]="G().x0 / 2" [attr.y]="ln.y + 4">{{ ln.id }}</text>
           }
-          @if (cur()?.conflict) {
-            <div class="d-conf">{{ t().mismatch }}</div>
-          }
-        </div>
+          <text class="lane-t" [attr.x]="G().x0 / 2" [attr.y]="dataY + 4">{{ t().data }}</text>
 
-        <!-- cliente B -->
-        <div class="client" [attr.data-st]="cur()?.bState">
-          <div class="c-head">{{ t().client }} B <span [class]="'chip ' + chip(cur()?.bState)[0]">{{ chip(cur()?.bState)[1] }}</span></div>
-          <div class="c-act">{{ line().b }}</div>
-          @if (cur()?.bRead) {
-            <div class="c-read">{{ t().read }} <strong>v{{ cur()!.bRead }}</strong></div>
+          <!-- columna del paso actual -->
+          @if (cur() >= 0) {
+            <rect class="now" [attr.x]="colX(cur())" y="12" [attr.width]="G().cw" [attr.height]="h - 24" rx="6" />
           }
+
+          <!-- versiones del dato -->
+          @for (v of vers(); track v.v) {
+            <g class="ver pop" [class.cur]="v.last">
+              <rect [attr.x]="v.x + 3" [attr.y]="dataY - verH / 2" [attr.width]="v.w - 6" [attr.height]="verH" rx="6" />
+              <text [attr.x]="v.x + v.w / 2" [attr.y]="dataY + 5">v{{ v.v }}</text>
+            </g>
+          }
+
+          <!-- locks: tira sobre el carril de quien lo tiene -->
+          @for (l of locks(); track $index) {
+            <g class="lk pop">
+              <rect class="strip" [attr.x]="l.x + 3" [attr.y]="l.y" [attr.width]="l.w - 6" [style.width.px]="l.w - 6" height="4" rx="2" />
+              <g [attr.transform]="'translate(' + (l.x + 10) + ',' + (l.y + 2) + ')'">
+                <path d="M-3.5 -1 v-3 a3.5 3.5 0 0 1 7 0 v3" />
+                <rect x="-5.5" y="-1" width="11" height="8" rx="1.5" />
+              </g>
+            </g>
+          }
+
+          <!-- trabajo de cada cliente -->
+          @for (b of bars(); track $index) {
+            <rect class="bar pop" [attr.data-k]="b.k" [attr.x]="b.x + 3" [attr.y]="b.y - barH / 2"
+                  [attr.width]="b.w - 6" [style.width.px]="b.w - 6" [attr.height]="barH" rx="4" />
+          }
+
+          <!-- lecturas y commits -->
+          @for (a of arrows(); track $index) {
+            <g class="ar pop" [attr.data-d]="a.dir">
+              <line [attr.x1]="a.x" [attr.y1]="a.y1" [attr.x2]="a.x" [attr.y2]="a.y2" [attr.marker-end]="'url(#opt-ar-' + a.dir + ')'" />
+              @if (a.v) {
+                <text class="ar-v" [attr.x]="a.x + 6" [attr.y]="(a.y1 + a.y2) / 2 + 4">v{{ a.v }}</text>
+              }
+              @if (a.dir === 'reject') {
+                <g class="x" [attr.transform]="'translate(' + a.x + ',' + (a.y1 + a.y2) / 2 + ')'">
+                  <circle r="8" />
+                  <path d="M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5" />
+                </g>
+              }
+            </g>
+          }
+        </svg>
+
+        <div class="lg">
+          <span><i class="sw work"></i>{{ t().lgWork }}</span>
+          <span><i class="sw ok"></i>{{ t().lgOk }}</span>
+          <span><i class="sw waste"></i>{{ t().lgWasted }}</span>
+          <span><i class="sw wait"></i>{{ t().lgWait }}</span>
+          <span><i class="sw lock"></i>{{ t().lgLock }}</span>
+          <span><i class="sw arr">↕</i>{{ t().lgArrow }}</span>
         </div>
       </div>
 
-      <div class="cmp">
-        <div class="cmp-col" [class.on]="!pess()" [innerHTML]="t().cmpOpt"></div>
-        <div class="cmp-col" [class.on]="pess()" [innerHTML]="t().cmpPess"></div>
+      <div class="mets">
+        <div class="stat" [class.bad]="wastedSteps() > 0">
+          <div class="s-k">{{ t().wasted }}</div><div class="s-v">{{ t().steps(wastedSteps()) }}</div>
+        </div>
+        <div class="stat" [class.warn]="blockedSteps() > 0">
+          <div class="s-k">{{ t().blocked }}</div><div class="s-v">{{ t().steps(blockedSteps()) }}</div>
+        </div>
       </div>
 
-      <app-step-footer [anim]="this" [total]="steps().length" [msg]="statusMsg()" />
+      <app-step-footer [anim]="this" [total]="steps" [msg]="statusMsg()" />
     </div>
   `,
   styles: `
-    .board { display: grid; grid-template-columns: 1fr 0.85fr 1fr; gap: 12px; align-items: stretch; }
-    .client { background: var(--w-card); border: 1.5px solid var(--st-idle-line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.25s, background 0.25s; }
-    .client[data-st='work'] { border-color: var(--st-act); }
-    .client[data-st='ok'] { border-color: var(--st-ok); background: var(--st-ok-bg); }
-    .client[data-st='fail'] { border-color: var(--st-dead); background: var(--st-dead-bg); }
-    .client[data-st='wait'] { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
-    .c-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 700; font-size: 0.86rem; color: #fff; }
-    .c-act { font-size: 0.9rem; color: var(--text); min-height: 22px; }
-    .c-read { font-size: 0.7rem; color: var(--text-dim); font-family: Consolas, monospace; }
-    .c-read strong { color: var(--text); }
+    svg { display: block; width: 100%; height: auto; }
+    .rail { stroke: var(--w-line); stroke-dasharray: 2 4; }
+    .who { fill: var(--w-card); stroke: var(--st-idle); stroke-width: 1.5; }
+    .who-t { fill: #e6edf3; font-size: 12px; font-weight: 800; text-anchor: middle; }
+    .lane-t { fill: var(--text-dim); font-size: 10px; font-weight: 700; text-anchor: middle; }
+    .now { fill: #ffffff; opacity: 0.04; }
 
-    .data { background: var(--w-stage); border: 2px solid var(--st-idle-line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: border-color 0.25s; }
-    .data.conflict { border-color: var(--st-dead); }
-    .d-label { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--st-idle); font-weight: 700; }
-    .d-ver { font-family: Consolas, monospace; font-size: 2rem; font-weight: 800; color: var(--text); line-height: 1.1; }
-    .d-lock { font-size: 0.7rem; color: var(--st-idle); font-family: Consolas, monospace; }
-    .d-lock.taken { color: var(--st-act-fg); }
-    .d-lock.free { font-style: italic; }
-    .d-conf { font-size: 0.66rem; color: var(--st-dead-fg); text-align: center; font-weight: 700; }
+    .ver rect { fill: var(--w-card); stroke: var(--st-idle-line); stroke-width: 1.5; }
+    .ver text { fill: var(--text-dim); font: 800 13px Consolas, monospace; text-anchor: middle; }
+    .ver.cur rect { stroke: #e6edf3; }
+    .ver.cur text { fill: var(--text); }
 
-    .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .cmp-col { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 12px; font-size: 0.74rem; color: var(--st-idle); line-height: 1.5; transition: border-color 0.2s, color 0.2s; }
-    .cmp-col.on { border-color: #e6edf3; color: var(--text-dim); }
-    .cmp-col.on strong { color: var(--text); }
+    .strip { fill: var(--st-act); transition: width 0.35s ease; }
+    .lk path, .lk g rect { fill: var(--w-stage); stroke: var(--st-act); stroke-width: 1.4; }
 
+    .bar { transition: width 0.35s ease, fill 0.25s, stroke 0.25s; stroke-width: 1.5; }
+    .bar[data-k='work'] { fill: var(--st-act-bg); stroke: var(--st-act); }
+    .bar[data-k='ok'] { fill: var(--st-ok-bg); stroke: var(--st-ok); }
+    .bar[data-k='wasted'] { fill: url(#opt-waste); stroke: var(--st-dead); }
+    .bar[data-k='wait'] { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-dasharray: 4 3; }
+
+    .ar line { stroke-width: 2; }
+    .ar[data-d='read'] line { stroke: var(--text-dim); }
+    .ar[data-d='commit'] line { stroke: var(--st-ok); }
+    .ar[data-d='reject'] line { stroke: var(--st-dead); stroke-dasharray: 4 3; }
+    .ar-v { fill: var(--text-dim); font: 700 10px Consolas, monospace; }
+    .x circle { fill: var(--st-dead-bg); stroke: var(--st-dead); }
+    .x path { stroke: var(--st-dead-fg); stroke-width: 1.8; }
+
+    .pop { animation: opt-pop 0.3s ease-out; transform-box: fill-box; transform-origin: center; }
+    @keyframes opt-pop { from { opacity: 0; transform: scale(0.6); } }
+
+    .lg { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 8px; font-size: 0.72rem; color: var(--text-dim); }
+    .lg span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { display: inline-block; width: 20px; height: 9px; border: 1.5px solid; border-radius: 3px; font-style: normal; }
+    .sw.work { border-color: var(--st-act); background: var(--st-act-bg); }
+    .sw.ok { border-color: var(--st-ok); background: var(--st-ok-bg); }
+    .sw.waste { border-color: var(--st-dead); background: repeating-linear-gradient(45deg, var(--st-dead-bg) 0 3px, #7a2b2e 3px 5px); }
+    .sw.wait { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .sw.lock { height: 4px; border: none; background: var(--st-act); }
+    .sw.arr { width: auto; height: auto; border: none; color: var(--text-dim); font-weight: 800; }
+
+    .mets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .mets .stat { flex: 1; min-width: 130px; }
+    .s-v { font: 800 1.05rem Consolas, monospace; color: var(--text); }
+    .stat.bad { border-color: var(--st-dead); }
+    .stat.bad .s-v { color: var(--st-dead-fg); }
+    .stat.warn { border-color: var(--st-wait); }
+    .stat.warn .s-v { color: var(--st-wait-fg); }
+
+    /* en el celular el SVG se achica bastante: textos más grandes */
     @media (max-width: 720px) {
-      .board { grid-template-columns: 1fr; }
-      .cmp { grid-template-columns: 1fr; }
+      .ver text { font-size: 15px; }
+      .ar-v { font-size: 13px; }
+      .lane-t { font-size: 12px; }
+      .who-t { font-size: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .bar, .strip { transition: none; }
+      .pop { animation: none; }
     }
   `,
 })
@@ -245,10 +369,42 @@ export class OptimisticDetail extends SteppedAnim implements OnDestroy {
   readonly pess = signal(false);
   readonly t = injectText(ES, EN);
 
-  readonly steps = computed<Step[]>(() => (this.pess() ? PESSIMISTIC : OPTIMISTIC));
+  readonly steps = STEPS;
+  readonly h = H;
+  readonly dataY = DATA_Y;
+  readonly barH = BAR_H;
+  readonly verH = VER_H;
+  readonly markers = [
+    { id: 'read', c: 'var(--text-dim)' },
+    { id: 'commit', c: 'var(--st-ok)' },
+    { id: 'reject', c: 'var(--st-dead)' },
+  ];
+  readonly lanes = [
+    { id: 'A' as Lane, y: LANE_Y.A },
+    { id: 'B' as Lane, y: LANE_Y.B },
+  ];
+
+  private readonly mq = matchMedia(NARROW_MQ);
+  private readonly narrow = signal(this.mq.matches);
+  private readonly onMq = (e: MediaQueryListEvent) => this.narrow.set(e.matches);
+
+  readonly G = computed(() => (this.narrow() ? NARROW : WIDE));
+  readonly sc = computed<Scenario>(() => (this.pess() ? PESSIMISTIC : OPTIMISTIC));
+
+  /** paso que se muestra: -1 antes de arrancar (solo la v1), el último al terminar */
+  readonly cur = computed(() => {
+    if (this.finished()) return STEPS - 1;
+    return this.index();
+  });
+  private readonly shown = computed(() => Math.max(this.cur(), 0));
+
+  constructor() {
+    super();
+    this.mq.addEventListener('change', this.onMq);
+  }
 
   protected stepCount(): number {
-    return this.steps().length;
+    return STEPS;
   }
   protected override stepTravel(_i: number): number {
     return 450;
@@ -257,37 +413,75 @@ export class OptimisticDetail extends SteppedAnim implements OnDestroy {
     return 3400;
   }
 
-  readonly cur = computed<Step | null>(() => {
-    const i = this.index();
-    if (i < 0) return this.steps()[0];
-    return this.finished() ? this.steps()[this.steps().length - 1] : this.steps()[i];
-  });
-
-  /** qué hace cada cliente y la explicación del paso mostrado */
-  readonly line = computed<Line>(() => {
-    const t = this.t();
-    const lines = this.pess() ? t.pess : t.opt;
-    const i = this.index();
-    if (i < 0) return lines[0];
-    return this.finished() ? lines[lines.length - 1] : lines[i];
-  });
-
-  /** estado del cliente → [clase del chip, texto] */
-  chip(s: Step['aState']): [string, string] {
-    const t = this.t();
-    switch (s) {
-      case 'work':
-        return ['act', t.working];
-      case 'ok':
-        return ['ok', t.committed];
-      case 'fail':
-        return ['dead', t.aborted];
-      case 'wait':
-        return ['want', t.blocked];
-      default:
-        return ['', t.idle];
-    }
+  colX(i: number): number {
+    return this.G().x0 + i * this.G().cw;
   }
+
+  readonly vers = computed(() => {
+    const k = this.shown();
+    const vs = this.sc().vers.filter((v) => v.s <= k);
+    return vs.map((v, j) => {
+      const end = j + 1 < vs.length ? vs[j + 1].s : STEPS;
+      return { v: v.v, x: this.colX(v.s), w: (end - v.s) * this.G().cw, last: j === vs.length - 1 };
+    });
+  });
+
+  readonly locks = computed(() => {
+    const k = this.cur();
+    return this.sc()
+      .locks.filter((l) => l.s <= k)
+      .map((l) => ({
+        x: this.colX(l.s),
+        w: (Math.min(l.e, k) - l.s + 1) * this.G().cw,
+        y: LANE_Y[l.lane] - BAR_H / 2 - 8,
+      }));
+  });
+
+  readonly bars = computed(() => {
+    const k = this.cur();
+    return this.sc()
+      .bars.filter((b) => b.s <= k)
+      .map((b) => ({
+        x: this.colX(b.s),
+        w: (Math.min(b.e, k) - b.s + 1) * this.G().cw,
+        y: LANE_Y[b.lane],
+        k: b.endAs && b.endAt !== undefined && k >= b.endAt ? b.endAs : b.kind,
+      }));
+  });
+
+  readonly arrows = computed(() => {
+    const k = this.cur();
+    return this.sc()
+      .arrows.filter((a) => a.at <= k)
+      .map((a) => {
+        const laneY = LANE_Y[a.lane];
+        const up = a.lane === 'A'; // A está arriba del dato
+        const nearLane = laneY + (up ? 1 : -1) * (BAR_H / 2 + 3);
+        const nearData = DATA_Y + (up ? -1 : 1) * (VER_H / 2 + 3);
+        const toLane = a.dir === 'read';
+        return {
+          dir: a.dir,
+          v: a.v,
+          x: this.colX(a.at) + this.G().cw / 2,
+          y1: toLane ? nearData : nearLane,
+          y2: toLane ? nearLane : nearData,
+        };
+      });
+  });
+
+  readonly wastedSteps = computed(() => {
+    const k = this.cur();
+    return this.sc()
+      .bars.filter((b) => b.endAs === 'wasted' && b.endAt !== undefined && k >= b.endAt)
+      .reduce((n, b) => n + (b.e - b.s + 1), 0);
+  });
+
+  readonly blockedSteps = computed(() => {
+    const k = this.cur();
+    return this.sc()
+      .bars.filter((b) => b.kind === 'wait' && b.s <= k)
+      .reduce((n, b) => n + (Math.min(b.e, k) - b.s + 1), 0);
+  });
 
   setPess(v: boolean): void {
     if (this.pess() === v) return;
@@ -298,10 +492,13 @@ export class OptimisticDetail extends SteppedAnim implements OnDestroy {
   readonly statusMsg = computed(() => {
     const t = this.t();
     if (this.finished()) return this.pess() ? t.outroPess : t.outroOpt;
-    return this.index() < 0 ? t.intro : this.line().msg;
+    const i = this.index();
+    if (i < 0) return t.intro;
+    return (this.pess() ? t.pess : t.opt)[i];
   });
 
   ngOnDestroy(): void {
     this.destroy();
+    this.mq.removeEventListener('change', this.onMq);
   }
 }
