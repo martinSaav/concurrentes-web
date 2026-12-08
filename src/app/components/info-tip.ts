@@ -78,7 +78,8 @@ const GAP = 6;
 const MARGIN = 8;
 
 type Glossary = typeof import('../data/glossary');
-type Shown = { kind: 'rust'; item: RustItem } | { kind: 'term'; id: TermId };
+/** `inHome`: el término se abrió dentro del tema que lo explica (sin link a ese mismo tema) */
+type Shown = { kind: 'rust'; item: RustItem } | { kind: 'term'; id: TermId; inHome: boolean };
 interface TopicRef {
   slug: string;
   idx: number;
@@ -119,6 +120,14 @@ function scopesOf(el: Element): string[] {
     if (s) out.push(s);
   }
   return out;
+}
+
+/** sección (data-scope) y número de tema (article#tN) donde está un elemento */
+function placeOf(el: Element): { slug: string; idx: number } {
+  return {
+    slug: el.closest('[data-scope]')?.getAttribute('data-scope') ?? '',
+    idx: Number(/^t(\d+)$/.exec(el.closest('article')?.id ?? '')?.[1] ?? -1),
+  };
 }
 
 function host(url: string): string {
@@ -322,7 +331,7 @@ export class InfoTip {
     const text = en ? term.en : term.es;
     const links: Link[] = [];
     const home = this.topicOf(s.id);
-    if (home) {
+    if (home && !s.inHome) {
       const title = this.i18n.sections().find((x) => x.slug === home.slug)?.topics[home.idx]?.title ?? '';
       links.push({ label: t.topic, sub: title, href: `/s/${home.slug}#t${home.idx}`, topic: home });
     }
@@ -469,7 +478,10 @@ export class InfoTip {
   private shownFor(a: HTMLElement): Shown | null {
     if (a.classList.contains('gl')) {
       const id = a.dataset['term'];
-      return this.glossary && id && id in this.glossary.TERMS ? { kind: 'term', id: id as TermId } : null;
+      if (!this.glossary || !id || !(id in this.glossary.TERMS)) return null;
+      const home = this.topicOf(id as TermId);
+      const at = placeOf(a);
+      return { kind: 'term', id: id as TermId, inHome: !!home && home.slug === at.slug && home.idx === at.idx };
     }
     const item = this.itemFor(a);
     return item ? { kind: 'rust', item } : null;
@@ -526,15 +538,15 @@ export class InfoTip {
 
   /**
    * Envuelve en `.gl` la primera aparición de cada término del glosario en el texto de un
-   * tema, salvo en el tema que lo explica o si el tema lo define en una tabla `.defs`.
+   * tema, salvo en el tema que lo explica (a menos que tenga `markHome`) o si el tema lo
+   * define en una tabla `.defs`.
    * Volver a escanear no cambia nada: lo ya marcado cuenta.
    */
   private scan(body: Element): void {
     const g = this.glossary;
     if (!g) return;
     const { re, idOf } = g.termMatcher(this.i18n.lang());
-    const slug = body.closest('[data-scope]')?.getAttribute('data-scope') ?? '';
-    const idx = Number(/^t(\d+)$/.exec(body.closest('article')?.id ?? '')?.[1] ?? -1);
+    const { slug, idx } = placeOf(body);
     const done = new Set(Array.from(body.querySelectorAll<HTMLElement>('.gl'), (e) => e.dataset['term']));
     // una tabla de definiciones (table.defs) explica los términos de su primera columna: en
     // este tema esos términos ya están definidos y no llevan ventanita en ningún lado
@@ -563,7 +575,7 @@ export class InfoTip {
         const term = g.TERMS[id];
         if (term.sections && !term.sections.includes(slug)) continue;
         const home = this.topicOf(id);
-        if (home && home.slug === slug && home.idx === idx) continue;
+        if (home && !term.markHome && home.slug === slug && home.idx === idx) continue;
         done.add(id);
         cuts.push([m.index, m.index + m[0].length, id]);
       }

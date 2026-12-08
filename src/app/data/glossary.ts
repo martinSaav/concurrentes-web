@@ -27,6 +27,8 @@ export interface Term {
   url?: string;
   urlEs?: string;
   sections?: string[];
+  /** marcarlo también en su tema, cuando ahí solo se lo menciona de pasada */
+  markHome?: boolean;
 }
 
 const BOOK = 'https://doc.rust-lang.org/book/';
@@ -112,6 +114,8 @@ export const GLOSSARY = {
       def: "The processes aren't blocked (they keep moving), but none makes progress, because each one reacts to the others: for example, they all release what they hold and retry in lockstep. Like starvation, it is a liveness failure.",
     },
     topic: { slug: 'sincro', title: 'Deadlock: las 4 condiciones' },
+    url: WIKI_EN + 'Deadlock_(computer_science)#Livelock',
+    markHome: true,
   },
   'busy-waiting': {
     es: {
@@ -422,6 +426,34 @@ export const GLOSSARY = {
   },
 
   /* ---------------- fork-join y paralelismo de datos ---------------- */
+  'moores-law': {
+    es: {
+      term: 'Ley de Moore',
+      match: ['ley de Moore'],
+      def: 'La observación de que la cantidad de transistores en un chip se duplica cada dos años, aproximadamente. Durante décadas eso también hizo más rápido a cada core; desde mediados de los 2000 la frecuencia dejó de subir y los transistores extra se usan para más cores y unidades vectoriales (SIMD).',
+    },
+    en: {
+      term: "Moore's law",
+      match: ["Moore's law", 'Moore’s law'],
+      def: 'The observation that the number of transistors on a chip doubles roughly every two years. For decades that also made each core faster; since the mid-2000s clock speeds stopped rising, and the extra transistors go into more cores and vector units (SIMD).',
+    },
+    url: WIKI_EN + 'Moore%27s_law',
+    urlEs: WIKI_ES + 'Ley_de_Moore',
+  },
+  alu: {
+    es: {
+      term: 'ALU (unidad aritmético-lógica)',
+      match: ['ALU', 'unidad aritmético-lógica', 'unidad aritmética lógica'],
+      def: 'La parte del procesador que hace las cuentas: sumas, restas, comparaciones y operaciones de bits sobre los valores de los registros. Con varias ALUs trabajando a la vez, una sola instrucción puede operar sobre muchos datos (SIMD).',
+    },
+    en: {
+      term: 'ALU (arithmetic logic unit)',
+      match: ['ALU', 'arithmetic logic unit'],
+      def: 'The part of the processor that does the math: additions, subtractions, comparisons and bit operations on the values in the registers. With several ALUs working at once, a single instruction can operate on many pieces of data (SIMD).',
+    },
+    url: WIKI_EN + 'Arithmetic_logic_unit',
+    urlEs: WIKI_ES + 'Unidad_aritm%C3%A9tica_l%C3%B3gica',
+  },
   'fork-join': {
     es: {
       term: 'Fork-join',
