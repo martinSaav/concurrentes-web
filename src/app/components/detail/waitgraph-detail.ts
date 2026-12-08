@@ -79,7 +79,7 @@ const ES = {
   waits: (p: string, r: string) => `<strong>${p} espera ${r}</strong>: se bloquea hasta que se libere.`,
   holds: (p: string, r: string) => `<strong>${p} tiene ${r}</strong>: el recurso le está asignado.`,
   deadlock: (c: string) =>
-    `<strong>Deadlock</strong>: hay un ciclo <code>${c}</code>. Cada uno retiene algo que el siguiente necesita — la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
+    `<strong>Deadlock</strong>: hay un ciclo <code>${c}</code>. Cada uno retiene algo que el siguiente necesita: la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
   presetCycle: (c: string) =>
     `Ciclo <code>${c}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`,
   presetNoCycle: 'Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
@@ -129,7 +129,7 @@ const EN: typeof ES = {
   waits: (p, r) => `<strong>${p} waits for ${r}</strong>: it blocks until it is released.`,
   holds: (p, r) => `<strong>${p} holds ${r}</strong>: the resource is assigned to it.`,
   deadlock: (c) =>
-    `<strong>Deadlock</strong>: there is a cycle <code>${c}</code>. Each one holds something the next one needs — Coffman's <strong>circular wait</strong>. To break it you have to abort someone (the "victim") or take the resource away.`,
+    `<strong>Deadlock</strong>: there is a cycle <code>${c}</code>. Each one holds something the next one needs: Coffman's <strong>circular wait</strong>. To break it you have to abort someone (the "victim") or take the resource away.`,
   presetCycle: (c) =>
     `Cycle <code>${c}</code>: deadlock. Try removing an edge (click its two nodes) to break it.`,
   presetNoCycle: 'No cycles: no deadlock. Every process can eventually make progress.',

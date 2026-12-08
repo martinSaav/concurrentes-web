@@ -673,7 +673,7 @@ export class DistmutexDetail implements OnDestroy {
   /* vistas derivadas                                                    */
   /* ------------------------------------------------------------------ */
 
-  readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '—' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', this.t().decimal)));
+  readonly msgsPerCs = computed(() => (this.csCount() === 0 ? '-' : (this.msgCount() / this.csCount()).toFixed(1).replace('.', this.t().decimal)));
   readonly holderView = computed(() => (this.holder() === null ? this.t().nobody : 'N' + this.holder()));
   readonly tokenView = computed(() => {
     const t = this.t();

@@ -13,10 +13,10 @@ export const PETRI: Section = {
       title: 'The model: places, transitions, tokens',
       widget: 'petri-detail',
       html: `
-<p>A <strong>Petri net</strong> is a <strong>bipartite</strong> directed graph. The <strong>ordinary net</strong> is <span class="formula">PN = (T, P, A)</span>: <strong>transitions</strong> <code>T</code> (bars — the <strong>events</strong> that change the state), <strong>places</strong> <code>P</code> (circles — the <strong>states</strong>/conditions) and <strong>arcs</strong> <code>A ⊆ (T×P) ∪ (P×T)</code> — always from place to transition or vice versa, never between two of the same kind.</p>
+<p>A <strong>Petri net</strong> is a <strong>bipartite</strong> directed graph. The <strong>ordinary net</strong> is <span class="formula">PN = (T, P, A)</span>: <strong>transitions</strong> <code>T</code> (bars: the <strong>events</strong> that change the state), <strong>places</strong> <code>P</code> (circles: the <strong>states</strong>/conditions) and <strong>arcs</strong> <code>A ⊆ (T×P) ∪ (P×T)</code>, always from place to transition or vice versa, never between two of the same kind.</p>
 <ul>
 <li>The <strong>marking function</strong> <span class="formula">M : P → ℕ∪0</span> tells how many <strong>tokens</strong> are in each place. The vector M is THE snapshot of the system state; <code>M₀</code> is the initial marking.</li>
-<li>The <strong>general net</strong> adds weights: <span class="formula">PN = (T, P, A, W, M₀)</span> with <code>W : A → ℕ</code>. Firing rule: t is <strong>enabled</strong> ⟺ <span class="formula">M(p) ≥ W(p,t) ∀p ∈ I(t)</span>. Firing consumes <code>W(p,t)</code> from each input and produces <code>W(t,p')</code> in each output — atomically.</li>
+<li>The <strong>general net</strong> adds weights: <span class="formula">PN = (T, P, A, W, M₀)</span> with <code>W : A → ℕ</code>. Firing rule: t is <strong>enabled</strong> ⟺ <span class="formula">M(p) ≥ W(p,t) ∀p ∈ I(t)</span>. Firing consumes <code>W(p,t)</code> from each input and produces <code>W(t,p')</code> in each output, atomically.</li>
 <li>Non-determinism is explicit: if several are enabled, <em>any</em> of them may fire. That IS concurrency in the model.</li>
 </ul>
 <p><strong>Input and Output functions.</strong> They are the other way to describe the arcs: instead of listing pairs, each transition is associated with its places. With them the net is written <span class="formula">PN = (P, T, I, O)</span>:</p>
@@ -38,7 +38,7 @@ export const PETRI: Section = {
 <li><strong>Boundedness</strong>: the net is <em>k-bounded</em> if no place exceeds k tokens in any reachable marking (finite graph). Example 2 from the lectures is NOT bounded: one place grows without limit → infinite graph. When modelling a buffer, that's a buffer that blows up.</li>
 <li><strong>Deadlock</strong>: a <strong>dead marking</strong> = a node with no outgoing edges (no transition enabled). If there is none and firing can always continue, the net is <strong>live</strong>.</li>
 <li><strong>Reversibility</strong>: can M₀ be reached again from every marking?</li>
-<li><strong>Mutual exclusion</strong>: is there any reachable marking with tokens in P3 and P4 at the same time? If there isn't, exclusion is <strong>proven</strong> — for every possible interleaving.</li>
+<li><strong>Mutual exclusion</strong>: is there any reachable marking with tokens in P3 and P4 at the same time? If there isn't, exclusion is <strong>proven</strong> for every possible interleaving.</li>
 </ul>
 <span class="warn">"I tried it a thousand times and it never hung" vs "the reachability graph has no dead markings": the first is anecdotal evidence, the second is a PROOF. That contrast is exactly the value of modelling with Petri nets.</span>`,
     },
@@ -48,7 +48,7 @@ export const PETRI: Section = {
 <p>In the lab, nets are modelled with <strong>PIPE</strong> and the usual ones are analysed (the <code>.xml</code> files in the repo):</p>
 <ul>
 <li><strong>Mutex</strong>: the lock is a PLACE with one token (P2). Entering the CS = a transition that consumes from "outside" AND from the lock; leaving = a transition that gives both back. Exclusion is verified on the reachability graph: there is no marking with both processes in the CS.</li>
-<li><strong>Bounded producer-consumer</strong>: two complementary places — <code>buffer</code> (items) and <code>free</code> (with N initial tokens). Depositing consumes a "free" and produces an "item"; withdrawing, the other way round. The sum is invariant = N: the buffer never overflows, proven.</li>
+<li><strong>Bounded producer-consumer</strong>: two complementary places: <code>buffer</code> (items) and <code>free</code> (with N initial tokens). Depositing consumes a "free" and produces an "item"; withdrawing, the other way round. The sum is invariant = N: the buffer never overflows, proven.</li>
 <li><strong>Barber and philosophers</strong>: tokens in a place count waiting customers / free forks; the philosophers' deadlock shows up as a dead marking in the graph.</li>
 <li><strong>Banker</strong>: available resources are tokens; allocating/releasing moves them with weights.</li>
 </ul>

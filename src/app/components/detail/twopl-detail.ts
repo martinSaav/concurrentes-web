@@ -46,7 +46,7 @@ const ES = {
   outroStrict:
     '<strong>Strict 2PL</strong>: la contracción ocurre <strong>después del commit</strong>. Evita dirty reads y abortos en cascada, pero retiene los locks más tiempo → menos concurrencia. Es lo que usan la mayoría de las bases de datos reales.',
   outroPlain:
-    '<strong>2PL clásico</strong>: garantiza <em>serializabilidad</em> — el resultado equivale a alguna ejecución secuencial. Pero puede haber <strong>deadlocks</strong> (dos transacciones pidiendo locks cruzados) y dirty reads si alguien lee lo liberado antes del commit.',
+    '<strong>2PL clásico</strong>: garantiza <em>serializabilidad</em>: el resultado equivale a alguna ejecución secuencial. Pero puede haber <strong>deadlocks</strong> (dos transacciones pidiendo locks cruzados) y dirty reads si alguien lee lo liberado antes del commit.',
   /** un texto por operación de PLAIN */
   plain: [
     'Arranca la transacción, sin locks tomados.',
@@ -56,7 +56,7 @@ const ES = {
     'Escribe B. Nadie más puede tocar A ni B.',
     '<strong>LOCKED POINT</strong>: el momento de máximo bloqueo. Es el pico de la curva y el punto donde la transacción queda "serializada" respecto de las demás.',
     'Escribe C con los 3 locks en la mano.',
-    '<strong>Fase de contracción</strong>: empieza a liberar. A partir de acá <strong>NO puede tomar ningún lock nuevo</strong> — si lo hiciera, se rompería la serializabilidad.',
+    '<strong>Fase de contracción</strong>: empieza a liberar. A partir de acá <strong>NO puede tomar ningún lock nuevo</strong>: si lo hiciera, se rompería la serializabilidad.',
     'Libera B. Otra transacción ya puede tomarlo… <strong>aunque esta todavía no commiteó</strong>.',
     'Commit con locks ya liberados: si ahora la transacción abortara, otra pudo haber leído datos que se van a deshacer (<strong>dirty read</strong> → aborto en cascada).',
     'Libera el último lock. Transacción terminada.',
@@ -71,7 +71,7 @@ const ES = {
     '<strong>LOCKED POINT</strong>: máximo bloqueo.',
     'Escribe C. Retiene los 3 locks.',
     '<strong>Strict 2PL</strong>: commitea <strong>todavía con todos los locks tomados</strong>. Nadie pudo leer datos intermedios.',
-    'Recién <strong>después del commit</strong> libera todo, de golpe. Por eso no hay dirty reads ni abortos en cascada — a costa de retener los locks más tiempo (menos concurrencia).',
+    'Recién <strong>después del commit</strong> libera todo, de golpe. Por eso no hay dirty reads ni abortos en cascada, a costa de retener los locks más tiempo (menos concurrencia).',
   ],
 };
 
@@ -85,7 +85,7 @@ const EN: typeof ES = {
   outroStrict:
     '<strong>Strict 2PL</strong>: shrinking happens <strong>after the commit</strong>. It avoids dirty reads and cascading aborts, but holds the locks longer → less concurrency. It is what most real databases use.',
   outroPlain:
-    '<strong>Classic 2PL</strong>: it guarantees <em>serializability</em> — the result is equivalent to some sequential execution. But there can be <strong>deadlocks</strong> (two transactions requesting crossed locks) and dirty reads if someone reads what was released before the commit.',
+    '<strong>Classic 2PL</strong>: it guarantees <em>serializability</em>: the result is equivalent to some sequential execution. But there can be <strong>deadlocks</strong> (two transactions requesting crossed locks) and dirty reads if someone reads what was released before the commit.',
   plain: [
     'The transaction starts, with no locks held.',
     '<strong>Growing phase</strong>: the lock on A is taken. In this phase locks can <strong>only be acquired</strong>.',
@@ -94,7 +94,7 @@ const EN: typeof ES = {
     'Writes B. Nobody else can touch A or B.',
     '<strong>LOCKED POINT</strong>: the moment of maximum locking. It is the peak of the curve and the point where the transaction is "serialized" with respect to the others.',
     'Writes C with all 3 locks in hand.',
-    "<strong>Shrinking phase</strong>: it starts releasing. From here on it <strong>CAN'T take any new lock</strong> — if it did, serializability would break.",
+    "<strong>Shrinking phase</strong>: it starts releasing. From here on it <strong>CAN'T take any new lock</strong>: if it did, serializability would break.",
     "Releases B. Another transaction can take it now… <strong>even though this one hasn't committed yet</strong>.",
     'Commit with locks already released: if the transaction aborted now, another one may have read data that is going to be undone (<strong>dirty read</strong> → cascading abort).',
     'Releases the last lock. Transaction done.',
@@ -108,7 +108,7 @@ const EN: typeof ES = {
     '<strong>LOCKED POINT</strong>: maximum locking.',
     'Writes C. It holds all 3 locks.',
     '<strong>Strict 2PL</strong>: it commits <strong>still holding every lock</strong>. Nobody could read intermediate data.',
-    'Only <strong>after the commit</strong> does it release everything, all at once. That is why there are no dirty reads or cascading aborts — at the cost of holding the locks longer (less concurrency).',
+    'Only <strong>after the commit</strong> does it release everything, all at once. That is why there are no dirty reads or cascading aborts, at the cost of holding the locks longer (less concurrency).',
   ],
 };
 

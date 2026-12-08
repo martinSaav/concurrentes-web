@@ -18,7 +18,7 @@ export const MENSAJES: Section = {
 <li><strong>Synchronous</strong>: the sender <strong>waits</strong> for the receiver to get the message (blocking). E.g. synchronized <code>send()</code> and <code>recv()</code>.</li>
 <li><strong>Asynchronous</strong> (buffered): the sender <strong>doesn't wait</strong>; the message is stored in an intermediate buffer.</li>
 </ul>
-<p><strong>2 · Addressing</strong> — how is the recipient of a message decided?</p>
+<p><strong>2 · Addressing</strong>: how is the recipient of a message decided?</p>
 <ul>
 <li><strong>Symmetric</strong>: both processes know each other explicitly.</li>
 <li><strong>Asymmetric</strong>: only the sender or the receiver knows the other.</li>
@@ -30,7 +30,7 @@ export const MENSAJES: Section = {
 <li><strong>Two-way</strong>: back and forth (like a full-duplex socket).</li>
 </ul>
 <p>A <strong>channel</strong> connects processes (or threads), has a name and is <strong>typed</strong> (e.g. a channel of int). It can be synchronous (unbuffered) or asynchronous (with an internal buffer), and is usually one-way.</p>
-<p><strong>Selective input</strong>: lets you listen on several channels and react to the first one that receives something — the good old <code>select</code>:</p>
+<p><strong>Selective input</strong>: lets you listen on several channels and react to the first one that receives something. It is the good old <code>select</code>:</p>
 <span class="rust">either
    ch1 =&gt; var1
 or
@@ -53,16 +53,16 @@ let received = rx.recv().unwrap();</span>
 <li>They are <strong>one-way</strong>: the reading end goes to one thread and the writing end to another.</li>
 <li>They are <strong>typed</strong> (they carry values of a specific type).</li>
 <li>Safe for multiple producers but <strong>a single receiver</strong>: the sending end (<code>tx</code>) can be cloned, the receiving end can <strong>not</strong>.</li>
-<li>A message <strong>transfers ownership</strong>: after <code>send(data)</code>, the producer can no longer touch it — this avoids two parties accessing the same memory region. The borrow checker turns "don't share memory" into a compiled rule.</li>
-<li><code>recv()</code> blocks until there is a message; it returns <code>Err</code> once <strong>all</strong> senders have been dropped (that's how the end is detected — closing the channel is the natural "join").</li>
-<li>Bounded variant: <code>sync_channel(N)</code> — if the buffer is full, <code>send()</code> blocks: <strong>backpressure</strong> for free.</li>
+<li>A message <strong>transfers ownership</strong>: after <code>send(data)</code>, the producer can no longer touch it, which avoids two parties accessing the same memory region. The borrow checker turns "don't share memory" into a compiled rule.</li>
+<li><code>recv()</code> blocks until there is a message; it returns <code>Err</code> once <strong>all</strong> senders have been dropped (that's how the end is detected: closing the channel is the natural "join").</li>
+<li>Bounded variant: <code>sync_channel(N)</code>: if the buffer is full, <code>send()</code> blocks: <strong>backpressure</strong> for free.</li>
 </ul>
-<span class="tip"><strong>Philosophers with channels</strong>: define a channel of booleans with 5 elements (the forks). A philosopher takes from channels i and i+1 (waits for both forks) and when done gives them back by sending <code>true</code>. The value doesn't matter: it's used as "dummy" data — what synchronizes is the <em>act</em> of sending and receiving.</span>`,
+<span class="tip"><strong>Philosophers with channels</strong>: define a channel of booleans with 5 elements (the forks). A philosopher takes from channels i and i+1 (waits for both forks) and when done gives them back by sending <code>true</code>. The value doesn't matter: it's used as "dummy" data: what synchronizes is the <em>act</em> of sending and receiving.</span>`,
     },
     {
       title: 'Remote Procedure Calls (RPC)',
       html: `
-<p>They let a client <strong>run functions on a server</strong> located on another processor. The idea: when a process wants to call a function that isn't on its machine but on another one, it can't just call <code>myFunction()</code> — it needs a <strong>local representative</strong> of that remote function.</p>
+<p>They let a client <strong>run functions on a server</strong> located on another processor. The idea: when a process wants to call a function that isn't on its machine but on another one, it can't just call <code>myFunction()</code>: it needs a <strong>local representative</strong> of that remote function.</p>
 <ul>
 <li><strong>Stubs</strong> have to be implemented on both ends: a stub is a small piece of intermediary code that acts as a <strong>bridge</strong> between client and server.</li>
 <li>The stubs make up the <strong>remote interfaces</strong> used to compile client and server.</li>

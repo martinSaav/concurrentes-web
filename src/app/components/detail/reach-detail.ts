@@ -58,7 +58,7 @@ const NET_EJ1: RNet = {
 const NET_EJ2: RNet = {
   id: 'ej2',
   name: 'Ejemplo 2 (NO acotada)',
-  desc: 'El Ejemplo 2 de la teórica: t1 devuelve el token a p1 Y agrega uno a p2 — p2 puede crecer sin límite. Su grafo de alcance es INFINITO: la red no es acotada.',
+  desc: 'El Ejemplo 2 de la teórica: t1 devuelve el token a p1 Y agrega uno a p2, así que p2 puede crecer sin límite. Su grafo de alcance es INFINITO: la red no es acotada.',
   placeIds: ['p1', 'p2', 'p3'],
   m0: [1, 0, 0],
   trans: [
@@ -138,11 +138,11 @@ const ES = {
   notEnabled: (tid: string, key: string) => `<strong>${tid}</strong> no está habilitada con el marcado actual (${key}).`,
   fired: (tid: string, from: string, to: string) =>
     `<strong>${tid}</strong>: (${from}) → (${to}). El grafo suma este marcado si es nuevo.`,
-  grew: `Un lugar superó los ${UNBOUND_LIMIT} tokens y puede seguir creciendo: la red <strong>NO es acotada</strong> — su grafo de alcance es infinito.`,
+  grew: `Un lugar superó los ${UNBOUND_LIMIT} tokens y puede seguir creciendo: la red <strong>NO es acotada</strong>: su grafo de alcance es infinito.`,
   unbounded: (n: number) =>
     `El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
   bounded: (n: number, d: number) =>
-    `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida)${d === 0 ? ' — la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
+    `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida)${d === 0 ? ', la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
   bfsDone: (n: number) => `BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`,
 };
 
@@ -159,7 +159,7 @@ const EN: typeof ES = {
     },
     ej2: {
       name: 'Example 2 (NOT bounded)',
-      desc: 'Example 2 from the lectures: t1 returns the token to p1 AND adds one to p2 — p2 can grow without limit. Its reachability graph is INFINITE: the net is not bounded.',
+      desc: 'Example 2 from the lectures: t1 returns the token to p1 AND adds one to p2, so p2 can grow without limit. Its reachability graph is INFINITE: the net is not bounded.',
       placeIds: ['p1', 'p2', 'p3'],
     },
     carga: {
@@ -175,11 +175,11 @@ const EN: typeof ES = {
     'Firing transitions draws the graph one marking at a time. BFS builds the whole thing: that is how you verify <strong>boundedness</strong>, <strong>deadlocks</strong> (nodes with no way out) and <strong>reversibility</strong> without running the program even once.',
   notEnabled: (tid, key) => `<strong>${tid}</strong> is not enabled in the current marking (${key}).`,
   fired: (tid, from, to) => `<strong>${tid}</strong>: (${from}) → (${to}). The graph adds this marking if it is new.`,
-  grew: `A place went past ${UNBOUND_LIMIT} tokens and can keep growing: the net is <strong>NOT bounded</strong> — its reachability graph is infinite.`,
+  grew: `A place went past ${UNBOUND_LIMIT} tokens and can keep growing: the net is <strong>NOT bounded</strong>: its reachability graph is infinite.`,
   unbounded: (n) =>
     `BFS doesn't terminate: some places grow without limit → the net is <strong>NOT bounded</strong> and its reachability graph is <strong>infinite</strong> (showing the first ${n}). In prod-cons, this is a buffer that blows up.`,
   bounded: (n, d) =>
-    `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out)${d === 0 ? ' — the net is live' : ''}, bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
+    `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out)${d === 0 ? ', the net is live' : ''}, bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
   bfsDone: (n) => `BFS finished: it explored ${n} markings following every enabled transition.`,
 };
 

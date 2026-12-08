@@ -9,7 +9,7 @@ interface NodeSpec {
   x: number; // %
   y: number; // %
   parent?: string;
-  /** contenido por rango de pasos: [desdePaso, texto] — se usa el último que aplique */
+  /** contenido por rango de pasos: [desdePaso, texto]; se usa el último que aplique */
   content: [number, string][];
   /** paso desde el cual el nodo existe */
   appears: number;
@@ -94,8 +94,8 @@ const ES = {
     '<strong>FORK</strong>: se divide en dos mitades y se hace <code>thread::spawn</code> para cada una. Las mitades son <strong>independientes</strong>: no comparten nada mutable → no hay race conditions posibles.',
     'Cada mitad vuelve a dividirse (recursión) → <strong>4 tareas hoja</strong>. En la práctica se corta por un umbral: crear hilos infinitos cuesta más que ordenar (por eso existe rayon con su pool).',
     'El caso base: las 4 hojas se ordenan <strong>EN PARALELO</strong>, cada una en su hilo. Este es el momento de máximo paralelismo: 4 cores trabajando a la vez.',
-    '<strong>JOIN</strong>: cada padre hace <code>handle.join()</code> — se <strong>bloquea</strong> hasta que sus hijos terminan — y <strong>mergea</strong> las dos mitades ordenadas. El join es el punto de sincronización: acá se espera y se combina.',
-    'JOIN final: el hilo original mergea las dos mitades. Notá la forma del paralelismo: mucho al fondo del árbol, poco arriba — el merge final es <strong>secuencial</strong>, y esa parte no se acelera por más hilos que agregues.',
+    '<strong>JOIN</strong>: cada padre hace <code>handle.join()</code>, se <strong>bloquea</strong> hasta que sus hijos terminan y <strong>mergea</strong> las dos mitades ordenadas. El join es el punto de sincronización: acá se espera y se combina.',
+    'JOIN final: el hilo original mergea las dos mitades. Notá la forma del paralelismo: mucho al fondo del árbol, poco arriba. El merge final es <strong>secuencial</strong>, y esa parte no se acelera por más hilos que agregues.',
     '<strong>Array ordenado.</strong> Fork-join en una frase: dividir en subproblemas independientes (fork), resolver en paralelo, esperar y combinar (join). Sin locks: la única sincronización es el join.',
   ],
 };
@@ -117,8 +117,8 @@ const EN: typeof ES = {
     "<strong>FORK</strong>: it's split into two halves and <code>thread::spawn</code> is called for each one. The halves are <strong>independent</strong>: they share nothing mutable → no races are possible.",
     "Each half is split again (recursion) → <strong>4 leaf tasks</strong>. In practice you stop at a threshold: creating endless threads costs more than sorting (that's why rayon exists, with its pool).",
     'The base case: the 4 leaves are sorted <strong>IN PARALLEL</strong>, each on its own thread. This is the moment of maximum parallelism: 4 cores working at once.',
-    '<strong>JOIN</strong>: each parent calls <code>handle.join()</code> — it <strong>blocks</strong> until its children finish — and <strong>merges</strong> the two sorted halves. The join is the synchronization point: this is where you wait and combine.',
-    "Final JOIN: the original thread merges the two halves. Notice the shape of the parallelism: lots at the bottom of the tree, little at the top — the final merge is <strong>sequential</strong>, and that part doesn't speed up no matter how many threads you add.",
+    '<strong>JOIN</strong>: each parent calls <code>handle.join()</code>, <strong>blocks</strong> until its children finish and <strong>merges</strong> the two sorted halves. The join is the synchronization point: this is where you wait and combine.',
+    "Final JOIN: the original thread merges the two halves. Notice the shape of the parallelism: lots at the bottom of the tree, little at the top. The final merge is <strong>sequential</strong>, and that part doesn't speed up no matter how many threads you add.",
     '<strong>Array sorted.</strong> Fork-join in one sentence: split into independent subproblems (fork), solve in parallel, wait and combine (join). No locks: the only synchronization is the join.',
   ],
 };

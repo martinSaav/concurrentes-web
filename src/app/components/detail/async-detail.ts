@@ -73,7 +73,7 @@ const ES = {
   howSleeps: 'Cómo duerme timer',
   executor: 'EXECUTOR (1 hilo)',
   allDone: 'todas las tareas completadas',
-  idleExec: 'ocioso — espera que el waker encole algo',
+  idleExec: 'ocioso: espera que el waker encole algo',
   stuck: '<code>thread::sleep</code> NO devuelve Pending: el executor queda preso. Nadie más corre.',
   readyQueue: 'ready queue:',
   emptyQueue: 'vacía',
@@ -91,7 +91,7 @@ const ES = {
   setBlocking:
     'Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.',
   setAsync: '<code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
-  poll: (name: string) => `executor hace <code>poll(${name})</code> — la tarea avanza hasta su próximo <code>.await</code>.`,
+  poll: (name: string) => `executor hace <code>poll(${name})</code>: la tarea avanza hasta su próximo <code>.await</code>.`,
   readyDone: (name: string) => `<code>${name}</code> devolvió <code>Ready</code>: tarea completada.`,
   pendingAt: (name: string, label: string) =>
     `<code>${name}</code> llegó a "${label}" → devuelve <code>Pending</code>, registra su <strong>waker</strong> y suelta el hilo.`,
@@ -113,7 +113,7 @@ const EN: typeof ES = {
   howSleeps: 'How timer sleeps',
   executor: 'EXECUTOR (1 thread)',
   allDone: 'all tasks completed',
-  idleExec: 'idle — waiting for the waker to queue something',
+  idleExec: 'idle: waiting for the waker to queue something',
   stuck: "<code>thread::sleep</code> DOESN'T return Pending: the executor is held hostage. Nothing else runs.",
   readyQueue: 'ready queue:',
   emptyQueue: 'empty',
@@ -131,7 +131,7 @@ const EN: typeof ES = {
   setBlocking:
     'Now <code>timer</code> uses <code>std::thread::sleep</code> (blocking) instead of <code>tokio::time::sleep(...).await</code>. Reset and watch the disaster.',
   setAsync: '<code>timer</code> goes back to the async sleep (it returns Pending and frees the thread).',
-  poll: (name) => `the executor calls <code>poll(${name})</code> — the task runs until its next <code>.await</code>.`,
+  poll: (name) => `the executor calls <code>poll(${name})</code>: the task runs until its next <code>.await</code>.`,
   readyDone: (name) => `<code>${name}</code> returned <code>Ready</code>: task completed.`,
   pendingAt: (name, label) =>
     `<code>${name}</code> reached "${label}" → returns <code>Pending</code>, registers its <strong>waker</strong> and lets go of the thread.`,

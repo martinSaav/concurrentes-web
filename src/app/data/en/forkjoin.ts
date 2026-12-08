@@ -71,7 +71,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li><code>par_iter()</code> creates a parallel iterator: the library handles the threads and distributes the work (one task per vector element).</li>
 <li><code>reduce()</code> and <code>reduce_with()</code> combine the results.</li>
 </ul>
-<p><strong>MapReduce</strong> is the programming model for processing large volumes of data with this idea: it splits the work in two parts — <strong>map</strong> the data and then <strong>reduce</strong> it — and does it in parallel across many computers.</p>
+<p><strong>MapReduce</strong> is the programming model for processing large volumes of data with this idea: it splits the work in two parts (<strong>map</strong> the data and then <strong>reduce</strong> it) and does it in parallel across many computers.</p>
 <span class="tip">Rayon guarantees <em>potential</em> parallelism: with a single core, <code>join(a,b)</code> simply runs sequentially. The program expresses the structure; the runtime decides how much real parallelism there is.</span>`,
     },
     {

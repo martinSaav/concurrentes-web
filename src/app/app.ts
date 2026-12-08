@@ -13,7 +13,7 @@ const ES = {
   foot: 'Técnicas de Programación Concurrente · FIUBA',
   menu: 'Menú',
   langLabel: 'Idioma',
-  homeTitle: 'Concurrentes — TPC interactivo',
+  homeTitle: 'Concurrentes · TPC interactivo',
   description:
     'Resumen interactivo de Técnicas de Programación Concurrente (FIUBA): hilos, locks, semáforos, redes de Petri, actores, async y sistemas distribuidos en Rust, con simulaciones paso a paso, buscador y quiz.',
 };
@@ -23,7 +23,7 @@ const EN: typeof ES = {
   foot: 'Concurrent Programming Techniques · FIUBA',
   menu: 'Menu',
   langLabel: 'Language',
-  homeTitle: 'Concurrentes — Interactive TPC',
+  homeTitle: 'Concurrentes · Interactive TPC',
   description:
     'Interactive summary of Concurrent Programming Techniques (FIUBA): threads, locks, semaphores, Petri nets, actors, async and distributed systems in Rust, with step-by-step simulations, search and a quiz.',
 };
@@ -64,7 +64,7 @@ export class App {
     effect(() => {
       const slug = /^\/s\/([^/?#]+)/.exec(this.url())?.[1];
       const s = slug ? this.sections().find((x) => x.slug === slug) : undefined;
-      title.setTitle(s ? `${s.icon} ${s.title} — Concurrentes` : this.t().homeTitle);
+      title.setTitle(s ? `${s.icon} ${s.title} · Concurrentes` : this.t().homeTitle);
       meta.updateTag({ name: 'description', content: this.t().description });
     });
   }

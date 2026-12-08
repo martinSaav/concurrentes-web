@@ -37,12 +37,12 @@ const ES = {
   syncFoot: (pct: number) =>
     `El hilo está <strong>bloqueado en syscalls</strong> el <strong class="bad-t">${pct}%</strong> del tiempo. Cada request espera a que termine la anterior.`,
   asyncFoot:
-    'El hilo salta de tarea en tarea: mientras una espera la red, otra usa la CPU. El <strong>tiempo de espera es el mismo</strong> — lo que cambia es que ya no se desperdicia.',
+    'El hilo salta de tarea en tarea: mientras una espera la red, otra usa la CPU. El <strong>tiempo de espera es el mismo</strong>; lo que cambia es que ya no se desperdicia.',
   speedup: 'speedup',
   cpuUsed: 'CPU realmente usada',
   saved: 'tiempo ahorrado',
   note:
-    'Async <strong>no acelera</strong> ninguna request: cada una tarda lo mismo. Lo que hace es no desperdiciar el hilo mientras espera — por eso el speedup crece con la cantidad de requests concurrentes, y desaparece si el trabajo es CPU-bound.',
+    'Async <strong>no acelera</strong> ninguna request: cada una tarda lo mismo. Lo que hace es no desperdiciar el hilo mientras espera. Por eso el speedup crece con la cantidad de requests concurrentes, y desaparece si el trabajo es CPU-bound.',
 };
 
 const EN: typeof ES = {
@@ -60,12 +60,12 @@ const EN: typeof ES = {
   syncFoot: (pct) =>
     `The thread is <strong>blocked in syscalls</strong> <strong class="bad-t">${pct}%</strong> of the time. Each request waits for the previous one to finish.`,
   asyncFoot:
-    'The thread jumps from task to task: while one waits on the network, another uses the CPU. The <strong>waiting time is the same</strong> — what changes is that it is no longer wasted.',
+    'The thread jumps from task to task: while one waits on the network, another uses the CPU. The <strong>waiting time is the same</strong>; what changes is that it is no longer wasted.',
   speedup: 'speedup',
   cpuUsed: 'CPU actually used',
   saved: 'time saved',
   note:
-    "Async <strong>doesn't speed up</strong> any request: each one takes just as long. What it does is not waste the thread while it waits — that's why the speedup grows with the number of concurrent requests, and disappears if the work is CPU-bound.",
+    "Async <strong>doesn't speed up</strong> any request: each one takes just as long. What it does is not waste the thread while it waits. That's why the speedup grows with the number of concurrent requests, and disappears if the work is CPU-bound.",
 };
 
 const CPU_TOTAL = RECIPE.filter((s) => s.kind === 'cpu').reduce((a, s) => a + s.dur, 0);

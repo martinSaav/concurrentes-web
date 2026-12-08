@@ -48,12 +48,12 @@ const ES = {
   received: 'recibidos',
   errNote: 'todos los Senders fueron dropeados y el canal se vació: así se detecta el FIN sin ningún flag compartido.',
   logEmpty:
-    'Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único — por eso "mpsc". Después probá dropear productores de a uno.',
+    'Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único: por eso "mpsc". Después probá dropear productores de a uno.',
   cons: { ok: 'TERMINÓ', idle: 'EN PAUSA', act: 'PROCESANDO', want: 'ESPERANDO' } as Record<string, string>,
   prod: { dead: 'DROPEADO', want: 'BLOQUEADO', act: 'PRODUCIENDO', idle: 'EN PAUSA' } as Record<string, string>,
   setBounded: `Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`,
   setUnbounded: 'Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
-  dropLeft: (p: number, left: number) => `P${p} dropea su <code>Sender</code>. Quedan ${left} — el canal sigue abierto.`,
+  dropLeft: (p: number, left: number) => `P${p} dropea su <code>Sender</code>. Quedan ${left}: el canal sigue abierto.`,
   dropLast: (p: number) =>
     `P${p} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
   again: `Otra ronda: tres Senders nuevos, ${QUOTA} mensajes cada uno.`,
@@ -91,12 +91,12 @@ const EN: typeof ES = {
   received: 'received',
   errNote: 'every Sender was dropped and the channel drained: that is how the END is detected without any shared flag.',
   logEmpty:
-    'Press Play. The <code>Sender</code> is cloned (P1, P2, P3); the <code>Receiver</code> is unique — hence "mpsc". Then try dropping producers one by one.',
+    'Press Play. The <code>Sender</code> is cloned (P1, P2, P3); the <code>Receiver</code> is unique, hence "mpsc". Then try dropping producers one by one.',
   cons: { ok: 'FINISHED', idle: 'PAUSED', act: 'PROCESSING', want: 'WAITING' },
   prod: { dead: 'DROPPED', want: 'BLOCKED', act: 'PRODUCING', idle: 'PAUSED' },
   setBounded: `Bounded channel <code>sync_channel(${CAP})</code>: when it is full, <code>send()</code> BLOCKS the producer (backpressure).`,
   setUnbounded: "Unbounded channel: send() never blocks… and the queue can grow out of control if the consumer can't keep up.",
-  dropLeft: (p, left) => `P${p} drops its <code>Sender</code>. ${left} left — the channel stays open.`,
+  dropLeft: (p, left) => `P${p} drops its <code>Sender</code>. ${left} left, so the channel stays open.`,
   dropLast: (p) =>
     `P${p} was the last one: <strong>no Senders left</strong>. The consumer will drain the queue and recv() will return Err.`,
   again: `Another round: three new Senders, ${QUOTA} messages each.`,

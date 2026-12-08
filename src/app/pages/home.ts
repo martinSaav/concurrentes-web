@@ -8,7 +8,7 @@ const ES = {
   title: 'Concurrencia',
   titleHi: 'sin miedo',
   sub:
-    'El resumen completo de la materia — de los hilos y locks a los sistemas distribuidos, en Rust — con ' +
+    'El resumen completo de la materia, de los hilos y locks a los sistemas distribuidos, en Rust, con ' +
     '<strong>simulaciones interactivas</strong>: race conditions, semáforos, filósofos comensales, actores, ' +
     'elección de líder y two-phase commit.',
   all: 'Todas las secciones',
@@ -20,7 +20,7 @@ const EN: typeof ES = {
   title: 'Fearless',
   titleHi: 'concurrency',
   sub:
-    'The whole course in one place — from threads and locks to distributed systems, in Rust — with ' +
+    'The whole course in one place, from threads and locks to distributed systems, in Rust, with ' +
     '<strong>interactive simulations</strong>: data races, semaphores, dining philosophers, actors, ' +
     'leader election and two-phase commit.',
   all: 'All sections',

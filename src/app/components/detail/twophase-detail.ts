@@ -76,7 +76,7 @@ const ES = {
   revive: 'Revivir',
   globalCommit: 'COMMIT global: los 3 aplicaron los cambios',
   globalAbort: 'ABORT global: nadie aplicó nada',
-  atomic: '— atomicidad preservada',
+  atomic: '(atomicidad preservada)',
   blocked:
     '<strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron READY, pero el coordinador murió antes de comunicar la decisión. No pueden abortar (quizá la decisión fue COMMIT) ni commitear (quizá fue ABORT) → quedan <strong>bloqueados con los locks tomados</strong> hasta que el coordinador vuelva. Esta es LA debilidad de 2PC (3PC y los protocolos de consenso existen por esto). Tocá "Recuperar coordinador".',
   protocol: 'el protocolo',
@@ -86,7 +86,7 @@ const ES = {
     '<strong>Fase 2 (decisión):</strong> todos SÍ → COMMIT; algún NO o timeout → ABORT. La decisión se escribe en el log ANTES de enviarse.',
   goldenRules: 'reglas de oro',
   rules:
-    '· El que vota NO puede abortar solo.<br />· El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar hasta saber la decisión — con los locks tomados.<br />· Un caído sin votar = NO (timeout).',
+    '· El que vota NO puede abortar solo.<br />· El que votó SÍ queda <strong>INCIERTO</strong>: no puede ni commitear ni abortar hasta saber la decisión, y con los locks tomados.<br />· Un caído sin votar = NO (timeout).',
   logEmpty:
     'Probá primero la transacción feliz. Después: un participante que vota NO, uno caído, y el gran final: el coordinador que muere tras los votos.',
   chipBlocked: 'BLOQUEADA',
@@ -147,7 +147,7 @@ const EN: typeof ES = {
   revive: 'Revive',
   globalCommit: 'Global COMMIT: all 3 applied the changes',
   globalAbort: 'Global ABORT: nobody applied anything',
-  atomic: '— atomicity preserved',
+  atomic: '(atomicity preserved)',
   blocked:
     "<strong>2PC's BLOCKING problem</strong>: the participants voted YES and are READY, but the coordinator died before communicating the decision. They can't abort (maybe the decision was COMMIT) or commit (maybe it was ABORT) → they stay <strong>blocked holding their locks</strong> until the coordinator comes back. This is THE weakness of 2PC (3PC and consensus protocols exist because of it). Press \"Recover coordinator\".",
   protocol: 'the protocol',
@@ -157,7 +157,7 @@ const EN: typeof ES = {
     '<strong>Phase 2 (decision):</strong> all YES → COMMIT; any NO or timeout → ABORT. The decision is written to the log BEFORE it is sent.',
   goldenRules: 'golden rules',
   rules:
-    "· Whoever votes NO can abort on its own.<br />· Whoever voted YES is <strong>UNCERTAIN</strong>: it can neither commit nor abort until it learns the decision — while holding its locks.<br />· A node that's down and didn't vote = NO (timeout).",
+    "· Whoever votes NO can abort on its own.<br />· Whoever voted YES is <strong>UNCERTAIN</strong>: it can neither commit nor abort until it learns the decision, all while holding its locks.<br />· A node that's down and didn't vote = NO (timeout).",
   logEmpty:
     'Try the happy transaction first. Then: a participant that votes NO, one that is down, and the grand finale: the coordinator that dies after the votes.',
   chipBlocked: 'BLOCKED',

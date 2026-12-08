@@ -46,7 +46,7 @@ const ES = {
     'Sin barrera cada hilo arranca la fase siguiente apenas termina la suya: mirá cómo se <strong>desincronizan</strong> (mirá "fase máxima" vs "fase mínima").',
   setWith: 'Con barrera: nadie arranca la fase siguiente hasta que TODOS terminaron la actual.',
   setWithout:
-    'Sin barrera: cada hilo sigue de largo. Van a desincronizarse — si la fase k+1 depende de resultados de la fase k, eso es un bug.',
+    'Sin barrera: cada hilo sigue de largo. Van a desincronizarse, y si la fase k+1 depende de resultados de la fase k, eso es un bug.',
   again: `Otra ronda: de nuevo las ${PHASES} fases.`,
   allArrived: (lead: number, nextPhase: number | null) =>
     `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
@@ -88,7 +88,7 @@ const EN: typeof ES = {
     'Without a barrier each thread starts the next phase as soon as it finishes its own: watch how they <strong>drift apart</strong> (compare "highest phase" with "lowest phase").',
   setWith: 'With a barrier: nobody starts the next phase until ALL of them have finished the current one.',
   setWithout:
-    'Without a barrier: each thread just keeps going. They will drift apart — if phase k+1 depends on results from phase k, that is a bug.',
+    'Without a barrier: each thread just keeps going. They will drift apart, and if phase k+1 depends on results from phase k, that is a bug.',
   again: `Another round: the ${PHASES} phases again.`,
   allArrived: (lead, nextPhase) =>
     `All <strong>${N}</strong> arrived: the barrier opens and they all cross together. ` +

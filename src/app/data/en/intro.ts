@@ -36,7 +36,7 @@ export const INTRO: Section = {
 <li>You can have concurrency <strong>without</strong> parallelism: a single core interleaving threads (time-slicing).</li>
 <li>You can have parallelism with almost no "visible" concurrency: pure data parallelism (SIMD/GPU).</li>
 </ul>
-<p>Why bother? <strong>Performance</strong> (use N cores — clock speeds stopped growing, core counts multiplied), <strong>latency/responsiveness</strong> (don't block the UI or the server while waiting for I/O) and <strong>structure</strong> (model problems that are inherently concurrent).</p>
+<p>Why bother? <strong>Performance</strong> (use N cores: clock speeds stopped growing, core counts multiplied), <strong>latency/responsiveness</strong> (don't block the UI or the server while waiting for I/O) and <strong>structure</strong> (model problems that are inherently concurrent).</p>
 <span class="tip">The textbook question: "is concurrency the same as parallelism?" No. Concurrency = dealing with many things at once (structure); parallelism = doing many things at once (execution).</span>`,
     },
     {
@@ -66,7 +66,7 @@ export const INTRO: Section = {
 <tr><td>Communication</td><td>Hard: IPC (pipes, sockets…)</td><td>Easy: shared variables and memory</td></tr>
 <tr><td>Failures</td><td>If one dies, the others are unaffected</td><td>If one fails, it can bring down the whole process</td></tr>
 </table></div>
-<p>Threads share the process <strong>heap</strong> and global memory segments, but each one has its <strong>own stack</strong> (local variables, return address, temporaries) and its own execution context — which is why they need <strong>context switching</strong>.</p>
+<p>Threads share the process <strong>heap</strong> and global memory segments, but each one has its <strong>own stack</strong> (local variables, return address, temporaries) and its own execution context, which is why they need <strong>context switching</strong>.</p>
 <span class="warn">Two threads <em>reading</em> at the same time is not a problem. The problem starts as soon as one <strong>writes</strong> while another reads: then sharing the heap requires <strong>explicit synchronization</strong>.</span>
 <p><strong>Process execution states.</strong> The scheduler moves a process between five states, depending on whether a CPU is free and on system events:</p>
 <ul>
@@ -85,7 +85,7 @@ export const INTRO: Section = {
 <p>Two models for how control is taken away from a task:</p>
 <ul>
 <li><strong>Preemptive</strong> (by interruption): the <strong>system decides</strong> when to interrupt a task; it can pause it at any moment, even if it didn't yield voluntarily. This allows sharing the CPU fairly. <em>Example: threads on Linux or Windows.</em></li>
-<li><strong>Cooperative</strong>: tasks <strong>yield control voluntarily</strong>; the system can't interrupt a task that doesn't let it. It requires "well-behaved" tasks that yield regularly. <em>Example: async/await in Rust — a Future only makes progress (and only yields) at an <code>await</code>.</em></li>
+<li><strong>Cooperative</strong>: tasks <strong>yield control voluntarily</strong>; the system can't interrupt a task that doesn't let it. It requires "well-behaved" tasks that yield regularly. <em>Example: async/await in Rust: a Future only makes progress (and only yields) at an <code>await</code>.</em></li>
 </ul>
 <span class="warn">The downside of the cooperative model: a badly behaved task (a long computation without a single <code>await</code>) <strong>freezes all the others</strong>. In the preemptive model that can't happen, because the OS interrupts it anyway.</span>`,
     },
@@ -107,7 +107,7 @@ export const INTRO: Section = {
 let result = handle.join().unwrap(); // waits and gets the value back</span>
 <ul>
 <li><code>spawn</code> takes a <strong><code>move</code> closure</strong>: it takes ownership of what it captures (the thread may outlive the function that created it).</li>
-<li><code>join()</code> <strong>blocks</strong> until the thread finishes and returns a <code>Result</code>: it is <code>Err</code> if the thread panicked — the panic is <em>not</em> propagated on its own.</li>
+<li><code>join()</code> <strong>blocks</strong> until the thread finishes and returns a <code>Result</code>: it is <code>Err</code> if the thread panicked; the panic is <em>not</em> propagated on its own.</li>
 <li>If the <code>JoinHandle</code> is dropped without joining, the thread is <em>detached</em>; when <code>main</code> returns, the process dies and takes every thread with it.</li>
 </ul>`,
     },
@@ -116,7 +116,7 @@ let result = handle.join().unwrap(); // waits and gets the value back</span>
       html: `
 <p>The big idea: <strong>data races</strong> need (1) two or more threads accessing the same data, (2) at least one write, (3) no synchronization. Rust's <strong>ownership</strong> system makes that combination <strong>fail to compile</strong>:</p>
 <ul>
-<li>You have <strong>either one</strong> mutable reference (<code>&amp;mut T</code>) <strong>or</strong> many immutable ones (<code>&amp;T</code>) — never both.</li>
+<li>You have <strong>either one</strong> mutable reference (<code>&amp;mut T</code>) <strong>or</strong> many immutable ones (<code>&amp;T</code>), never both.</li>
 <li><strong><code>Send</code></strong>: the type can be <strong>transferred</strong> to another thread. <strong><code>Sync</code></strong>: it can be <strong>shared by reference</strong> (<code>&amp;T</code> is <code>Send</code>). They are marker traits that the compiler derives and checks.</li>
 <li>Example: <code>Rc&lt;T&gt;</code> is not <code>Send</code> (non-atomic counter) → use <code>Arc&lt;T&gt;</code>. <code>RefCell</code> is not <code>Sync</code> → use <code>Mutex</code>.</li>
 </ul>

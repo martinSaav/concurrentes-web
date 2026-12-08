@@ -9,7 +9,7 @@ import { computed, signal } from '@angular/core';
 export abstract class SteppedAnim {
   protected abstract stepCount(): number;
 
-  /** duración del viaje del paso i (ms) — sobreescribible por paso */
+  /** duración del viaje del paso i (ms); sobreescribible por paso */
   protected stepTravel(_i: number): number {
     return 1100;
   }

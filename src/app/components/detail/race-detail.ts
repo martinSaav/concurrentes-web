@@ -33,13 +33,13 @@ const ES = {
   massOk: 'contador = 2 (correcto)',
   massBad: 'contador = 1 (lost update)',
   massNote:
-    'El bug aparece en una fracción de las corridas — por eso "lo probé y anduvo" no demuestra nada. Correcto = correcto para <strong>todos</strong> los entrelazados.',
-  load: (v: number) => `<code>LOAD</code> — lee contador = <strong>${v}</strong> a su registro`,
-  add: (v: number, c: number) => `<code>ADD</code> — su registro pasa a <strong>${v}</strong> (el contador sigue en ${c})`,
-  store: (v: number) => `<code>STORE</code> — escribe <strong>${v}</strong> al contador`,
-  willOverwrite: ' — ojo: el otro hilo leyó ANTES de esta escritura: su store va a pisar este valor',
+    'El bug aparece en una fracción de las corridas, y por eso "lo probé y anduvo" no demuestra nada. Correcto = correcto para <strong>todos</strong> los entrelazados.',
+  load: (v: number) => `<code>LOAD</code>: lee contador = <strong>${v}</strong> a su registro`,
+  add: (v: number, c: number) => `<code>ADD</code>: su registro pasa a <strong>${v}</strong> (el contador sigue en ${c})`,
+  store: (v: number) => `<code>STORE</code>: escribe <strong>${v}</strong> al contador`,
+  willOverwrite: '. Ojo: el otro hilo leyó ANTES de esta escritura, así que su store va a pisar este valor',
   final: (c: number) =>
-    `<strong>Resultado final: ${c}</strong> — un incremento se perdió (lost update). Dos hilos leyeron el mismo valor viejo.`,
+    `<strong>Resultado final: ${c}</strong>. Un incremento se perdió (lost update). Dos hilos leyeron el mismo valor viejo.`,
 };
 
 const EN: typeof ES = {
@@ -65,13 +65,13 @@ const EN: typeof ES = {
   massOk: 'counter = 2 (correct)',
   massBad: 'counter = 1 (lost update)',
   massNote:
-    'The bug shows up in a fraction of the runs — that\'s why "I tried it and it worked" proves nothing. Correct = correct for <strong>every</strong> interleaving.',
-  load: (v) => `<code>LOAD</code> — reads counter = <strong>${v}</strong> into its register`,
-  add: (v, c) => `<code>ADD</code> — its register becomes <strong>${v}</strong> (the counter is still ${c})`,
-  store: (v) => `<code>STORE</code> — writes <strong>${v}</strong> to the counter`,
-  willOverwrite: ' — careful: the other thread read BEFORE this write: its store will overwrite this value',
+    'The bug shows up in a fraction of the runs, and that\'s why "I tried it and it worked" proves nothing. Correct = correct for <strong>every</strong> interleaving.',
+  load: (v) => `<code>LOAD</code>: reads counter = <strong>${v}</strong> into its register`,
+  add: (v, c) => `<code>ADD</code>: its register becomes <strong>${v}</strong> (the counter is still ${c})`,
+  store: (v) => `<code>STORE</code>: writes <strong>${v}</strong> to the counter`,
+  willOverwrite: '. Careful: the other thread read BEFORE this write, so its store will overwrite this value',
   final: (c) =>
-    `<strong>Final result: ${c}</strong> — an increment was lost (lost update). Two threads read the same old value.`,
+    `<strong>Final result: ${c}</strong>. An increment was lost (lost update). Two threads read the same old value.`,
 };
 
 type Text = typeof ES;
@@ -122,7 +122,7 @@ type Text = typeof ES;
               <div class="op" [class.now]="pc1() === i" [class.past]="pc1() > i">{{ op }}</div>
             }
           </div>
-          <div class="reg">{{ t().register }} r₁ = <strong>{{ r1() === null ? '—' : r1() }}</strong></div>
+          <div class="reg">{{ t().register }} r₁ = <strong>{{ r1() === null ? '-' : r1() }}</strong></div>
         </div>
 
         <!-- Memoria compartida -->
@@ -161,7 +161,7 @@ type Text = typeof ES;
               <div class="op" [class.now]="pc2() === i" [class.past]="pc2() > i">{{ op }}</div>
             }
           </div>
-          <div class="reg">{{ t().register }} r₂ = <strong>{{ r2() === null ? '—' : r2() }}</strong></div>
+          <div class="reg">{{ t().register }} r₂ = <strong>{{ r2() === null ? '-' : r2() }}</strong></div>
         </div>
       </div>
 

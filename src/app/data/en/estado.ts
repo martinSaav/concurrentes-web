@@ -12,7 +12,7 @@ export const ESTADO: Section = {
     {
       title: 'What does "correct" mean?',
       html: `
-<p>In sequential programs, when something goes wrong you can <strong>debug</strong> it: the program always behaves the same for the same input. In concurrent programs the result <strong>depends on the order</strong> in which tasks run — and that order changes between runs.</p>
+<p>In sequential programs, when something goes wrong you can <strong>debug</strong> it: the program always behaves the same for the same input. In concurrent programs the result <strong>depends on the order</strong> in which tasks run, and that order changes between runs.</p>
 <p>Hence the definition:</p>
 <p><em><strong>Concurrency correctness</strong> ensures that the result of the concurrent execution is the same as if the operations had run in <strong>some valid sequential order</strong>, without errors.</em></p>
 <p>The properties to prove fall into two families:</p>
@@ -36,7 +36,7 @@ export const ESTADO: Section = {
       html: `
 <p>The canonical example: two threads run <code>counter += 1</code>. It looks like one operation, but it is <strong>three</strong>: <strong>read</strong> the value into a register, <strong>add</strong> 1, <strong>write</strong> the result back. The scheduler can switch threads between any of them.</p>
 <p>If both threads read <strong>before</strong> the other one writes, both see the same value and both write the same thing → one increment is <strong>lost</strong> (<em>lost update</em>). The result depends on the interleaving: <strong>non-determinism</strong>.</p>
-<span class="warn">In Rust this code DOESN'T EVEN COMPILE with a shared <code>&amp;mut</code> — the borrow checker rejects it. To write it "wrong" you need <code>unsafe</code>/<code>static mut</code>. The idiomatic fix: <code>Mutex</code> or <code>AtomicUsize::fetch_add</code>.</span>`,
+<span class="warn">In Rust this code DOESN'T EVEN COMPILE with a shared <code>&amp;mut</code>: the borrow checker rejects it. To write it "wrong" you need <code>unsafe</code>/<code>static mut</code>. The idiomatic fix: <code>Mutex</code> or <code>AtomicUsize::fetch_add</code>.</span>`,
     },
     {
       title: 'Critical section and correctness properties',
@@ -44,10 +44,10 @@ export const ESTADO: Section = {
 <p><strong>Critical section</strong>: the piece of code that accesses the shared resource and must run <strong>one thread at a time</strong>. Every solution to the critical-section problem must satisfy:</p>
 <ol>
 <li><strong>Mutual exclusion</strong>: at most one thread inside. <em>(safety)</em></li>
-<li><strong>Progress</strong>: if nobody is inside and someone wants in, someone gets in — the decision can't be postponed forever. <em>(liveness)</em></li>
-<li><strong>Bounded waiting</strong>: nobody waits forever while others get in again and again — no starvation. <em>(fairness)</em></li>
+<li><strong>Progress</strong>: if nobody is inside and someone wants in, someone gets in: the decision can't be postponed forever. <em>(liveness)</em></li>
+<li><strong>Bounded waiting</strong>: nobody waits forever while others get in again and again (no starvation). <em>(fairness)</em></li>
 </ol>
-<p>The mental model: each concurrent process runs an <strong>infinite loop</strong> whose code is split into a <strong>critical part</strong> and a <strong>non-critical part</strong>. The critical section must <strong>make progress</strong> (if you get in, you eventually finish and leave); the non-critical part needs neither progress nor exclusivity — the process can terminate there, or stay in an infinite loop, without affecting the others.</p>
+<p>The mental model: each concurrent process runs an <strong>infinite loop</strong> whose code is split into a <strong>critical part</strong> and a <strong>non-critical part</strong>. The critical section must <strong>make progress</strong> (if you get in, you eventually finish and leave); the non-critical part needs neither progress nor exclusivity: the process can terminate there, or stay in an infinite loop, without affecting the others.</p>
 <span class="tip">Watch the course's classification: <strong>absence of deadlock</strong> is a <em>safety</em> property, because a deadlock happens at a specific instant (the state where everyone is waiting on each other). <strong>Starvation</strong> and <strong>livelock</strong>, on the other hand, are <em>liveness</em>: you can never point to the moment it broke, only that the process never made progress. And note that a hung program still satisfies mutual exclusion: that's why several properties are needed, one isn't enough.</span>`,
     },
     {
@@ -73,7 +73,7 @@ export const ESTADO: Section = {
       title: 'Mutex and Arc: sharing state safely',
       widget: 'mutex-detail',
       html: `
-<p>Rust's <code>Mutex&lt;T&gt;</code> <strong>wraps the data</strong>, not just the code: the only way to touch the <code>T</code> is through <code>lock()</code>, which returns a <code>MutexGuard</code> — a smart pointer that <strong>releases the lock automatically when it goes out of scope</strong> (RAII). You can't forget the unlock.</p>
+<p>Rust's <code>Mutex&lt;T&gt;</code> <strong>wraps the data</strong>, not just the code: the only way to touch the <code>T</code> is through <code>lock()</code>, which returns a <code>MutexGuard</code>, a smart pointer that <strong>releases the lock automatically when it goes out of scope</strong> (RAII). You can't forget the unlock.</p>
 <span class="rust">let counter = Arc::new(Mutex::new(0));
 for _ in 0..N {
     let c = Arc::clone(&amp;counter);
@@ -84,7 +84,7 @@ for _ in 0..N {
 <ul>
 <li><strong><code>Arc</code></strong> (atomically reference counted): lets <em>several</em> threads own the same data. <code>Rc</code> won't do: its counter isn't atomic → it isn't <code>Send</code>.</li>
 <li>The combo <code>Arc&lt;Mutex&lt;T&gt;&gt;</code> = <strong>share</strong> (Arc) + <strong>mutate exclusively</strong> (Mutex).</li>
-<li><code>lock()</code> returns <code>Err</code> if another thread panicked while holding the lock: the mutex is <strong>poisoned</strong> — the data might have been left inconsistent.</li>
+<li><code>lock()</code> returns <code>Err</code> if another thread panicked while holding the lock: the mutex is <strong>poisoned</strong>, because the data might have been left inconsistent.</li>
 </ul>
 <span class="warn">Keep the critical section SHORT. Everything you do while holding the lock serializes the program: while one thread is inside, the others don't make progress. And never do I/O or long waits while holding a lock.</span>`,
     },
@@ -98,7 +98,7 @@ for _ in 0..N {
 <li><strong><code>Arc&lt;T&gt;</code></strong> (atomically reference counted): the counter is updated with <strong>atomic operations</strong> → it can be shared across threads. It is <code>Send</code> + <code>Sync</code>.</li>
 </ul>
 <p>The underlying reason is exactly the counter race condition: <code>counter += 1</code> is three instructions (load / add / store), and if two threads interleave them <strong>an increment is lost</strong>. A counter that ends up too low means freeing the memory <strong>while someone is still using it</strong> → <em>use after free</em>.</p>
-<span class="warn">Beware the typical confusion: <code>Arc&lt;T&gt;</code> makes it safe to <strong>share the pointer</strong>, NOT to mutate the data. Mutating also needs exclusion: that's why the combo is <code>Arc&lt;Mutex&lt;T&gt;&gt;</code> — Arc to share, Mutex to mutate.</span>`,
+<span class="warn">Beware the typical confusion: <code>Arc&lt;T&gt;</code> makes it safe to <strong>share the pointer</strong>, NOT to mutate the data. Mutating also needs exclusion: that's why the combo is <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>: Arc to share, Mutex to mutate.</span>`,
     },
     {
       title: 'RwLock: many readers OR one writer',
@@ -106,18 +106,18 @@ for _ in 0..N {
       html: `
 <p><code>RwLock&lt;T&gt;</code> distinguishes accesses: <code>read()</code> allows <strong>N simultaneous readers</strong>; <code>write()</code> requires <strong>full exclusivity</strong>. Ideal when reads dominate (configuration, caches, routing tables).</p>
 <ul>
-<li>Rule: <em>many readers</em> XOR <em>one writer</em> — it mirrors the borrow checker's reference rule (many <code>&amp;T</code> XOR a single <code>&amp;mut T</code>), but checked at runtime.</li>
+<li>Rule: <em>many readers</em> XOR <em>one writer</em>. It mirrors the borrow checker's reference rule (many <code>&amp;T</code> XOR a single <code>&amp;mut T</code>), but checked at runtime.</li>
 <li>Risk: <strong>writer starvation</strong> if readers keep arriving. Implementations usually prioritize queued writers to avoid it.</li>
 </ul>
 <span class="rust">fn read(&amp;self)  -&gt; LockResult&lt;RwLockReadGuard&lt;T&gt;&gt;   // blocks until it gets shared access
 fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // blocks until it gets exclusive access</span>
 <p>Both return a guard that releases the lock through <strong>RAII</strong> when it goes out of scope. Rust requires <code>T</code> to be <strong><code>Send</code></strong> to share it across threads, and <strong><code>Sync</code></strong> to allow concurrent access by readers.</p>
-<span class="warn"><strong>Poisoned locks</strong>: if a thread takes the lock exclusively (write) and calls <code>panic!</code> while holding it, the lock becomes <strong>poisoned</strong> — the data may have been left half-modified. Every later call to <code>read()</code> and <code>write()</code> returns <code>Err</code>. That's what the <code>.unwrap()</code> you see everywhere is unwrapping.</span>`,
+<span class="warn"><strong>Poisoned locks</strong>: if a thread takes the lock exclusively (write) and calls <code>panic!</code> while holding it, the lock becomes <strong>poisoned</strong>: the data may have been left half-modified. Every later call to <code>read()</code> and <code>write()</code> returns <code>Err</code>. That's what the <code>.unwrap()</code> you see everywhere is unwrapping.</span>`,
     },
     {
       title: 'Atomics: synchronization without locks',
       html: `
-<p>For small data (counters, flags) there are indivisible hardware operations: <code>AtomicUsize</code>, <code>AtomicBool</code>, etc. <code>fetch_add(1, Ordering::SeqCst)</code> does the read-add-write <strong>in a single atomic operation</strong> — no lock, no blocking, no lost update.</p>
+<p>For small data (counters, flags) there are indivisible hardware operations: <code>AtomicUsize</code>, <code>AtomicBool</code>, etc. <code>fetch_add(1, Ordering::SeqCst)</code> does the read-add-write <strong>in a single atomic operation</strong>: no lock, no blocking, no lost update.</p>
 <ul>
 <li>Much cheaper than a Mutex, but only for simple operations on one value.</li>
 <li>The <code>Ordering</code> (Relaxed, Acquire/Release, SeqCst) controls which memory reorderings are allowed. The course's rule of thumb: <code>SeqCst</code> until you know exactly why to relax it.</li>

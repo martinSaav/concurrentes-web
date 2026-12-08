@@ -104,12 +104,12 @@ export const GLOSSARY = {
     es: {
       term: 'Livelock',
       match: ['livelock'],
-      def: 'Los procesos no están bloqueados —se mueven todo el tiempo— pero ninguno progresa, porque cada uno reacciona a los otros: por ejemplo, todos sueltan lo que tienen y reintentan sincronizados. Es una falla de liveness, como la starvation.',
+      def: 'Los procesos no están bloqueados (se mueven todo el tiempo), pero ninguno progresa, porque cada uno reacciona a los otros: por ejemplo, todos sueltan lo que tienen y reintentan sincronizados. Es una falla de liveness, como la starvation.',
     },
     en: {
       term: 'Livelock',
       match: ['livelock'],
-      def: "The processes aren't blocked —they keep moving— but none makes progress, because each one reacts to the others: for example, they all release what they hold and retry in lockstep. Like starvation, it is a liveness failure.",
+      def: "The processes aren't blocked (they keep moving), but none makes progress, because each one reacts to the others: for example, they all release what they hold and retry in lockstep. Like starvation, it is a liveness failure.",
     },
     topic: { slug: 'sincro', title: 'Deadlock: las 4 condiciones' },
   },

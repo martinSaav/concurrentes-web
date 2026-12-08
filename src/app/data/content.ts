@@ -89,7 +89,7 @@ export const SECTIONS: Section[] = [
 <li>Puede haber concurrencia <strong>sin</strong> paralelismo: un solo core intercalando hilos (time-slicing).</li>
 <li>Puede haber paralelismo casi sin concurrencia "visible": paralelismo de datos puro (SIMD/GPU).</li>
 </ul>
-<p>¿Por qué molestarse? <strong>Performance</strong> (aprovechar N cores — la frecuencia dejó de crecer, los cores se multiplicaron), <strong>latencia/responsividad</strong> (no bloquear la UI o el servidor mientras se espera I/O) y <strong>estructura</strong> (modelar problemas que son inherentemente concurrentes).</p>
+<p>¿Por qué molestarse? <strong>Performance</strong> (aprovechar N cores: la frecuencia dejó de crecer, los cores se multiplicaron), <strong>latencia/responsividad</strong> (no bloquear la UI o el servidor mientras se espera I/O) y <strong>estructura</strong> (modelar problemas que son inherentemente concurrentes).</p>
 <span class="tip">La pregunta de manual: "¿concurrencia es lo mismo que paralelismo?" No. Concurrencia = lidiar con muchas cosas a la vez (estructura); paralelismo = hacer muchas cosas a la vez (ejecución).</span>`,
       },
       {
@@ -119,7 +119,7 @@ export const SECTIONS: Section[] = [
 <tr><td>Comunicación</td><td>Difícil: IPC (pipes, sockets…)</td><td>Fácil: variables y memoria compartidas</td></tr>
 <tr><td>Fallos</td><td>Si uno muere, no afecta a los otros</td><td>Si uno falla, puede tumbar todo el proceso</td></tr>
 </table></div>
-<p>Los threads comparten el <strong>heap</strong> y los segmentos de memoria global del proceso, pero cada uno tiene su <strong>propio stack</strong> (variables locales, dirección de retorno, temporales) y su contexto de ejecución independiente — por eso necesitan <strong>context switching</strong>.</p>
+<p>Los threads comparten el <strong>heap</strong> y los segmentos de memoria global del proceso, pero cada uno tiene su <strong>propio stack</strong> (variables locales, dirección de retorno, temporales) y su contexto de ejecución independiente, y por eso necesitan <strong>context switching</strong>.</p>
 <span class="warn">Que dos threads <em>lean</em> al mismo tiempo no es problema. El problema aparece apenas uno <strong>escribe</strong> mientras otro lee: ahí compartir el heap exige <strong>sincronización explícita</strong>.</span>
 <p><strong>Estados de ejecución de un proceso.</strong> El scheduler lo mueve entre cinco estados, según haya CPU libre y según los eventos del sistema:</p>
 <ul>
@@ -138,7 +138,7 @@ export const SECTIONS: Section[] = [
 <p>Dos modelos de cómo se le saca el control a una tarea:</p>
 <ul>
 <li><strong>Preemptivo</strong> (por interrupción): el <strong>sistema decide</strong> cuándo interrumpir una tarea; puede pausarla en cualquier momento, incluso si no terminó voluntariamente. Permite repartir la CPU equitativamente. <em>Ejemplo: los threads en Linux o Windows.</em></li>
-<li><strong>Cooperativo</strong> (colaborativo): las tareas <strong>ceden voluntariamente</strong> el control; el sistema no puede interrumpir una tarea que no se lo permite. Requiere tareas "bien comportadas", que cedan con regularidad. <em>Ejemplo: async/await en Rust — un Future solo avanza (y solo cede) cuando se hace <code>await</code>.</em></li>
+<li><strong>Cooperativo</strong> (colaborativo): las tareas <strong>ceden voluntariamente</strong> el control; el sistema no puede interrumpir una tarea que no se lo permite. Requiere tareas "bien comportadas", que cedan con regularidad. <em>Ejemplo: async/await en Rust: un Future solo avanza (y solo cede) cuando se hace <code>await</code>.</em></li>
 </ul>
 <span class="warn">La contracara del modelo cooperativo: una tarea mal portada (un cómputo largo sin ningún <code>await</code>) <strong>congela a todas las demás</strong>. En el modelo preemptivo eso no puede pasar, porque el SO la interrumpe igual.</span>`,
       },
@@ -160,7 +160,7 @@ export const SECTIONS: Section[] = [
 let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
 <ul>
 <li><code>spawn</code> recibe una <strong>closure <code>move</code></strong>: se lleva la propiedad de lo que captura (el hilo puede vivir más que la función que lo creó).</li>
-<li><code>join()</code> <strong>bloquea</strong> hasta que el hilo termine y devuelve <code>Result</code>: es <code>Err</code> si el hilo hizo panic — el panic <em>no</em> se propaga solo.</li>
+<li><code>join()</code> <strong>bloquea</strong> hasta que el hilo termine y devuelve <code>Result</code>: es <code>Err</code> si el hilo hizo panic; el panic <em>no</em> se propaga solo.</li>
 <li>Si el <code>JoinHandle</code> se descarta sin join, el hilo queda <em>detached</em>; cuando <code>main</code> termina, el proceso muere y se lleva puestos a todos los hilos.</li>
 </ul>`,
       },
@@ -169,7 +169,7 @@ let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
         html: `
 <p>La gran idea: las race conditions sobre datos (<strong>data races</strong>) necesitan (1) dos o más hilos accediendo al mismo dato, (2) al menos una escritura, (3) sin sincronización. El sistema de <strong>ownership</strong> de Rust hace que esa combinación <strong>no compile</strong>:</p>
 <ul>
-<li>O tenés <strong>una</strong> referencia mutable (<code>&amp;mut T</code>), <strong>o</strong> muchas inmutables (<code>&amp;T</code>) — nunca ambas.</li>
+<li>O tenés <strong>una</strong> referencia mutable (<code>&amp;mut T</code>), <strong>o</strong> muchas inmutables (<code>&amp;T</code>), nunca ambas.</li>
 <li><strong><code>Send</code></strong>: el tipo puede <strong>transferirse</strong> a otro hilo. <strong><code>Sync</code></strong>: puede <strong>compartirse por referencia</strong> (<code>&amp;T</code> es <code>Send</code>). Son marker traits que el compilador deriva y chequea.</li>
 <li>Ejemplo: <code>Rc&lt;T&gt;</code> no es <code>Send</code> (contador no atómico) → usar <code>Arc&lt;T&gt;</code>. <code>RefCell</code> no es <code>Sync</code> → usar <code>Mutex</code>.</li>
 </ul>
@@ -249,7 +249,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li><code>par_iter()</code> crea un iterador paralelo: la biblioteca maneja los threads y distribuye el trabajo (una tarea por elemento del vector).</li>
 <li><code>reduce()</code> y <code>reduce_with()</code> combinan los resultados.</li>
 </ul>
-<p><strong>MapReduce</strong> es el modelo de programación para procesar grandes volúmenes de datos con esta idea: divide el trabajo en dos partes — <strong>mapear</strong> los datos y luego <strong>reducirlos</strong> — y lo hace en paralelo usando muchas computadoras.</p>
+<p><strong>MapReduce</strong> es el modelo de programación para procesar grandes volúmenes de datos con esta idea: divide el trabajo en dos partes (<strong>mapear</strong> los datos y luego <strong>reducirlos</strong>) y lo hace en paralelo usando muchas computadoras.</p>
 <span class="tip">Rayon te garantiza el paralelismo <em>potencial</em>: si hay un solo core, <code>join(a,b)</code> simplemente corre secuencial. El programa expresa la estructura; el runtime decide cuánto paralelismo real hay.</span>`,
       },
       {
@@ -328,7 +328,7 @@ let s = ['a','b','c','d','e'].par_iter()
       {
         title: '¿Qué significa "correcto"?',
         html: `
-<p>En programas secuenciales, si algo sale mal podés <strong>debuggear</strong>: el programa se comporta siempre igual para la misma entrada. En programas concurrentes el resultado <strong>depende del orden</strong> en que se ejecutan las tareas — y ese orden cambia entre corridas.</p>
+<p>En programas secuenciales, si algo sale mal podés <strong>debuggear</strong>: el programa se comporta siempre igual para la misma entrada. En programas concurrentes el resultado <strong>depende del orden</strong> en que se ejecutan las tareas, y ese orden cambia entre corridas.</p>
 <p>Por eso la definición:</p>
 <p><em>La <strong>corrección de concurrencia</strong> asegura que el resultado de la ejecución concurrente sea el mismo que si las operaciones se hubieran ejecutado en <strong>algún orden secuencial válido</strong>, sin errores.</em></p>
 <p>Las propiedades a demostrar se agrupan en dos familias:</p>
@@ -352,7 +352,7 @@ let s = ['a','b','c','d','e'].par_iter()
         html: `
 <p>El ejemplo canónico: dos hilos hacen <code>contador += 1</code>. Parece una operación, pero son <strong>tres</strong>: <strong>leer</strong> el valor a un registro, <strong>sumar</strong> 1, <strong>escribir</strong> el resultado. Entre cualquiera de esas el scheduler puede cambiar de hilo.</p>
 <p>Si ambos hilos leen <strong>antes</strong> de que el otro escriba, los dos ven el mismo valor, los dos escriben lo mismo → un incremento se <strong>pierde</strong> (<em>lost update</em>). El resultado depende del entrelazado: <strong>no determinismo</strong>.</p>
-<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido — el borrow checker lo rechaza. Para escribirlo "mal" necesitás <code>unsafe</code>/<code>static mut</code>. La solución idiomática: <code>Mutex</code> o <code>AtomicUsize::fetch_add</code>.</span>`,
+<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido: el borrow checker lo rechaza. Para escribirlo "mal" necesitás <code>unsafe</code>/<code>static mut</code>. La solución idiomática: <code>Mutex</code> o <code>AtomicUsize::fetch_add</code>.</span>`,
       },
       {
         title: 'Sección crítica y propiedades de corrección',
@@ -360,10 +360,10 @@ let s = ['a','b','c','d','e'].par_iter()
 <p><strong>Sección crítica</strong>: el fragmento de código que accede al recurso compartido y que debe ejecutarse <strong>de a un hilo a la vez</strong>. Toda solución al problema de la sección crítica debe cumplir:</p>
 <ol>
 <li><strong>Exclusión mutua</strong>: a lo sumo un hilo adentro. <em>(safety)</em></li>
-<li><strong>Progreso</strong>: si nadie está adentro y alguien quiere entrar, alguien entra — la decisión no puede posponerse indefinidamente. <em>(liveness)</em></li>
-<li><strong>Espera acotada (bounded waiting)</strong>: nadie espera para siempre mientras otros entran una y otra vez — sin starvation. <em>(fairness)</em></li>
+<li><strong>Progreso</strong>: si nadie está adentro y alguien quiere entrar, alguien entra: la decisión no puede posponerse indefinidamente. <em>(liveness)</em></li>
+<li><strong>Espera acotada (bounded waiting)</strong>: nadie espera para siempre mientras otros entran una y otra vez (sin starvation). <em>(fairness)</em></li>
 </ol>
-<p>El modelo mental: cada proceso concurrente ejecuta un <strong>loop infinito</strong> cuyo código se divide en <strong>parte crítica</strong> y <strong>parte no-crítica</strong>. La sección crítica debe <strong>progresar</strong> (si entrás, eventualmente terminás y salís); la parte NO crítica no requiere progreso ni exclusividad — el proceso puede terminar ahí, o quedarse en un loop infinito, sin afectar a los demás.</p>
+<p>El modelo mental: cada proceso concurrente ejecuta un <strong>loop infinito</strong> cuyo código se divide en <strong>parte crítica</strong> y <strong>parte no-crítica</strong>. La sección crítica debe <strong>progresar</strong> (si entrás, eventualmente terminás y salís); la parte NO crítica no requiere progreso ni exclusividad: el proceso puede terminar ahí, o quedarse en un loop infinito, sin afectar a los demás.</p>
 <span class="tip">Ojo con la clasificación de la cátedra: la <strong>ausencia de deadlock</strong> es de <em>safety</em>, porque un deadlock pasa en un instante concreto (el estado en que todos quedaron esperándose). <strong>Starvation</strong> y <strong>livelock</strong>, en cambio, son de <em>liveness</em>: nunca podés señalar el momento en que se rompió, solo que el proceso nunca avanzó. Y fijate que un programa colgado sigue cumpliendo la exclusión mutua: por eso hacen falta varias propiedades, no alcanza con una.</span>`,
       },
       {
@@ -389,7 +389,7 @@ let s = ['a','b','c','d','e'].par_iter()
         title: 'Mutex y Arc: compartir estado de forma segura',
         widget: 'mutex-detail',
         html: `
-<p><code>Mutex&lt;T&gt;</code> en Rust <strong>encierra al dato</strong>, no solo al código: la única forma de tocar la <code>T</code> es pasar por <code>lock()</code>, que devuelve un <code>MutexGuard</code> — un smart pointer que <strong>libera el lock automáticamente al salir de scope</strong> (RAII). Imposible olvidarse del unlock.</p>
+<p><code>Mutex&lt;T&gt;</code> en Rust <strong>encierra al dato</strong>, no solo al código: la única forma de tocar la <code>T</code> es pasar por <code>lock()</code>, que devuelve un <code>MutexGuard</code>, un smart pointer que <strong>libera el lock automáticamente al salir de scope</strong> (RAII). Imposible olvidarse del unlock.</p>
 <span class="rust">let contador = Arc::new(Mutex::new(0));
 for _ in 0..N {
     let c = Arc::clone(&amp;contador);
@@ -400,7 +400,7 @@ for _ in 0..N {
 <ul>
 <li><strong><code>Arc</code></strong> (atomically reference counted): permite que <em>varios</em> hilos sean dueños del mismo dato. <code>Rc</code> no sirve: su contador no es atómico → no es <code>Send</code>.</li>
 <li>El combo <code>Arc&lt;Mutex&lt;T&gt;&gt;</code> = <strong>compartir</strong> (Arc) + <strong>mutar con exclusión</strong> (Mutex).</li>
-<li><code>lock()</code> devuelve <code>Err</code> si otro hilo hizo panic con el lock tomado: el mutex queda <strong>envenenado</strong> (poisoned) — el dato podría haber quedado inconsistente.</li>
+<li><code>lock()</code> devuelve <code>Err</code> si otro hilo hizo panic con el lock tomado: el mutex queda <strong>envenenado</strong> (poisoned), porque el dato podría haber quedado inconsistente.</li>
 </ul>
 <span class="warn">Mantené la sección crítica CORTA. Todo lo que hacés con el lock tomado serializa el programa: mientras uno está adentro, los demás no avanzan. Y nunca hagas I/O o esperas largas con un lock tomado.</span>`,
       },
@@ -414,7 +414,7 @@ for _ in 0..N {
 <li><strong><code>Arc&lt;T&gt;</code></strong> (atomically reference counted): el contador se actualiza con <strong>operaciones atómicas</strong> → se puede compartir entre hilos. Es <code>Send</code> + <code>Sync</code>.</li>
 </ul>
 <p>El motivo de fondo es exactamente la race condition del contador: <code>contador += 1</code> son tres instrucciones (load / add / store), y si dos hilos las entrelazan <strong>se pierde un incremento</strong>. Un contador que quedó bajo significa liberar la memoria <strong>mientras alguien todavía la usa</strong> → <em>use after free</em>.</p>
-<span class="warn">Ojo con la confusión típica: <code>Arc&lt;T&gt;</code> hace seguro <strong>compartir el puntero</strong>, NO mutar el dato. Para mutar hace falta además exclusión: por eso el combo es <code>Arc&lt;Mutex&lt;T&gt;&gt;</code> — Arc para compartir, Mutex para mutar.</span>`,
+<span class="warn">Ojo con la confusión típica: <code>Arc&lt;T&gt;</code> hace seguro <strong>compartir el puntero</strong>, NO mutar el dato. Para mutar hace falta además exclusión: por eso el combo es <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>: Arc para compartir, Mutex para mutar.</span>`,
       },
       {
         title: 'RwLock: muchos lectores O un escritor',
@@ -422,18 +422,18 @@ for _ in 0..N {
         html: `
 <p><code>RwLock&lt;T&gt;</code> distingue accesos: <code>read()</code> permite <strong>N lectores simultáneos</strong>; <code>write()</code> exige <strong>exclusividad total</strong>. Ideal cuando las lecturas dominan (configuración, caches, tablas de rutas).</p>
 <ul>
-<li>Regla: <em>muchos lectores</em> XOR <em>un escritor</em> — espeja la regla de referencias del borrow checker (<code>&amp;T</code> múltiples XOR <code>&amp;mut T</code> única), pero chequeada en runtime.</li>
+<li>Regla: <em>muchos lectores</em> XOR <em>un escritor</em>. Espeja la regla de referencias del borrow checker (<code>&amp;T</code> múltiples XOR <code>&amp;mut T</code> única), pero chequeada en runtime.</li>
 <li>Riesgo: <strong>starvation del escritor</strong> si los lectores llegan sin parar. Las implementaciones suelen priorizar escritores encolados para evitarlo.</li>
 </ul>
 <span class="rust">fn read(&amp;self)  -&gt; LockResult&lt;RwLockReadGuard&lt;T&gt;&gt;   // bloquea hasta obtener acceso compartido
 fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // bloquea hasta obtener acceso exclusivo</span>
 <p>Ambos devuelven una guarda que libera el lock por <strong>RAII</strong> al salir de scope. Rust exige que <code>T</code> sea <strong><code>Send</code></strong> para compartirlo entre threads, y <strong><code>Sync</code></strong> para permitir acceso concurrente entre lectores.</p>
-<span class="warn"><strong>Locks envenenados</strong>: si un thread toma el lock de forma exclusiva (write) y mientras lo tiene ejecuta <code>panic!</code>, el lock queda <strong>envenenado</strong> — el dato pudo quedar a medio modificar. Todas las llamadas posteriores a <code>read()</code> y <code>write()</code> devuelven <code>Err</code>. Por eso el <code>.unwrap()</code> que ves en todos lados: está desenvolviendo ese Result.</span>`,
+<span class="warn"><strong>Locks envenenados</strong>: si un thread toma el lock de forma exclusiva (write) y mientras lo tiene ejecuta <code>panic!</code>, el lock queda <strong>envenenado</strong>: el dato pudo quedar a medio modificar. Todas las llamadas posteriores a <code>read()</code> y <code>write()</code> devuelven <code>Err</code>. Por eso el <code>.unwrap()</code> que ves en todos lados: está desenvolviendo ese Result.</span>`,
       },
       {
         title: 'Atómicos: sincronización sin locks',
         html: `
-<p>Para datos chicos (contadores, flags) hay operaciones de hardware indivisibles: <code>AtomicUsize</code>, <code>AtomicBool</code>, etc. <code>fetch_add(1, Ordering::SeqCst)</code> hace el leer-sumar-escribir <strong>en una sola operación atómica</strong> — sin lock, sin bloqueo, sin lost update.</p>
+<p>Para datos chicos (contadores, flags) hay operaciones de hardware indivisibles: <code>AtomicUsize</code>, <code>AtomicBool</code>, etc. <code>fetch_add(1, Ordering::SeqCst)</code> hace el leer-sumar-escribir <strong>en una sola operación atómica</strong>: sin lock, sin bloqueo, sin lost update.</p>
 <ul>
 <li>Mucho más baratos que un Mutex, pero solo para operaciones simples sobre un valor.</li>
 <li>El <code>Ordering</code> (Relaxed, Acquire/Release, SeqCst) controla qué reordenamientos de memoria se permiten. Regla práctica de la materia: <code>SeqCst</code> hasta que sepas exactamente por qué relajarlo.</li>
@@ -450,7 +450,7 @@ fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // bloque
     icon: '🚦',
     color: '#f68c1f',
     tag: 'Semana 5',
-    tagline: 'Semáforos, condvars, barreras, monitores — y el deadlock al acecho.',
+    tagline: 'Semáforos, condvars, barreras y monitores. Y el deadlock al acecho.',
     topics: [
       {
         title: 'Semáforos: definición formal',
@@ -462,7 +462,7 @@ fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // bloque
 </ul>
 <p>Si contador &gt; 0 ⇒ hay recurso disponible; si contador ≤ 0 ⇒ recurso no disponible. Se definen <strong>dos operaciones atómicas</strong>:</p>
 <div class="tablewrap"><table>
-<tr><th>wait(S) — también p(S)</th><th>signal(S) — también v(S)</th></tr>
+<tr><th>wait(S) o p(S)</th><th>signal(S) o v(S)</th></tr>
 <tr><td><em>Intentar ocupar un recurso.</em><br>Si hay recursos (V &gt; 0), el proceso ejecuta y se actualiza S.V := S.V − 1. Si no, el proceso <strong>se bloquea</strong> y se agrega a la lista de espera L.</td><td><em>Liberar o devolver el recurso.</em><br>Si existen procesos bloqueados en L, <strong>despierta a uno</strong> (no se especifica cuál), lo pone en estado <em>ready</em> y ese continúa desde donde quedó. Si no hay nadie esperando, libera recurso: S.V := S.V + 1.</td></tr>
 <tr><td><span class="rust">if S.V &gt; 0
    S.V := S.V - 1
@@ -476,17 +476,17 @@ else
    S.L remove q
    q.state := ready</span></td></tr>
 </table></div>
-<p><strong>Ambas operaciones son atómicas</strong>: si dos procesos quieren ejecutarlas, una va a tener que esperar. Eso lo asegura el sistema operativo — acá no hay race condition.</p>
+<p><strong>Ambas operaciones son atómicas</strong>: si dos procesos quieren ejecutarlas, una va a tener que esperar. Eso lo asegura el sistema operativo: acá no hay race condition.</p>
 <p><strong>Invariantes</strong> (condiciones que deben cumplirse <em>siempre</em>; sirven para probar que nunca se llega a un estado inválido):</p>
 <ul>
-<li><span class="formula">S.V ≥ 0</span> — nunca puede haber un número negativo de recursos.</li>
-<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span> — el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los bloqueos.</li>
+<li><span class="formula">S.V ≥ 0</span>: nunca puede haber un número negativo de recursos.</li>
+<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los bloqueos.</li>
 </ul>
 <ul>
-<li>Con valor inicial 1 es un <strong>semáforo binario</strong> (≈ mutex, pero sin dueño: cualquiera puede hacer signal — más flexible y más peligroso).</li>
+<li>Con valor inicial 1 es un <strong>semáforo binario</strong> (≈ mutex, pero sin dueño: cualquiera puede hacer signal; más flexible y más peligroso).</li>
 <li>Con valor inicial N limita a N usuarios simultáneos de un recurso (pool de conexiones, estacionamiento).</li>
 </ul>
-<p>En Rust se usa el crate <strong><code>std-semaphore</code></strong>: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), y <code>sem.access()</code> que devuelve una guarda con patrón <strong>RAII</strong> — se libera sola al salir del scope.</p>`,
+<p>En Rust se usa el crate <strong><code>std-semaphore</code></strong>: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), y <code>sem.access()</code> que devuelve una guarda con patrón <strong>RAII</strong>: se libera sola al salir del scope.</p>`,
       },
       {
         title: 'Productor-consumidor con buffer',
@@ -504,7 +504,7 @@ else
 <li><strong>No se puede consumir si el buffer está vacío</strong> → sincronizamos al consumidor con que el buffer no esté vacío.</li>
 <li><strong>No se puede producir si el buffer está lleno</strong> → frenamos al productor para que no siga produciendo.</li>
 </ol>
-<p><strong>Buffer infinito</strong> — solo se presenta el problema 1 (es teórico: ninguna computadora tiene memoria infinita). Alcanza con un semáforo <code>notEmpty</code> inicializado en 0:</p>
+<p><strong>Buffer infinito</strong>: solo se presenta el problema 1 (es teórico: ninguna computadora tiene memoria infinita). Alcanza con un semáforo <code>notEmpty</code> inicializado en 0:</p>
 <div class="tablewrap"><table>
 <tr><th>Productor</th><th>Consumidor</th></tr>
 <tr><td><span class="rust">loop forever
@@ -513,7 +513,7 @@ else
   q1: wait(notEmpty)
   q2: d &lt;- take(buffer)</span></td></tr>
 </table></div>
-<p><strong>Buffer acotado</strong> — se presentan ambos problemas. Se agrega <code>notFull</code> inicializado en <strong>N</strong> (cuando arranca, todo el buffer está disponible):</p>
+<p><strong>Buffer acotado</strong>: se presentan ambos problemas. Se agrega <code>notFull</code> inicializado en <strong>N</strong> (cuando arranca, todo el buffer está disponible):</p>
 <div class="tablewrap"><table>
 <tr><th>Productor</th><th>Consumidor</th></tr>
 <tr><td><span class="rust">loop forever
@@ -618,7 +618,7 @@ while !*started {
 <li><strong>Semáforo</strong>: cuando hay que <strong>contar recursos idénticos</strong> (un pool de N conexiones, un estacionamiento con N lugares) o mandar una <strong>señal simple</strong> de un proceso a otro (uno hace signal y el otro wait). Ahí un contador alcanza y el monitor es más de lo necesario.</li>
 </ul>
 <span class="warn">Por qué <code>while</code> y no <code>if</code>: con la semántica de la tabla, el proceso despertado espera a que el señalizador salga del monitor. En ese hueco otro proceso puede entrar y volver a llenar el buffer, así que hay que <strong>re-chequear la condición</strong> al despertar. Es la misma regla que las condvars de Rust.</span>
-<span class="tip">La gran ventaja: si en un semáforo te <strong>olvidás de hacer signal(S)</strong>, podés entrar en deadlock. Con monitores eso no ocurre, porque el objeto mismo se encarga de sincronizar — vos no te encargás.</span>`,
+<span class="tip">La gran ventaja: si en un semáforo te <strong>olvidás de hacer signal(S)</strong>, podés entrar en deadlock. Con monitores eso no ocurre, porque el objeto mismo se encarga de sincronizar; vos no te encargás.</span>`,
       },
       {
         title: 'Barreras: todos esperan a todos',
@@ -631,7 +631,7 @@ if wait_result.is_leader() {
     // este thread es el "líder" del grupo
 }</span>
 <p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong>: el <strong>último que llegó</strong> a la barrera. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
-<p>Uso típico: algoritmos por <strong>fases/iteraciones</strong> — simulaciones por pasos, algoritmos paralelos por fases (multiplicación de matrices por bloques), motores de videojuegos donde las tareas (renderizado, física, IA) se sincronizan por frame. Es el "join" de fork-join pero <strong>reutilizable</strong> sin matar los hilos.</p>`,
+<p>Uso típico: algoritmos por <strong>fases/iteraciones</strong>: simulaciones por pasos, algoritmos paralelos por fases (multiplicación de matrices por bloques), motores de videojuegos donde las tareas (renderizado, física, IA) se sincronizan por frame. Es el "join" de fork-join pero <strong>reutilizable</strong> sin matar los hilos.</p>`,
       },
       {
         title: 'Deadlock: las 4 condiciones de Coffman y los filósofos',
@@ -647,27 +647,27 @@ if wait_result.is_leader() {
 <p>Romper <strong>cualquiera</strong> de las cuatro previene el deadlock. Los <strong>filósofos comensales</strong> (Dijkstra) son el ejemplo canónico: 5 filósofos, 5 tenedores, cada uno necesita los 2 vecinos para comer. Si todos agarran el izquierdo a la vez → ciclo perfecto.</p>
 <ul>
 <li><strong>Orden global de recursos</strong> (un filósofo zurdo/asimétrico): rompe la espera circular.</li>
-<li><strong>Mozo/tickets (máx N−1 sentados)</strong>: rompe la posibilidad del ciclo completo — es un semáforo con N−1 permisos.</li>
-<li><strong><code>try_lock</code> + soltar todo y reintentar</strong>: rompe hold-and-wait… pero puede degenerar en <strong>livelock</strong> (todos sueltan y reintentan sincronizados, nadie come — se mueven pero no progresan).</li>
+<li><strong>Mozo/tickets (máx N−1 sentados)</strong>: rompe la posibilidad del ciclo completo: es un semáforo con N−1 permisos.</li>
+<li><strong><code>try_lock</code> + soltar todo y reintentar</strong>: rompe hold-and-wait… pero puede degenerar en <strong>livelock</strong> (todos sueltan y reintentan sincronizados, nadie come: se mueven pero no progresan).</li>
 </ul>
 <span class="tip">Deadlock vs livelock vs starvation: en deadlock nadie se mueve; en livelock se mueven pero no progresan; en starvation el sistema progresa pero UNO tiene mala suerte sistemáticamente. En la clasificación de la cátedra, la ausencia de deadlock es de safety; la de starvation (y la de livelock) es de liveness.</span>`,
       },
       {
         title: 'Los otros clásicos: barbero, fumadores y banquero',
         html: `
-<p><strong>Barbero dormilón — con 3 semáforos independientes.</strong> Un barbero atiende de a uno; sala de espera con K sillas. La solución modela una <strong>cola de espera y un punto de encuentro</strong>:</p>
+<p><strong>Barbero dormilón, con 3 semáforos independientes.</strong> Un barbero atiende de a uno; sala de espera con K sillas. La solución modela una <strong>cola de espera y un punto de encuentro</strong>:</p>
 <ol>
 <li><strong>Semáforo de cliente esperando</strong> a ser atendido: el barbero "espera al recurso"; el cliente lo "libera" (= hay un cliente disponible para ser atendido).</li>
 <li><strong>Semáforo del barbero</strong> para avisar que está listo para atender o que está ocupado: el cliente espera al barbero; el barbero libera el recurso cuando está listo para atender a un cliente.</li>
 <li><strong>Semáforo del barbero</strong> para avisarle al cliente que terminó de cortarle el pelo: el cliente espera mientras que le corta el pelo; el barbero libera el recurso cuando terminó el corte.</li>
 </ol>
-<p><strong>Fumadores — resuelto con monitores.</strong> Un agente pone 2 de 3 ingredientes en la mesa; debe fumar el que tiene el tercero. El problema: si cada elemento de la mesa fuera un semáforo, cuando el agente los pone en la mesa se mandan la señal de que están habilitados y, según el orden de ejecución, <strong>podemos llegar a un deadlock</strong> (si el fumador de papel agarra el tabaco y otro se le adelanta con los fósforos).</p>
+<p><strong>Fumadores, resuelto con monitores.</strong> Un agente pone 2 de 3 ingredientes en la mesa; debe fumar el que tiene el tercero. El problema: si cada elemento de la mesa fuera un semáforo, cuando el agente los pone en la mesa se mandan la señal de que están habilitados y, según el orden de ejecución, <strong>podemos llegar a un deadlock</strong> (si el fumador de papel agarra el tabaco y otro se le adelanta con los fósforos).</p>
 <p>La solución es poner un <strong>"adaptador"/agente en el medio</strong>: 1 agente, 3 fumadores y <strong>1 monitor "mesa"</strong> que protege el acceso y contiene una condvar por fumador. Cada fumador espera en su condvar hasta que estén todas las cosas que necesita; si no están todas, vuelve a dormir <strong>soltando el lock</strong>. El agente pone elementos y despierta a todos (<code>notify_all</code>).</p>
 <p><strong>El problema del banquero.</strong> Un viejo banquero invierte su plata mediante amigos en diversos fondos de inversión: al inicio de cada semana les envía dinero, y espera al final de la semana el resultado de esas inversiones. Las inversiones pueden dar entre −50% y +50%.</p>
 <ul>
 <li><strong>Modelado con fork-join</strong>: dividir las semanas, repartir el saldo y lanzar un thread por inversor <em>en cada semana</em>. Funciona, pero es costoso: se están levantando y matando threads todo el tiempo cuando siempre hacen lo mismo. Además los inversores son <em>stateless</em>: deberían estar "vivos" de verdad.</li>
-<li><strong>Con estado mutable compartido</strong>: una cuenta por inversor con <code>Arc&lt;Mutex&gt;</code>. Cada inversor bloquea cuando quiere, mete la plata y después se destraba: no necesitan esperar a que arranque la semana. <span class="warn">Sin herramienta de sincronización este problema NO se puede resolver: se podría intentar con <strong>busy wait</strong> (un <code>while</code> hasta que tenga saldo), pero eso está mal — desperdicia CPU sin hacer avances reales.</span></li>
-<li><strong>Con barreras</strong> — hacen falta <strong>dos</strong>: (1) saber cuándo están todos listos para iniciar la semana (recién ahí se puede repartir la plata e invertir), y (2) saber cuándo ya está calculado cuánto lleva cada uno (nadie puede poner/llevarse más plata hasta saber cuánto tiene cada uno).</li>
+<li><strong>Con estado mutable compartido</strong>: una cuenta por inversor con <code>Arc&lt;Mutex&gt;</code>. Cada inversor bloquea cuando quiere, mete la plata y después se destraba: no necesitan esperar a que arranque la semana. <span class="warn">Sin herramienta de sincronización este problema NO se puede resolver: se podría intentar con <strong>busy wait</strong> (un <code>while</code> hasta que tenga saldo), pero eso está mal: desperdicia CPU sin hacer avances reales.</span></li>
+<li><strong>Con barreras</strong>: hacen falta <strong>dos</strong>: (1) saber cuándo están todos listos para iniciar la semana (recién ahí se puede repartir la plata e invertir), y (2) saber cuándo ya está calculado cuánto lleva cada uno (nadie puede poner/llevarse más plata hasta saber cuánto tiene cada uno).</li>
 </ul>
 <p><em>(Lector-escritor está en la sección de Locks como RwLock; filósofos, arriba.)</em></p>`,
       },
@@ -687,10 +687,10 @@ if wait_result.is_leader() {
         title: 'El modelo: lugares, transiciones, tokens',
         widget: 'petri-detail',
         html: `
-<p>Una <strong>red de Petri</strong> es un grafo dirigido <strong>bipartito</strong>. La <strong>red ordinaria</strong> es <span class="formula">PN = (T, P, A)</span>: <strong>transiciones</strong> <code>T</code> (barras — los <strong>eventos</strong> que cambian el estado), <strong>lugares</strong> <code>P</code> (círculos — los <strong>estados</strong>/condiciones) y <strong>arcos</strong> <code>A ⊆ (T×P) ∪ (P×T)</code> — siempre de lugar a transición o viceversa, nunca entre iguales.</p>
+<p>Una <strong>red de Petri</strong> es un grafo dirigido <strong>bipartito</strong>. La <strong>red ordinaria</strong> es <span class="formula">PN = (T, P, A)</span>: <strong>transiciones</strong> <code>T</code> (barras: los <strong>eventos</strong> que cambian el estado), <strong>lugares</strong> <code>P</code> (círculos: los <strong>estados</strong>/condiciones) y <strong>arcos</strong> <code>A ⊆ (T×P) ∪ (P×T)</code>, siempre de lugar a transición o viceversa, nunca entre iguales.</p>
 <ul>
 <li>La <strong>función de marca</strong> <span class="formula">M : P → ℕ∪0</span> dice cuántos <strong>tokens</strong> hay en cada lugar. El vector M es LA foto del estado del sistema; <code>M₀</code> es el marcado inicial.</li>
-<li>La <strong>red general</strong> agrega pesos: <span class="formula">PN = (T, P, A, W, M₀)</span> con <code>W : A → ℕ</code>. Regla de disparo: t está <strong>habilitada</strong> ⟺ <span class="formula">M(p) ≥ W(p,t) ∀p ∈ I(t)</span>. Al disparar consume <code>W(p,t)</code> de cada entrada y produce <code>W(t,p')</code> en cada salida — atómicamente.</li>
+<li>La <strong>red general</strong> agrega pesos: <span class="formula">PN = (T, P, A, W, M₀)</span> con <code>W : A → ℕ</code>. Regla de disparo: t está <strong>habilitada</strong> ⟺ <span class="formula">M(p) ≥ W(p,t) ∀p ∈ I(t)</span>. Al disparar consume <code>W(p,t)</code> de cada entrada y produce <code>W(t,p')</code> en cada salida, atómicamente.</li>
 <li>El no determinismo es explícito: si varias están habilitadas, <em>cualquiera</em> puede disparar. Eso ES la concurrencia en el modelo.</li>
 </ul>
 <p><strong>Funciones de Entrada y Salida.</strong> Son la otra forma de describir los arcos: en lugar de listar pares, a cada transición se le asocian sus lugares. Con esto la red se escribe <span class="formula">PN = (P, T, I, O)</span>:</p>
@@ -712,7 +712,7 @@ if wait_result.is_leader() {
 <li><strong>Acotación</strong>: la red es <em>k-acotada</em> si ningún lugar supera k tokens en ningún marcado alcanzable (grafo finito). El Ejemplo 2 de la teórica NO es acotada: un lugar crece sin límite → grafo infinito. Modelando un buffer, eso es un buffer que explota.</li>
 <li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno y siempre se puede seguir disparando, la red es <strong>viva</strong>.</li>
 <li><strong>Reversibilidad</strong>: ¿desde todo marcado se puede volver a M₀?</li>
-<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> — para todos los entrelazados posibles.</li>
+<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
 </ul>
 <span class="warn">"Lo probé mil veces y nunca se colgó" vs "el grafo de alcance no tiene marcados muertos": lo primero es evidencia anecdótica, lo segundo es una DEMOSTRACIÓN. Ese contraste es exactamente el valor de modelar con redes de Petri.</span>`,
       },
@@ -722,7 +722,7 @@ if wait_result.is_leader() {
 <p>En la práctica se modela con <strong>PIPE</strong> y se analizan las redes de siempre (los <code>.xml</code> del repo):</p>
 <ul>
 <li><strong>Mutex</strong>: el lock es un LUGAR con un token (P2). Entrar a la CS = transición que consume de "afuera" Y del lock; salir = transición que devuelve ambos. La exclusión se verifica en el grafo de alcance: no existe marcado con los dos procesos en la CS.</li>
-<li><strong>Productor-consumidor acotado</strong>: dos lugares complementarios — <code>buffer</code> (ítems) y <code>libres</code> (con N tokens iniciales). Depositar consume un "libre" y produce un "ítem"; retirar, al revés. La suma es invariante = N: el buffer jamás desborda, demostrado.</li>
+<li><strong>Productor-consumidor acotado</strong>: dos lugares complementarios: <code>buffer</code> (ítems) y <code>libres</code> (con N tokens iniciales). Depositar consume un "libre" y produce un "ítem"; retirar, al revés. La suma es invariante = N: el buffer jamás desborda, demostrado.</li>
 <li><strong>Barbero y filósofos</strong>: los tokens en un lugar cuentan clientes esperando / tenedores libres; el deadlock de los filósofos aparece como marcado muerto en el grafo.</li>
 <li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos.</li>
 </ul>
@@ -800,7 +800,7 @@ if wait_result.is_leader() {
 <li><strong>Sincrónica</strong>: el emisor <strong>espera</strong> a que el receptor reciba el mensaje (bloqueante). Ej: <code>send()</code> y <code>recv()</code> sincronizados.</li>
 <li><strong>Asincrónica</strong> (con buffer): el emisor <strong>no espera</strong>; el mensaje se almacena en un buffer intermedio.</li>
 </ul>
-<p><strong>2 · Direccionamiento</strong> — ¿cómo se decide a quién se envía el mensaje?</p>
+<p><strong>2 · Direccionamiento</strong>: ¿cómo se decide a quién se envía el mensaje?</p>
 <ul>
 <li><strong>Simétrico</strong>: ambos procesos se conocen explícitamente.</li>
 <li><strong>Asimétrico</strong>: solo el emisor o el receptor conoce al otro.</li>
@@ -812,7 +812,7 @@ if wait_result.is_leader() {
 <li><strong>Bidireccional</strong>: ida y vuelta (como un socket full-duplex).</li>
 </ul>
 <p>Un <strong>canal</strong> conecta procesos (o hilos), tiene un nombre y es <strong>tipado</strong> (ej: canal de int). Puede ser sincrónico (sin buffer) o asincrónico (con buffer interno), y usualmente es unidireccional.</p>
-<p><strong>Selective input</strong>: permite escuchar múltiples canales y reaccionar ante el primero que reciba algo — el <code>select</code> de toda la vida:</p>
+<p><strong>Selective input</strong>: permite escuchar múltiples canales y reaccionar ante el primero que reciba algo. Es el <code>select</code> de toda la vida:</p>
 <span class="rust">either
    ch1 =&gt; var1
 or
@@ -835,16 +835,16 @@ let received = rx.recv().unwrap();</span>
 <li>Son <strong>unidireccionales</strong>: el extremo de lectura va a un hilo y el de escritura a otro.</li>
 <li>Son <strong>tipados</strong> (transmiten valores de un tipo específico).</li>
 <li>Seguros para múltiples productores pero <strong>un solo receptor</strong>: se puede clonar el extremo de transmisión (<code>tx</code>), pero <strong>no</strong> el de recepción.</li>
-<li>El mensaje <strong>transfiere ownership</strong>: después del <code>send(dato)</code>, el productor ya no puede tocarlo — evita problemas de acceso a la misma región de memoria. El borrow checker convierte "no compartas memoria" en regla compilada.</li>
-<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin — cerrar el canal es el "join" natural).</li>
-<li>Variante acotada: <code>sync_channel(N)</code> — si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
+<li>El mensaje <strong>transfiere ownership</strong>: después del <code>send(dato)</code>, el productor ya no puede tocarlo, y eso evita problemas de acceso a la misma región de memoria. El borrow checker convierte "no compartas memoria" en regla compilada.</li>
+<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin: cerrar el canal es el "join" natural).</li>
+<li>Variante acotada: <code>sync_channel(N)</code>: si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
 </ul>
-<span class="tip">Los <strong>filósofos con canales</strong>: se define un canal de booleanos de 5 elementos (los tenedores). El filósofo saca del canal i e i+1 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code>. No importa el valor: se usa como dato "dummy" — lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
+<span class="tip">Los <strong>filósofos con canales</strong>: se define un canal de booleanos de 5 elementos (los tenedores). El filósofo saca del canal i e i+1 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code>. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
       },
       {
         title: 'Remote Procedure Calls (RPC)',
         html: `
-<p>Permiten al cliente <strong>ejecutar funciones en un servidor</strong> ubicado en otro procesador. La idea: cuando un proceso quiere llamar una función que no está en su máquina sino en otra, no puede simplemente hacer <code>miFuncion()</code> — hace falta un <strong>representante local</strong> de esa función remota.</p>
+<p>Permiten al cliente <strong>ejecutar funciones en un servidor</strong> ubicado en otro procesador. La idea: cuando un proceso quiere llamar una función que no está en su máquina sino en otra, no puede simplemente hacer <code>miFuncion()</code>: hace falta un <strong>representante local</strong> de esa función remota.</p>
 <ul>
 <li>Se requiere la implementación de <strong>stubs</strong> en ambos extremos: un stub es un pedacito de código intermediario que actúa como <strong>puente</strong> entre el cliente y el servidor.</li>
 <li>Los stubs conforman las <strong>interfaces remotas</strong> utilizadas para compilar cliente y servidor.</li>
@@ -939,8 +939,8 @@ let received = rx.recv().unwrap();</span>
         title: 'El problema de los threads',
         widget: 'timeline-detail',
         html: `
-<p>Un hilo del SO no es gratis: cada uno reserva su <strong>stack</strong> — típicamente ~100 kB, en Linux desde 20 kB. Si una aplicación crea miles de hilos (un servidor con miles de conexiones abiertas), la <strong>demanda de memoria</strong> se vuelve el cuello de botella, mucho antes que la CPU.</p>
-<p>Y la mayoría de esos hilos ni siquiera están trabajando: están <strong>bloqueados en una system call</strong> esperando la red o el disco. Mirá el timeline de una request sincrónica típica: <code>connect</code>, <code>write_all</code>, <code>read_to_string</code> — entre cada una, el hilo pasa la mayor parte del tiempo en <strong>waiting</strong>, sin poder hacer otra cosa.</p>
+<p>Un hilo del SO no es gratis: cada uno reserva su <strong>stack</strong>, típicamente ~100 kB, en Linux desde 20 kB. Si una aplicación crea miles de hilos (un servidor con miles de conexiones abiertas), la <strong>demanda de memoria</strong> se vuelve el cuello de botella, mucho antes que la CPU.</p>
+<p>Y la mayoría de esos hilos ni siquiera están trabajando: están <strong>bloqueados en una system call</strong> esperando la red o el disco. Mirá el timeline de una request sincrónica típica: <code>connect</code>, <code>write_all</code>, <code>read_to_string</code>. Entre cada una, el hilo pasa la mayor parte del tiempo en <strong>waiting</strong>, sin poder hacer otra cosa.</p>
 <div class="tablewrap"><table>
 <tr><th>Característica</th><th>Async/await</th><th>Threads tradicionales</th></tr>
 <tr><td>Uso de memoria</td><td>Mucho menor: <strong>~1 KB por tarea</strong></td><td>Mayor: típicamente <strong>~20–100 KB</strong> por thread</td></tr>
@@ -964,13 +964,13 @@ let received = rx.recv().unwrap();</span>
         html: `
 <p>Las <strong>tareas asincrónicas</strong> intercalan trabajo en un único thread (o en un pool chico). Son mucho más <strong>livianas</strong> que los threads, más rápidas de crear y con menos overhead de memoria → podés tener <strong>miles o decenas de miles</strong> en un programa.</p>
 <p>Lo lindo: el código async <strong>se parece</strong> al sincrónico. Es casi el mismo, salvo las operaciones que bloquean, que se manejan distinto. Compará el acceptor de un servidor:</p>
-<span class="rust">// sincrónico — un thread por conexión
+<span class="rust">// sincrónico: un thread por conexión
 for socket in listener.incoming() {
     let groups = chat_table.clone();
     thread::spawn(|| serve(socket?, groups));
 }
 
-// asincrónico — una TAREA por conexión
+// asincrónico: una TAREA por conexión
 let mut conns = listener.incoming();
 while let Some(socket) = conns.next().await {
     let groups = chat_table.clone();
@@ -991,7 +991,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <ul>
 <li><code>poll()</code> pregunta "¿ya terminaste?". Devuelve <code>Ready(output)</code> si sí, <code>Pending</code> si todavía no. <strong>Nunca bloquea</strong>: contesta al toque y se va.</li>
 <li>Modelo <strong>piñata</strong> 🪅 de la cátedra: lo único que podés hacer con un future es <strong>pegarle con poll</strong> hasta que caiga el valor. Cada poll <strong>avanza todo lo que puede</strong> y guarda el estado para el próximo.</li>
-<li>El SO provee las system calls (epoll/kqueue) que dicen <em>cuándo</em> vale la pena pollear de nuevo — no se pollea a lo loco.</li>
+<li>El SO provee las system calls (epoll/kqueue) que dicen <em>cuándo</em> vale la pena pollear de nuevo; no se pollea a lo loco.</li>
 </ul>
 <p>El crate <strong><code>async-std</code></strong> provee versiones async de la I/O de la std (incluido un <code>Read</code> asincrónico). La animación sigue el <code>cheapo_request</code> de la teórica poll por poll.</p>`,
       },
@@ -1005,7 +1005,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li>La expresión <code>await</code> toma ownership del future, le hace poll: si da <code>Ready</code>, el valor se desenvuelve y la ejecución <strong>continúa</strong>; si da <code>Pending</code>, propaga Pending a quien la invocó.</li>
 <li>El future <strong>almacena el punto donde retomar</strong>: el siguiente poll continúa desde ese await, no desde el principio. Por eso las variables locales viven adentro del future, no en el stack.</li>
 </ul>
-<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones <code>async</code>. Tiene sentido: son justamente los puntos donde la función necesita poder pausarse y ceder — algo que una función sincrónica común no sabe hacer.</span>`,
+<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones <code>async</code>. Tiene sentido: son justamente los puntos donde la función necesita poder pausarse y ceder, algo que una función sincrónica común no sabe hacer.</span>`,
       },
       {
         title: 'Executors: block_on, spawn y el pool',
@@ -1013,11 +1013,11 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
         html: `
 <p>Las futures son perezosas: <strong>alguien tiene que pollearlas</strong>. Ese alguien es el <strong>executor</strong>.</p>
 <ul>
-<li><strong><code>block_on(future)</code></strong>: función <strong>sincrónica</strong> que corre un future hasta obtener su valor final. Es el <em>adaptador</em> del mundo async al sincrónico (típicamente en <code>main</code>). Sabe cuánto dormir entre polls gracias al waker — no hace busy-waiting. <span class="warn">Nunca lo llames dentro de una función async: bloquea el thread entero y con él todas las demás tareas.</span></li>
+<li><strong><code>block_on(future)</code></strong>: función <strong>sincrónica</strong> que corre un future hasta obtener su valor final. Es el <em>adaptador</em> del mundo async al sincrónico (típicamente en <code>main</code>). Sabe cuánto dormir entre polls gracias al waker: no hace busy-waiting. <span class="warn">Nunca lo llames dentro de una función async: bloquea el thread entero y con él todas las demás tareas.</span></li>
 <li><strong><code>task::spawn_local(future)</code></strong>: agrega un future al pool que el <code>block_on</code> ya está corriendo, para que se pollee <em>junto con</em> los demás. Análogo a <code>thread::spawn</code>, pero las tareas comparten thread. Los lifetimes deben ser <code>'static</code>.</li>
-<li><strong><code>task::spawn(future)</code></strong>: lo coloca en un <strong>pool de threads</strong> dedicado a pollear futures — no necesita un block_on aparte.</li>
+<li><strong><code>task::spawn(future)</code></strong>: lo coloca en un <strong>pool de threads</strong> dedicado a pollear futures, así que no necesita un block_on aparte.</li>
 </ul>
-<p>La clave: el cambio de una tarea a otra ocurre <strong>solo en los <code>await</code></strong>. Toda la ejecución async es en realidad una serie de llamadas sincrónicas a <code>poll</code> que retornan rápido. La animación muestra el executor repartiendo un thread entre tres tareas — y qué pasa si una lo acapara.</p>`,
+<p>La clave: el cambio de una tarea a otra ocurre <strong>solo en los <code>await</code></strong>. Toda la ejecución async es en realidad una serie de llamadas sincrónicas a <code>poll</code> que retornan rápido. La animación muestra el executor repartiendo un thread entre tres tareas, y qué pasa si una lo acapara.</p>`,
       },
       {
         title: 'Cómputos largos: no bloquees al executor',
@@ -1028,7 +1028,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li><strong><code>task::yield_now().await</code></strong>: favorece el paralelismo cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para intercalar un loop pesado.</li>
 <li><strong><code>task::spawn_blocking(closure)</code></strong>: manda el trabajo bloqueante o pesado a <strong>otro thread del SO</strong> dedicado, para no congelar el executor.</li>
 </ul>
-<span class="warn">Regla mental de la cátedra (el meme de Drake): async <strong>SÍ</strong> para consultar servicios externos, leer archivos, servir requests HTTP. Async <strong>NO</strong> para calcular un factorial, multiplicar matrices, los filósofos o estado compartido con locks — eso es CPU y va con threads/rayon.</span>`,
+<span class="warn">Regla mental de la cátedra (el meme de Drake): async <strong>SÍ</strong> para consultar servicios externos, leer archivos, servir requests HTTP. Async <strong>NO</strong> para calcular un factorial, multiplicar matrices, los filósofos o estado compartido con locks: eso es CPU y va con threads/rayon.</span>`,
       },
       {
         title: 'El tipo Pin (por qué existe)',
@@ -1036,10 +1036,10 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p>La máquina de estados de una async fn suele contener <strong>referencias a sus propias variables locales</strong> (self-references): un puntero que apunta a otro campo del mismo future. Si ese future se <strong>moviera</strong> en memoria, el puntero quedaría apuntando a la dirección vieja → basura.</p>
 <ul>
 <li>Por eso <code>poll</code> recibe <code>Pin&lt;&amp;mut Self&gt;</code>: <strong><code>Pin</code></strong> es una promesa de que el valor <strong>no se va a mover</strong> de su lugar en memoria.</li>
-<li>Casi todos los tipos implementan el auto-trait <strong><code>Unpin</code></strong> (como <code>Send</code>/<code>Sync</code>): para ellos Pin no cambia nada. Solo los tipos marcados <code>!Unpin</code> —como los futures con self-references— quedan realmente "clavados".</li>
+<li>Casi todos los tipos implementan el auto-trait <strong><code>Unpin</code></strong> (como <code>Send</code>/<code>Sync</code>): para ellos Pin no cambia nada. Solo los tipos marcados <code>!Unpin</code> (como los futures con self-references) quedan realmente "clavados".</li>
 <li>Con un <code>!Unpin</code>, Pin hace <strong>imposible</strong> llamar métodos que necesiten <code>&amp;mut T</code> y podrían moverlo (como <code>mem::swap</code>).</li>
 </ul>
-<span class="tip">Alcanza con entender el "por qué": los futures se auto-referencian, moverlos rompería esos punteros, y Pin es la garantía a nivel de tipos de que no se muevan. No hace falta pelear con la API de Pin — hace falta explicar el problema que resuelve.</span>`,
+<span class="tip">Alcanza con entender el "por qué": los futures se auto-referencian, moverlos rompería esos punteros, y Pin es la garantía a nivel de tipos de que no se muevan. No hace falta pelear con la API de Pin; hace falta explicar el problema que resuelve.</span>`,
       },
     ],
   },
@@ -1068,7 +1068,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li>Relojes no sincronizados.</li>
 <li>Entidades <em>unresponsive</em>: identificar que alguien se conectó, tiempo de viaje de un mensaje, y no asegurar que los datos lleguen a destino.</li>
 </ul>
-<span class="tip">El salto conceptual: en memoria compartida, la sincronización la da el hardware (instrucciones atómicas). En distribuido TODO se construye con mensajes que pueden perderse y demorarse — y un nodo lento es indistinguible de uno muerto (por eso los timeouts son la herramienta universal de detección de fallas… imperfecta).</span>`,
+<span class="tip">El salto conceptual: en memoria compartida, la sincronización la da el hardware (instrucciones atómicas). En distribuido TODO se construye con mensajes que pueden perderse y demorarse, y un nodo lento es indistinguible de uno muerto (por eso los timeouts son la herramienta universal de detección de fallas… imperfecta).</span>`,
       },
       {
         title: 'Sockets: el modelo cliente-servidor',
@@ -1089,7 +1089,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 </ul>
 <p><strong>Sockets en UNIX</strong>: <code>STREAM</code> → TCP (entrega garantizada del flujo de bytes); <code>DATAGRAM</code> → UDP (entrega no garantizada, sin conexión); <code>RAW</code> → permite enviar paquetes IP; <code>SEQUENCED PACKET</code> → como stream pero preservando delimitadores de registro (SPP).</p>
 <p><strong>Secuencia del servidor</strong>: <code>socket()</code> reserva recursos → <code>bind()</code> le asigna una dirección local (imprescindible: el cliente necesita saber a dónde conectarse) → <code>listen()</code> lo convierte en <strong>socket pasivo</strong> (empieza a escuchar y encola las conexiones entrantes) → <code>accept()</code> extrae de la cola una conexión ya establecida y devuelve un file descriptor para comunicarse con ese cliente. <strong><code>accept()</code> es bloqueante</strong>: si no hay ninguna conexión, el programa queda a la espera.</p>
-<p><strong>Secuencia del cliente</strong>: <code>socket()</code> → <code>connect()</code>, que lanza la conexión TCP hacia el servidor (el handshake) — también <strong>bloqueante</strong>. Después ambos usan <code>read()</code>/<code>write()</code> (o <code>send()</code>/<code>recv()</code> en stream, <code>sendto()</code>/<code>recvfrom()</code> en datagram) y cierran con <code>close()</code>.</p>
+<p><strong>Secuencia del cliente</strong>: <code>socket()</code> → <code>connect()</code>, que lanza la conexión TCP hacia el servidor (el handshake), también <strong>bloqueante</strong>. Después ambos usan <code>read()</code>/<code>write()</code> (o <code>send()</code>/<code>recv()</code> en stream, <code>sendto()</code>/<code>recvfrom()</code> en datagram) y cierran con <code>close()</code>.</p>
 <span class="rust">// Rust: crear el socket y hacer el bind es un solo paso
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
@@ -1208,11 +1208,11 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
         html: `
 <p>Muchos algoritmos distribuidos necesitan un <strong>coordinador</strong> (el centralizado de arriba, 2PC…). Cuando muere, hay que elegir otro: típicamente <strong>el vivo de mayor id</strong>. La elección arranca cuando un nodo <strong>detecta por timeout</strong> que el líder no responde.</p>
 <ul>
-<li><strong>Anillo</strong> (<code>ring.rs</code>): el mensaje ELECTION da la vuelta juntando ids vivos; al volver al iniciador se conoce el máximo, y una segunda vuelta (COORDINATOR) lo anuncia. Costo predecible: <strong>O(n)</strong> — unas 2n hops.</li>
-<li><strong>Bully</strong> (<code>bully.rs</code>): mandás ELECTION a todos los ids <strong>mayores</strong> que vos. Si alguno responde OK, te bajás y él sigue. El que no recibe OK se proclama con COORDINATOR. Peor caso <strong>O(n²)</strong> (inicia el más chico), mejor caso O(n). Y si un nodo con id alto revive, <strong>"apura" al líder actual</strong> y se queda con el puesto — de ahí el nombre.</li>
+<li><strong>Anillo</strong> (<code>ring.rs</code>): el mensaje ELECTION da la vuelta juntando ids vivos; al volver al iniciador se conoce el máximo, y una segunda vuelta (COORDINATOR) lo anuncia. Costo predecible: <strong>O(n)</strong>, unas 2n hops.</li>
+<li><strong>Bully</strong> (<code>bully.rs</code>): mandás ELECTION a todos los ids <strong>mayores</strong> que vos. Si alguno responde OK, te bajás y él sigue. El que no recibe OK se proclama con COORDINATOR. Peor caso <strong>O(n²)</strong> (inicia el más chico), mejor caso O(n). Y si un nodo con id alto revive, <strong>"apura" al líder actual</strong> y se queda con el puesto. De ahí el nombre.</li>
 </ul>
 <p><strong>¿Cuándo conviene cada uno?</strong> <strong>Bully</strong> cuando hay jerarquía entre los nodos y se quiere que gane rápido el de mayor capacidad (data centers, clusters), aunque genere más tráfico. <strong>Anillo</strong> cuando la red es chica y estable, con topología fija y poco consumo (sensores): usa pocos mensajes, aunque tarda más y depende de que el anillo esté sano. En los dos, si varios procesos arrancan una elección a la vez, no pasa nada: terminan convergiendo al mismo líder.</p>
-<span class="tip">Pregunta clásica: ¿pueden quedar DOS líderes? Con partición de red (o timeouts mal calibrados), sí — cada mitad elige el suyo. Los algoritmos de la materia asumen fallas limpias (crash-stop) y red confiable; el caso general es el problema de consenso.</span>`,
+<span class="tip">Pregunta clásica: ¿pueden quedar DOS líderes? Con partición de red (o timeouts mal calibrados), sí: cada mitad elige el suyo. Los algoritmos de la materia asumen fallas limpias (crash-stop) y red confiable; el caso general es el problema de consenso.</span>`,
       },
       {
         title: 'Transacciones: propiedades ACID',
@@ -1229,7 +1229,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <p><strong>Las propiedades ACID:</strong></p>
 <ul>
 <li><strong>Atómicas</strong> (Atomicity): la transacción <strong>no puede ser dividida</strong>. Confirmamos la finalización de una transacción <em>completa</em>, no por pedacitos.</li>
-<li><strong>Consistentes</strong> (Consistency): cumple con todos los <strong>invariantes</strong> del sistema (respeta las restricciones). Ejemplo bancario: una transferencia entre cuentas <strong>lleva la transacción de un estado válido a otro</strong> — la suma total del dinero no cambia.</li>
+<li><strong>Consistentes</strong> (Consistency): cumple con todos los <strong>invariantes</strong> del sistema (respeta las restricciones). Ejemplo bancario: una transferencia entre cuentas <strong>lleva la transacción de un estado válido a otro</strong>: la suma total del dinero no cambia.</li>
 <li><strong>Aisladas o serializadas</strong> (Isolation): las transacciones concurrentes <strong>no interfieren entre ellas</strong>. En un sistema concurrente, el resultado es como si las operaciones se hubieran ejecutado una después de la otra de forma serializada.</li>
 <li><strong>Durables</strong> (Durability): una vez que se commitean los cambios, son <strong>permanentes</strong>. Se sustenta en la premisa de que el sistema almacena la información en discos.</li>
 </ul>
@@ -1250,7 +1250,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Ventajas</strong>: es <strong>robusto</strong> frente a problemas eléctricos (si se venía modificando algo y ocurre un desperfecto, se vuelve a colocar en un estado válido llevándolo al inicio de la transacción cortada); garantiza <strong>durabilidad</strong>; facilita la <strong>recuperación</strong> frente a fallas.</li>
 <li><strong>Desventaja</strong>: se debe escribir dos veces (en el log antes de aplicar los cambios). <em>Ejemplo: PostgreSQL.</em></li>
 </ul>
-<p><strong>3 · Commit de dos fases</strong> — el de la sección siguiente.</p>`,
+<p><strong>3 · Commit de dos fases</strong>: el de la sección siguiente.</p>`,
       },
       {
         title: 'Control de concurrencia I: two-phase locking',
@@ -1258,14 +1258,14 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
         widget: 'twopl-detail',
         html: `
 <p>Controlar la concurrencia está relacionado con la sincronización y el <strong>ordenamiento</strong> de la ejecución de las transacciones, y con evitar deadlocks. El primer enfoque es el <strong>bloqueo</strong>:</p>
-<p><strong>Two-Phase Locking (2PL)</strong> — la transacción tiene dos fases y nunca vuelve atrás:</p>
+<p><strong>Two-Phase Locking (2PL)</strong>: la transacción tiene dos fases y nunca vuelve atrás:</p>
 <ol>
 <li><strong>Fase de expansión</strong> (growing): se toman todos los locks a usar.</li>
-<li><strong>Fase de contracción</strong> (shrinking): se liberan los locks — y <strong>ya no se pueden tomar nuevos</strong>.</li>
+<li><strong>Fase de contracción</strong> (shrinking): se liberan los locks, y <strong>ya no se pueden tomar nuevos</strong>.</li>
 </ol>
 <ul>
 <li><strong>Ventaja</strong>: garantiza la propiedad <em>serializable</em> para las transacciones. El punto donde termina de adquirir todo se llama <strong>locked point</strong>.</li>
-<li><strong>Desventaja</strong>: pueden ocurrir <strong>deadlocks</strong> — si dos transacciones distintas están pidiendo un conjunto de locks cruzados, hay una gran chance de trabarse.</li>
+<li><strong>Desventaja</strong>: pueden ocurrir <strong>deadlocks</strong>: si dos transacciones distintas están pidiendo un conjunto de locks cruzados, hay una gran chance de trabarse.</li>
 <li><strong>Strict 2PL</strong>: variante donde la contracción ocurre <strong>después del commit</strong>. Evita que otra transacción lea datos que después se van a deshacer (dirty reads y abortos en cascada), a costa de retener los locks más tiempo.</li>
 </ul>`,
       },
@@ -1280,7 +1280,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Ventaja</strong>: libre de deadlocks, por lo que favorece el paralelismo.</li>
 <li><strong>Desventaja</strong>: rehacer todo puede ser costoso en condiciones de alta carga.</li>
 </ul>
-<p><strong>Timestamps</strong>. Existen timestamps únicos globales para garantizar orden (ver algoritmo de <strong>relojes de Lamport</strong>). Cada archivo tiene dos timestamps —lectura y escritura— indicando qué transacción hizo la última operación en cada caso. Cada transacción recibe un timestamp al iniciarse y se compara con los del archivo:</p>
+<p><strong>Timestamps</strong>. Existen timestamps únicos globales para garantizar orden (ver algoritmo de <strong>relojes de Lamport</strong>). Cada archivo tiene dos timestamps (lectura y escritura) indicando qué transacción hizo la última operación en cada caso. Cada transacción recibe un timestamp al iniciarse y se compara con los del archivo:</p>
 <ul>
 <li>Si es <strong>mayor</strong>, la transacción está en orden y se procede con la operación.</li>
 <li>Si es <strong>menor</strong>, la transacción <strong>se aborta</strong> (es más vieja que la última modificación del archivo).</li>
@@ -1290,7 +1290,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Ventajas</strong>: <strong>libre de deadlocks</strong>, porque nadie espera a nadie: la operación procede o la transacción aborta. No hay locks que tomar ni liberar. Garantiza serializabilidad sin un coordinador de locks.</li>
 <li><strong>Desventajas</strong>: con <strong>mucha contención</strong> aborta seguido. Si muchas transacciones tocan el mismo dato, las que llegan "tarde" abortan y reintentan una y otra vez. Hay que guardar y comparar dos timestamps <strong>por cada dato</strong>. Necesita timestamps <strong>únicos y globales</strong> (Lamport). Y si una transacción lee un dato escrito por otra que después aborta, hay que abortarla también (<strong>abortos en cascada</strong>), salvo en la variante estricta.</li>
 </ul>
-<span class="tip">La concurrencia optimista conviene cuando hay una proporción mucho más grande de <strong>consultas que de modificaciones</strong>, porque casi nunca se intentan editar los mismos archivos — y entonces casi nunca se paga el costo de rehacer.</span>`,
+<span class="tip">La concurrencia optimista conviene cuando hay una proporción mucho más grande de <strong>consultas que de modificaciones</strong>, porque casi nunca se intentan editar los mismos archivos, y entonces casi nunca se paga el costo de rehacer.</span>`,
       },
       {
         title: 'Cuál elegir: 2PL, timestamps u optimista',
@@ -1327,9 +1327,9 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 </ol>
 <ul>
 <li>El que vota NO puede abortar unilateralmente (nada puede terminar en commit sin su SÍ).</li>
-<li>El que votó SÍ queda <strong>en estado incierto</strong>: ya no puede decidir solo — con los locks tomados.</li>
+<li>El que votó SÍ queda <strong>en estado incierto</strong>: ya no puede decidir solo, y tiene los locks tomados.</li>
 </ul>
-<span class="warn">La debilidad famosa: 2PC es <strong>BLOQUEANTE</strong>. Si el coordinador muere después de juntar los votos y antes de comunicar la decisión, los participantes inciertos quedan clavados (con locks) hasta que vuelva. Por eso existen 3PC y los protocolos de consenso (Paxos/Raft) — probalo en la simulación.</span>`,
+<span class="warn">La debilidad famosa: 2PC es <strong>BLOQUEANTE</strong>. Si el coordinador muere después de juntar los votos y antes de comunicar la decisión, los participantes inciertos quedan clavados (con locks) hasta que vuelva. Por eso existen 3PC y los protocolos de consenso (Paxos/Raft). Probalo en la simulación.</span>`,
       },
       {
         title: 'Ejercicio de final resuelto: compra de pasajes con 2PL',
@@ -1420,7 +1420,7 @@ liberar_vencidas():                      // periódico
         refs: REFS.distribuidos.deadlock,
         widget: 'waitgraph-detail',
         html: `
-<p>Con transacciones tomando locks en varios nodos, el deadlock reaparece — pero ahora <strong>nadie ve el grafo de espera completo</strong>: cada nodo conoce solo sus aristas. Las dificultades que se suman respecto de una sola máquina:</p>
+<p>Con transacciones tomando locks en varios nodos, el deadlock reaparece, pero ahora <strong>nadie ve el grafo de espera completo</strong>: cada nodo conoce solo sus aristas. Las dificultades que se suman respecto de una sola máquina:</p>
 <ul>
 <li>El ciclo puede estar <strong>repartido entre varios nodos</strong>: cada uno ve un pedazo que, mirado solo, no tiene ciclo.</li>
 <li>La información viaja con <strong>demora y desordenada</strong>: lo que un nodo sabe de los otros puede estar desactualizado. Eso genera <strong>falsos deadlocks</strong> (ciclos que ya no existen) o hace que se escapen ciclos reales.</li>
@@ -1432,7 +1432,7 @@ liberar_vencidas():                      // periódico
 <ul>
 <li><strong>Detección</strong>: construir el grafo global (un detector central que junta los grafos locales, o <em>edge chasing</em>: mensajes <em>probe</em> que siguen las cadenas de espera; si tu probe te vuelve, hay ciclo → abortás una transacción víctima).</li>
 <li><strong>Prevención por timestamps</strong>: wait-die y wound-wait. Están desarrollados con su animación en el tema siguiente.</li>
-<li><strong>Timeouts</strong>: lo más usado en la práctica — esperaste demasiado un lock, abortá y reintentá. Simple, con falsos positivos.</li>
+<li><strong>Timeouts</strong>: lo más usado en la práctica: esperaste demasiado un lock, abortá y reintentá. Simple, con falsos positivos.</li>
 </ul>
 <p><strong>Detección centralizada</strong>: el proceso coordinador mantiene el grafo de uso de recursos; los procesos le envían mensajes cuando obtienen/liberan un recurso y él actualiza el grafo. <strong>El deadlock ocurre cuando se presenta un ciclo</strong>. Problema: los mensajes pueden llegar desordenados y generar <strong>falsos deadlocks</strong> (posible solución: timestamps globales de Lamport).</p>
 <p><strong>Detección distribuida</strong>: cuando un proceso debe esperar por un recurso, envía un <em>probe message</em> al proceso que lo tiene. El mensaje contiene: id del proceso que se bloquea, id del que envía y del destinatario. Al recibirlo, el proceso actualiza el id del proceso que envía y el id del destinatario, y lo reenvía a los procesos que tienen el recurso que necesita. <strong>Si el mensaje vuelve al proceso original, hay un ciclo en el grafo.</strong> Ventaja: no hay coordinador → no hay single point of failure.</p>
@@ -1444,7 +1444,7 @@ liberar_vencidas():                      // periódico
 <tr><td>Cuándo conviene</td><td>Sistemas chicos o medianos, con un nodo confiable o replicado, donde los deadlocks son raros. Ejemplo: una base de datos con un administrador de locks central.</td><td>Sistemas grandes, sin un nodo en el que se pueda confiar, que necesitan alta disponibilidad.</td></tr>
 </table></div>
 <span class="tip">Más allá de cuál detector usar: si los deadlocks son <strong>muy frecuentes</strong> conviene <strong>prevenirlos</strong> (wait-die o wound-wait) en vez de detectarlos. Si son <strong>rarísimos</strong>, un <strong>timeout</strong> suele alcanzar.</span>
-<span class="tip">Conexión con Coffman: todas estas técnicas atacan la <strong>espera circular</strong>, igual que el orden global de recursos en los filósofos — pero acá el ciclo hay que descubrirlo (o prevenirlo) con mensajes, porque no hay memoria compartida donde mirarlo.</span>`,
+<span class="tip">Conexión con Coffman: todas estas técnicas atacan la <strong>espera circular</strong>, igual que el orden global de recursos en los filósofos, pero acá el ciclo hay que descubrirlo (o prevenirlo) con mensajes, porque no hay memoria compartida donde mirarlo.</span>`,
       },
       {
         title: 'Prevención de deadlocks: wait-die y wound-wait',
@@ -1499,11 +1499,11 @@ liberar_vencidas():                      // periódico
 <p><strong>Axiomas</strong> (se asumen siempre):</p>
 <ul>
 <li><strong>Delays de comunicación finitos</strong>: en ausencia de fallas, los delays tienen una duración finita.</li>
-<li><strong>Orientación local</strong>: una entidad puede distinguir entre sus vecinos de entrada y de salida — es decir, puede distinguir qué vecino le envía un mensaje, y puede enviar un mensaje a un vecino específico.</li>
+<li><strong>Orientación local</strong>: una entidad puede distinguir entre sus vecinos de entrada y de salida, es decir, puede distinguir qué vecino le envía un mensaje, y puede enviar un mensaje a un vecino específico.</li>
 </ul>
 <p><strong>Restricciones de confiabilidad</strong>: <em>entrega garantizada</em> (cualquier mensaje enviado será recibido con su contenido intacto), <em>confiabilidad parcial</em> (no ocurrirán fallas), <em>confiabilidad total</em> (no han ocurrido ni ocurrirán fallas).</p>
 <p><strong>Restricciones temporales</strong>: <em>delays acotados</em> (existe una constante Δ tal que, en ausencia de fallas, el delay de cualquier mensaje es a lo sumo Δ), <em>delays unitarios</em> (el delay de cualquier mensaje en un enlace es igual a una unidad de tiempo) y <em>relojes sincronizados</em> (todos los relojes locales se incrementan simultáneamente y el intervalo de incremento es constante).</p>
-<p><strong>Costo y complejidad</strong> — las medidas para comparar algoritmos distribuidos:</p>
+<p><strong>Costo y complejidad</strong>: las medidas para comparar algoritmos distribuidos:</p>
 <ul>
 <li><strong>Cantidad de actividades de comunicación</strong>: cantidad de transmisiones o costo de mensajes (M), y carga de trabajo por entidad. Es importante comparar cuántos mensajes requiere el algoritmo <strong>según la cantidad de entidades</strong> (por ejemplo, cantidad de mensajes para una elección de líder).</li>
 <li><strong>Tiempo</strong>: tiempo total de ejecución del protocolo, y <strong>tiempo ideal de ejecución</strong> (medido bajo ciertas condiciones: delays unitarios y relojes sincronizados).</li>
@@ -1517,7 +1517,7 @@ liberar_vencidas():                      // periódico
 <p>Las entidades son <strong>reactivas</strong>: solo responden a eventos que reciben. Tipos de eventos: <em>impulso espontáneo</em>, <em>recepción de un mensaje</em> y <em>alarma del reloj activada</em>.</p>
 <p>Los distintos <strong>delays</strong> resultan en distintas ejecuciones del protocolo, con posibles <strong>resultados diferentes</strong>. Los eventos disparan acciones que pueden generar nuevos eventos; si suceden, los nuevos eventos ocurrirán en un tiempo futuro: <span class="formula">Future(t)</span>. Una ejecución se describe por la secuencia de eventos que ocurrieron.</p>
 <p><strong>Estados y configuraciones</strong>: las entidades tienen un estado interno al que pueden acceder totalmente (leerlo y escribirlo). Se lo llama con la letra <strong>sigma</strong>: el estado interno de x en el instante t, <span class="formula">σ(x,t)</span>, es el contenido de los registros de x y el valor del reloj c<sub>x</sub> en el instante t. El estado interno cambia con la ocurrencia de eventos.</p>
-<p>Si una entidad x recibe el mismo evento en dos ejecuciones distintas, y σ1 = σ2, entonces <strong>el nuevo estado interno de x será el mismo en ambas ejecuciones</strong> — el determinismo local dentro del no determinismo global.</p>
+<p>Si una entidad x recibe el mismo evento en dos ejecuciones distintas, y σ1 = σ2, entonces <strong>el nuevo estado interno de x será el mismo en ambas ejecuciones</strong>: el determinismo local dentro del no determinismo global.</p>
 <p><strong>Conocimiento</strong>: la información/datos disponibles en un entorno donde múltiples sistemas/nodos operan en conjunto. El <em>conocimiento local</em> es el contenido de la memoria local de x y la información que se deriva de ella; en ausencia de fallas, <strong>el conocimiento local no puede perderse</strong>. Tipos:</p>
 <ul>
 <li><strong>Información métrica</strong>: información numérica sobre la red. Ej: número de nodos del grafo (n = |V|), número de arcos (m = |E|), diámetro del grafo.</li>

@@ -84,10 +84,10 @@ const ES = {
   expected: 'esperado',
   raceOut: (n: number) =>
     `Quedó en <strong class="bad-t">${n}</strong> en vez de <strong class="ok-t">3</strong>: al dropear, el contador llega a 0 <strong>antes de tiempo</strong> y el dato se libera mientras alguien lo usa: <strong class="bad-t">use after free</strong>.`,
-  idle: '<strong>Rc</strong> y <strong>Arc</strong> hacen lo mismo — compartir ownership contando referencias — pero <strong>Arc usa un contador atómico</strong>. Probá mover cada uno a otro hilo.',
+  idle: '<strong>Rc</strong> y <strong>Arc</strong> hacen lo mismo (compartir ownership contando referencias), pero <strong>Arc usa un contador atómico</strong>. Probá mover cada uno a otro hilo.',
   pickArc:
     '<strong>Arc</strong>: el contador se actualiza con <strong>operaciones atómicas</strong>. Por eso implementa <code>Send</code> y <code>Sync</code>, y sí se puede compartir entre hilos (a costa de ser un poco más lento).',
-  pickRc: '<strong>Rc</strong>: contador NO atómico — más rápido, pero solo sirve <strong>dentro de un mismo hilo</strong>. Probá moverlo a otro hilo.',
+  pickRc: '<strong>Rc</strong>: contador NO atómico: más rápido, pero solo sirve <strong>dentro de un mismo hilo</strong>. Probá moverlo a otro hilo.',
   cloned: (kind: string, n: number) =>
     `<code>${kind}::clone(&amp;dato)</code> → el contador sube a <strong>${n}</strong>. Ojo: <strong>no se copia el dato</strong>, solo se crea otro puntero al mismo lugar del heap.`,
   freedMsg:
@@ -126,10 +126,10 @@ const EN: typeof ES = {
   expected: 'expected',
   raceOut: (n) =>
     `It ended at <strong class="bad-t">${n}</strong> instead of <strong class="ok-t">3</strong>: when the references are dropped, the count reaches 0 <strong>too early</strong> and the data is freed while someone is still using it: <strong class="bad-t">use after free</strong>.`,
-  idle: '<strong>Rc</strong> and <strong>Arc</strong> do the same thing — share ownership by counting references — but <strong>Arc uses an atomic counter</strong>. Try moving each one to another thread.',
+  idle: '<strong>Rc</strong> and <strong>Arc</strong> do the same thing (share ownership by counting references), but <strong>Arc uses an atomic counter</strong>. Try moving each one to another thread.',
   pickArc:
     "<strong>Arc</strong>: the count is updated with <strong>atomic operations</strong>. That's why it implements <code>Send</code> and <code>Sync</code>, and can be shared between threads (at the cost of being a bit slower).",
-  pickRc: '<strong>Rc</strong>: NON-atomic count — faster, but only usable <strong>within a single thread</strong>. Try moving it to another thread.',
+  pickRc: '<strong>Rc</strong>: NON-atomic count: faster, but only usable <strong>within a single thread</strong>. Try moving it to another thread.',
   cloned: (kind, n) =>
     `<code>${kind}::clone(&amp;data)</code> → the count goes up to <strong>${n}</strong>. Careful: <strong>the data isn't copied</strong>, only another pointer to the same place on the heap is created.`,
   freedMsg:

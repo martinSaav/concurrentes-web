@@ -23,7 +23,7 @@ export const DISTRIBUIDOS: Section = {
 <li>Unsynchronized clocks.</li>
 <li><em>Unresponsive</em> entities: knowing that someone connected, how long a message takes to travel, and no guarantee that data reaches its destination.</li>
 </ul>
-<span class="tip">The conceptual leap: with shared memory, synchronization comes from the hardware (atomic instructions). In a distributed system EVERYTHING is built from messages that can be lost and delayed — and a slow node is indistinguishable from a dead one (that's why timeouts are the universal, if imperfect, failure-detection tool).</span>`,
+<span class="tip">The conceptual leap: with shared memory, synchronization comes from the hardware (atomic instructions). In a distributed system EVERYTHING is built from messages that can be lost and delayed, and a slow node is indistinguishable from a dead one (that's why timeouts are the universal, if imperfect, failure-detection tool).</span>`,
     },
     {
       title: 'Sockets: the client-server model',
@@ -43,7 +43,7 @@ export const DISTRIBUIDOS: Section = {
 </ul>
 <p><strong>Sockets in UNIX</strong>: <code>STREAM</code> → TCP (guaranteed delivery of the byte stream); <code>DATAGRAM</code> → UDP (no delivery guarantee, connectionless); <code>RAW</code> → lets you send IP packets; <code>SEQUENCED PACKET</code> → like stream but preserving record boundaries (SPP).</p>
 <p><strong>Server sequence</strong>: <code>socket()</code> reserves resources → <code>bind()</code> assigns it a local address (essential: the client needs to know where to connect) → <code>listen()</code> turns it into a <strong>passive socket</strong> (it starts listening and queues incoming connections) → <code>accept()</code> takes an already established connection off the queue and returns a file descriptor to talk to that client. <strong><code>accept()</code> is blocking</strong>: if there is no connection, the program waits.</p>
-<p><strong>Client sequence</strong>: <code>socket()</code> → <code>connect()</code>, which starts the TCP connection to the server (the handshake) — also <strong>blocking</strong>. Then both use <code>read()</code>/<code>write()</code> (or <code>send()</code>/<code>recv()</code> on stream, <code>sendto()</code>/<code>recvfrom()</code> on datagram) and close with <code>close()</code>.</p>
+<p><strong>Client sequence</strong>: <code>socket()</code> → <code>connect()</code>, which starts the TCP connection to the server (the handshake), also <strong>blocking</strong>. Then both use <code>read()</code>/<code>write()</code> (or <code>send()</code>/<code>recv()</code> on stream, <code>sendto()</code>/<code>recvfrom()</code> on datagram) and close with <code>close()</code>.</p>
 <span class="rust">// Rust: creating the socket and binding it is a single step
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
@@ -158,11 +158,11 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       html: `
 <p>Many distributed algorithms need a <strong>coordinator</strong> (the centralized one above, 2PC…). When it dies, another one has to be chosen: typically <strong>the live node with the highest id</strong>. The election starts when a node <strong>detects by timeout</strong> that the leader isn't responding.</p>
 <ul>
-<li><strong>Ring</strong> (<code>ring.rs</code>): the ELECTION message goes around collecting live ids; when it returns to the initiator the maximum is known, and a second lap (COORDINATOR) announces it. Predictable cost: <strong>O(n)</strong> — about 2n hops.</li>
-<li><strong>Bully</strong> (<code>bully.rs</code>): you send ELECTION to every id <strong>higher</strong> than yours. If any of them replies OK, you step down and it carries on. The one that gets no OK proclaims itself with COORDINATOR. Worst case <strong>O(n²)</strong> (the lowest one starts), best case O(n). And if a node with a high id comes back to life, it <strong>"bullies" the current leader</strong> and takes the job — hence the name.</li>
+<li><strong>Ring</strong> (<code>ring.rs</code>): the ELECTION message goes around collecting live ids; when it returns to the initiator the maximum is known, and a second lap (COORDINATOR) announces it. Predictable cost: <strong>O(n)</strong>, about 2n hops.</li>
+<li><strong>Bully</strong> (<code>bully.rs</code>): you send ELECTION to every id <strong>higher</strong> than yours. If any of them replies OK, you step down and it carries on. The one that gets no OK proclaims itself with COORDINATOR. Worst case <strong>O(n²)</strong> (the lowest one starts), best case O(n). And if a node with a high id comes back to life, it <strong>"bullies" the current leader</strong> and takes the job. Hence the name.</li>
 </ul>
 <p><strong>When is each one a good fit?</strong> <strong>Bully</strong> when there is a hierarchy between nodes and you want the most capable one to win quickly (data centers, clusters), even if it generates more traffic. <strong>Ring</strong> when the network is small and stable, with a fixed topology and low consumption (sensors): it uses few messages, although it's slower and depends on the ring being healthy. In both, if several processes start an election at the same time, nothing bad happens: they end up converging on the same leader.</p>
-<span class="tip">Classic question: can there be TWO leaders? With a network partition (or badly tuned timeouts), yes — each half elects its own. The course's algorithms assume clean failures (crash-stop) and a reliable network; the general case is the consensus problem.</span>`,
+<span class="tip">Classic question: can there be TWO leaders? With a network partition (or badly tuned timeouts), yes: each half elects its own. The course's algorithms assume clean failures (crash-stop) and a reliable network; the general case is the consensus problem.</span>`,
     },
     {
       title: 'Transactions: ACID properties',
@@ -178,7 +178,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <p><strong>The ACID properties:</strong></p>
 <ul>
 <li><strong>Atomic</strong> (Atomicity): the transaction <strong>can't be split</strong>. We confirm that a <em>whole</em> transaction finished, not bit by bit.</li>
-<li><strong>Consistent</strong> (Consistency): it upholds all of the system's <strong>invariants</strong> (it respects the constraints). Banking example: a transfer between accounts <strong>takes the system from one valid state to another</strong> — the total sum of money doesn't change.</li>
+<li><strong>Consistent</strong> (Consistency): it upholds all of the system's <strong>invariants</strong> (it respects the constraints). Banking example: a transfer between accounts <strong>takes the system from one valid state to another</strong>: the total sum of money doesn't change.</li>
 <li><strong>Isolated or serialized</strong> (Isolation): concurrent transactions <strong>don't interfere with each other</strong>. In a concurrent system, the result is as if the operations had run one after another, serialized.</li>
 <li><strong>Durable</strong> (Durability): once the changes are committed, they are <strong>permanent</strong>. It rests on the premise that the system stores the information on disk.</li>
 </ul>
@@ -198,21 +198,21 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Advantages</strong>: it's <strong>robust</strong> against power problems (if something was being modified and a failure happens, it's put back into a valid state by returning it to the start of the interrupted transaction); it guarantees <strong>durability</strong>; it makes <strong>recovery</strong> from failures easier.</li>
 <li><strong>Disadvantage</strong>: everything has to be written twice (to the log before applying the changes). <em>Example: PostgreSQL.</em></li>
 </ul>
-<p><strong>3 · Two-phase commit</strong> — the one in the next section.</p>`,
+<p><strong>3 · Two-phase commit</strong>: the one in the next section.</p>`,
     },
     {
       title: 'Concurrency control I: two-phase locking',
       widget: 'twopl-detail',
       html: `
 <p>Concurrency control is about synchronizing and <strong>ordering</strong> the execution of transactions, and about avoiding deadlocks. The first approach is <strong>locking</strong>:</p>
-<p><strong>Two-Phase Locking (2PL)</strong> — the transaction has two phases and never goes back:</p>
+<p><strong>Two-Phase Locking (2PL)</strong>: the transaction has two phases and never goes back:</p>
 <ol>
 <li><strong>Growing phase</strong>: all the locks it will use are taken.</li>
-<li><strong>Shrinking phase</strong>: the locks are released — and <strong>no new ones can be taken</strong>.</li>
+<li><strong>Shrinking phase</strong>: the locks are released, and <strong>no new ones can be taken</strong>.</li>
 </ol>
 <ul>
 <li><strong>Advantage</strong>: it guarantees that transactions are <em>serializable</em>. The point where it finishes acquiring everything is called the <strong>locked point</strong>.</li>
-<li><strong>Disadvantage</strong>: <strong>deadlocks</strong> can happen — if two different transactions are requesting crossed sets of locks, there's a good chance they get stuck.</li>
+<li><strong>Disadvantage</strong>: <strong>deadlocks</strong> can happen: if two different transactions are requesting crossed sets of locks, there's a good chance they get stuck.</li>
 <li><strong>Strict 2PL</strong>: a variant where shrinking happens <strong>after the commit</strong>. It prevents another transaction from reading data that will later be undone (dirty reads and cascading aborts), at the cost of holding the locks longer.</li>
 </ul>`,
     },
@@ -226,7 +226,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Advantage</strong>: deadlock-free, so it favours parallelism.</li>
 <li><strong>Disadvantage</strong>: redoing everything can be expensive under high load.</li>
 </ul>
-<p><strong>Timestamps</strong>. There are unique global timestamps to guarantee order (see <strong>Lamport's clocks</strong> algorithm). Each file has two timestamps —read and write— indicating which transaction did the last operation of each kind. Each transaction gets a timestamp when it starts and it's compared with the file's:</p>
+<p><strong>Timestamps</strong>. There are unique global timestamps to guarantee order (see <strong>Lamport's clocks</strong> algorithm). Each file has two timestamps (read and write) indicating which transaction did the last operation of each kind. Each transaction gets a timestamp when it starts and it's compared with the file's:</p>
 <ul>
 <li>If it's <strong>greater</strong>, the transaction is in order and the operation proceeds.</li>
 <li>If it's <strong>smaller</strong>, the transaction <strong>is aborted</strong> (it's older than the file's last modification).</li>
@@ -236,7 +236,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Advantages</strong>: <strong>deadlock-free</strong>, because nobody waits for anybody: the operation proceeds or the transaction aborts. There are no locks to take or release. It guarantees serializability without a lock coordinator.</li>
 <li><strong>Disadvantages</strong>: with <strong>high contention</strong> it aborts often. If many transactions touch the same data, the ones arriving "late" abort and retry over and over. Two timestamps have to be stored and compared <strong>for every piece of data</strong>. It needs <strong>unique, global</strong> timestamps (Lamport). And if a transaction reads data written by another that later aborts, it has to be aborted too (<strong>cascading aborts</strong>), except in the strict variant.</li>
 </ul>
-<span class="tip">Optimistic concurrency pays off when there are far more <strong>queries than modifications</strong>, because the same files are almost never edited at once — so the cost of redoing work is almost never paid.</span>`,
+<span class="tip">Optimistic concurrency pays off when there are far more <strong>queries than modifications</strong>, because the same files are almost never edited at once, so the cost of redoing work is almost never paid.</span>`,
     },
     {
       title: 'Which to choose: 2PL, timestamps or optimistic',
@@ -271,9 +271,9 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 </ol>
 <ul>
 <li>A participant that votes NO can abort unilaterally (nothing can end in a commit without its YES).</li>
-<li>One that voted YES is left <strong>in an uncertain state</strong>: it can no longer decide on its own — with its locks held.</li>
+<li>One that voted YES is left <strong>in an uncertain state</strong>: it can no longer decide on its own, and it still holds its locks.</li>
 </ul>
-<span class="warn">The famous weakness: 2PC is <strong>BLOCKING</strong>. If the coordinator dies after collecting the votes and before communicating the decision, the uncertain participants are stuck (holding locks) until it comes back. That's why 3PC and consensus protocols (Paxos/Raft) exist — try it in the simulation.</span>`,
+<span class="warn">The famous weakness: 2PC is <strong>BLOCKING</strong>. If the coordinator dies after collecting the votes and before communicating the decision, the uncertain participants are stuck (holding locks) until it comes back. That's why 3PC and consensus protocols (Paxos/Raft) exist. Try it in the simulation.</span>`,
     },
     {
       title: 'Solved final-exam exercise: buying plane tickets with 2PL',
@@ -362,7 +362,7 @@ release_expired():                       // periodic
       title: 'Distributed deadlock',
       widget: 'waitgraph-detail',
       html: `
-<p>With transactions taking locks on several nodes, deadlock comes back — but now <strong>nobody sees the whole wait-for graph</strong>: each node only knows its own edges. The extra difficulties compared to a single machine:</p>
+<p>With transactions taking locks on several nodes, deadlock comes back, but now <strong>nobody sees the whole wait-for graph</strong>: each node only knows its own edges. The extra difficulties compared to a single machine:</p>
 <ul>
 <li>The cycle can be <strong>spread across several nodes</strong>: each one sees a piece that, on its own, has no cycle.</li>
 <li>Information travels <strong>with delay and out of order</strong>: what a node knows about the others may be stale. That produces <strong>false deadlocks</strong> (cycles that no longer exist) or lets real cycles slip through.</li>
@@ -374,7 +374,7 @@ release_expired():                       // periodic
 <ul>
 <li><strong>Detection</strong>: build the global graph (a central detector that gathers the local graphs, or <em>edge chasing</em>: <em>probe</em> messages that follow the wait chains; if your probe comes back to you, there's a cycle → you abort a victim transaction).</li>
 <li><strong>Prevention with timestamps</strong>: wait-die and wound-wait. They are covered with their animation in the next topic.</li>
-<li><strong>Timeouts</strong>: the most used in practice — you waited too long for a lock, abort and retry. Simple, with false positives.</li>
+<li><strong>Timeouts</strong>: the most used in practice: you waited too long for a lock, abort and retry. Simple, with false positives.</li>
 </ul>
 <p><strong>Centralized detection</strong>: the coordinator process keeps the resource-usage graph; processes send it messages when they acquire/release a resource and it updates the graph. <strong>A deadlock happens when a cycle appears</strong>. Problem: messages can arrive out of order and produce <strong>false deadlocks</strong> (a possible solution: Lamport global timestamps).</p>
 <p><strong>Distributed detection</strong>: when a process has to wait for a resource, it sends a <em>probe message</em> to the process holding it. The message contains: the id of the process that blocks, the id of the sender and of the recipient. On receiving it, the process updates the sender id and the recipient id, and forwards it to the processes holding the resource it needs. <strong>If the message comes back to the original process, there's a cycle in the graph.</strong> Advantage: there's no coordinator → no single point of failure.</p>
@@ -386,7 +386,7 @@ release_expired():                       // periodic
 <tr><td>When it fits</td><td>Small or medium systems, with a reliable or replicated node, where deadlocks are rare. Example: a database with a central lock manager.</td><td>Large systems, without a node that can be trusted, that need high availability.</td></tr>
 </table></div>
 <span class="tip">Whichever detector you use: if deadlocks are <strong>very frequent</strong> it's better to <strong>prevent</strong> them (wait-die or wound-wait) than to detect them. If they are <strong>extremely rare</strong>, a <strong>timeout</strong> is usually enough.</span>
-<span class="tip">The connection with Coffman: all these techniques attack <strong>circular wait</strong>, just like the global resource order in the philosophers — but here the cycle has to be discovered (or prevented) with messages, because there's no shared memory to look at it in.</span>`,
+<span class="tip">The connection with Coffman: all these techniques attack <strong>circular wait</strong>, just like the global resource order in the philosophers, but here the cycle has to be discovered (or prevented) with messages, because there's no shared memory to look at it in.</span>`,
     },
     {
       title: 'Deadlock prevention: wait-die and wound-wait',
@@ -438,11 +438,11 @@ release_expired():                       // periodic
 <p><strong>Axioms</strong> (always assumed):</p>
 <ul>
 <li><strong>Finite communication delays</strong>: in the absence of failures, delays have a finite duration.</li>
-<li><strong>Local orientation</strong>: an entity can tell its in-neighbours and out-neighbours apart — that is, it can tell which neighbour sends it a message, and it can send a message to a specific neighbour.</li>
+<li><strong>Local orientation</strong>: an entity can tell its in-neighbours and out-neighbours apart, that is, it can tell which neighbour sends it a message, and it can send a message to a specific neighbour.</li>
 </ul>
 <p><strong>Reliability restrictions</strong>: <em>guaranteed delivery</em> (any message sent will be received with its content intact), <em>partial reliability</em> (no failures will occur), <em>total reliability</em> (no failures have occurred or will occur).</p>
 <p><strong>Time restrictions</strong>: <em>bounded delays</em> (there is a constant Δ such that, in the absence of failures, the delay of any message is at most Δ), <em>unit delays</em> (the delay of any message on a link equals one unit of time) and <em>synchronized clocks</em> (all local clocks tick simultaneously and the tick interval is constant).</p>
-<p><strong>Cost and complexity</strong> — the measures for comparing distributed algorithms:</p>
+<p><strong>Cost and complexity</strong>: the measures for comparing distributed algorithms:</p>
 <ul>
 <li><strong>Amount of communication activity</strong>: number of transmissions or message cost (M), and workload per entity. It's important to compare how many messages the algorithm needs <strong>as a function of the number of entities</strong> (for example, number of messages for a leader election).</li>
 <li><strong>Time</strong>: total execution time of the protocol, and <strong>ideal execution time</strong> (measured under certain conditions: unit delays and synchronized clocks).</li>
@@ -455,7 +455,7 @@ release_expired():                       // periodic
 <p>Entities are <strong>reactive</strong>: they only respond to events they receive. Types of events: <em>spontaneous impulse</em>, <em>receipt of a message</em> and <em>clock alarm going off</em>.</p>
 <p>Different <strong>delays</strong> result in different executions of the protocol, with possibly <strong>different results</strong>. Events trigger actions that can generate new events; if they happen, the new events will occur at a future time: <span class="formula">Future(t)</span>. An execution is described by the sequence of events that occurred.</p>
 <p><strong>States and configurations</strong>: entities have an internal state they can fully access (read and write). It's denoted by the letter <strong>sigma</strong>: the internal state of x at instant t, <span class="formula">σ(x,t)</span>, is the content of x's registers and the value of the clock c<sub>x</sub> at instant t. The internal state changes as events occur.</p>
-<p>If an entity x receives the same event in two different executions, and σ1 = σ2, then <strong>x's new internal state will be the same in both executions</strong> — local determinism within global non-determinism.</p>
+<p>If an entity x receives the same event in two different executions, and σ1 = σ2, then <strong>x's new internal state will be the same in both executions</strong>: local determinism within global non-determinism.</p>
 <p><strong>Knowledge</strong>: the information/data available in an environment where multiple systems/nodes operate together. <em>Local knowledge</em> is the content of x's local memory and the information derived from it; in the absence of failures, <strong>local knowledge can't be lost</strong>. Types:</p>
 <ul>
 <li><strong>Metric information</strong>: numeric information about the network. E.g. number of nodes in the graph (n = |V|), number of edges (m = |E|), diameter of the graph.</li>

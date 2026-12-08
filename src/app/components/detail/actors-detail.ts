@@ -45,7 +45,7 @@ const ES = {
   busy: 'PROCESANDO',
   queued: 'EN COLA',
   idle: 'INACTIVO',
-  invariant: `<strong>El invariante clave:</strong> cada actor procesa <strong>un mensaje a la vez</strong> —
+  invariant: `<strong>El invariante clave:</strong> cada actor procesa <strong>un mensaje a la vez</strong>, así que
     su estado interno jamás lo tocan dos "manos" a la vez, aunque le lleguen 100 mensajes juntos.
     La exclusión mutua no viene de un lock: viene de la <strong>secuencialidad del mailbox</strong>.`,
   logEmpty:
@@ -84,7 +84,7 @@ const EN: typeof ES = {
   busy: 'PROCESSING',
   queued: 'QUEUED',
   idle: 'IDLE',
-  invariant: `<strong>The key invariant:</strong> each actor processes <strong>one message at a time</strong> —
+  invariant: `<strong>The key invariant:</strong> each actor processes <strong>one message at a time</strong>, so
     its internal state is never touched by two "hands" at once, even if 100 messages arrive together.
     Mutual exclusion doesn't come from a lock: it comes from the <strong>mailbox being sequential</strong>.`,
   logEmpty:

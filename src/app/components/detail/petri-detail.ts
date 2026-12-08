@@ -362,13 +362,13 @@ const ES = {
   nets: Object.fromEntries(NETS.map((n) => [n.id, netText(n)])) as Record<string, NetText>,
   dead: 'marcado muerto: ninguna transición habilitada (deadlock)',
   marking: 'marcado actual M',
-  markingNote: 'M : P → ℕ∪0 — cuántos tokens tiene cada lugar. ESTE vector es el estado del sistema.',
+  markingNote: 'M : P → ℕ∪0: cuántos tokens tiene cada lugar. ESTE vector es el estado del sistema.',
   fires: 'disparos',
   noFires: 'todavía no disparaste nada',
   total: 'total',
   editHint: 'Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).',
   idle:
-    'Regla de disparo: t habilitada ⟺ M(p) ≥ W(p,t) en todo lugar de entrada, Y M(p) &lt; W en todo arco inhibidor. Al disparar resta de las entradas y suma en las salidas — atómicamente.',
+    'Regla de disparo: t habilitada ⟺ M(p) ≥ W(p,t) en todo lugar de entrada, Y M(p) &lt; W en todo arco inhibidor. Al disparar resta de las entradas y suma en las salidas, atómicamente.',
   placeTokens: (pid: string, n: number) =>
     `${pid} ahora tiene <strong>${n}</strong> token${n === 1 ? '' : 's'}. Mirá qué transiciones quedaron habilitadas.`,
   notEnabled: (tid: string, ps: Problem[]) =>
@@ -461,13 +461,13 @@ const EN: typeof ES = {
   },
   dead: 'dead marking: no transition enabled (deadlock)',
   marking: 'current marking M',
-  markingNote: 'M : P → ℕ∪0 — how many tokens each place holds. THIS vector is the state of the system.',
+  markingNote: 'M : P → ℕ∪0: how many tokens each place holds. THIS vector is the state of the system.',
   fires: 'firings',
   noFires: "you haven't fired anything yet",
   total: 'total',
   editHint: 'This net is editable: <strong>clicking a place</strong> adds a token (cycles 0→4→0).',
   idle:
-    'Firing rule: t enabled ⟺ M(p) ≥ W(p,t) for every input place, AND M(p) &lt; W for every inhibitor arc. Firing subtracts from the inputs and adds to the outputs — atomically.',
+    'Firing rule: t enabled ⟺ M(p) ≥ W(p,t) for every input place, AND M(p) &lt; W for every inhibitor arc. Firing subtracts from the inputs and adds to the outputs, atomically.',
   placeTokens: (pid, n) =>
     `${pid} now has <strong>${n}</strong> token${n === 1 ? '' : 's'}. Look at which transitions are enabled now.`,
   notEnabled: (tid, ps) =>

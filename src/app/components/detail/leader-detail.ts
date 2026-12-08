@@ -78,7 +78,7 @@ const ES = {
   ringMode: 'anillo',
   bullyMode: 'bully',
   msgs: (n: number) => `${n} msgs`,
-  costNote: 'anillo: O(n) siempre (2 vueltas). bully: mejor caso O(n), peor caso O(n²) — pero converge más rápido si arranca un nodo alto.',
+  costNote: 'anillo: O(n) siempre (2 vueltas). bully: mejor caso O(n), peor caso O(n²), pero converge más rápido si arranca un nodo alto.',
   modeRules: 'reglas del modo',
   logEmpty: (n: number | null) =>
     `Tocá Reproducir y matá al líder (nodo ${n}). Un nodo detecta el silencio (timeout) e inicia la elección.`,
@@ -131,7 +131,7 @@ const EN: typeof ES = {
   ringMode: 'ring',
   bullyMode: 'bully',
   msgs: (n) => `${n} msgs`,
-  costNote: 'ring: always O(n) (2 laps). bully: best case O(n), worst case O(n²) — but it converges faster if a high node starts it.',
+  costNote: 'ring: always O(n) (2 laps). bully: best case O(n), worst case O(n²), but it converges faster if a high node starts it.',
   modeRules: 'rules of this mode',
   logEmpty: (n) => `Press Play and kill the leader (node ${n}). A node notices the silence (timeout) and starts the election.`,
   states: { idle: 'ALIVE', want: 'ELECTING', cs: 'LEADER', dead: 'DOWN' },
@@ -327,11 +327,11 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
             <div class="p-title">{{ t().lastCost }}</div>
             <div class="cmp">
               <span class="cmp-mode">{{ t().ringMode }}</span>
-              <span class="cmp-val">{{ lastRing() === null ? '—' : t().msgs(lastRing()!) }}</span>
+              <span class="cmp-val">{{ lastRing() === null ? '-' : t().msgs(lastRing()!) }}</span>
             </div>
             <div class="cmp">
               <span class="cmp-mode">{{ t().bullyMode }}</span>
-              <span class="cmp-val">{{ lastBully() === null ? '—' : t().msgs(lastBully()!) }}</span>
+              <span class="cmp-val">{{ lastBully() === null ? '-' : t().msgs(lastBully()!) }}</span>
             </div>
             <div class="p-note">{{ t().costNote }}</div>
           </div>

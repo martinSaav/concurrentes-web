@@ -7,7 +7,7 @@ export const SINCRO: Section = {
   icon: '🚦',
   color: '#f68c1f',
   tag: 'Week 5',
-  tagline: 'Semaphores, condvars, barriers, monitors — and deadlock lurking around.',
+  tagline: 'Semaphores, condvars, barriers and monitors. And deadlock lurking around.',
   topics: [
     {
       title: 'Semaphores: formal definition',
@@ -19,7 +19,7 @@ export const SINCRO: Section = {
 </ul>
 <p>If counter &gt; 0 ⇒ a resource is available; if counter ≤ 0 ⇒ no resource available. <strong>Two atomic operations</strong> are defined:</p>
 <div class="tablewrap"><table>
-<tr><th>wait(S) — also p(S)</th><th>signal(S) — also v(S)</th></tr>
+<tr><th>wait(S) or p(S)</th><th>signal(S) or v(S)</th></tr>
 <tr><td><em>Try to take a resource.</em><br>If resources are available (V &gt; 0), the process proceeds and S.V := S.V − 1. Otherwise the process <strong>blocks</strong> and is added to the waiting set L.</td><td><em>Release or return the resource.</em><br>If there are blocked processes in L, <strong>wakes one up</strong> (which one is unspecified), sets it to <em>ready</em> and it continues where it left off. If nobody is waiting, the resource is released: S.V := S.V + 1.</td></tr>
 <tr><td><span class="rust">if S.V &gt; 0
    S.V := S.V - 1
@@ -33,17 +33,17 @@ else
    S.L remove q
    q.state := ready</span></td></tr>
 </table></div>
-<p><strong>Both operations are atomic</strong>: if two processes want to run them, one will have to wait. The operating system guarantees this — there is no race condition here.</p>
+<p><strong>Both operations are atomic</strong>: if two processes want to run them, one will have to wait. The operating system guarantees this: there is no race condition here.</p>
 <p><strong>Invariants</strong> (conditions that must hold <em>always</em>; they are used to prove that an invalid state is never reached):</p>
 <ul>
-<li><span class="formula">S.V ≥ 0</span> — there can never be a negative number of resources.</li>
-<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span> — the current number of resources equals the initial amount (k), plus the signals performed, minus the waits.</li>
+<li><span class="formula">S.V ≥ 0</span>: there can never be a negative number of resources.</li>
+<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: the current number of resources equals the initial amount (k), plus the signals performed, minus the waits.</li>
 </ul>
 <ul>
-<li>With initial value 1 it is a <strong>binary semaphore</strong> (≈ a mutex, but with no owner: anyone can signal — more flexible and more dangerous).</li>
+<li>With initial value 1 it is a <strong>binary semaphore</strong> (≈ a mutex, but with no owner: anyone can signal; more flexible and more dangerous).</li>
 <li>With initial value N it limits a resource to N simultaneous users (connection pool, parking lot).</li>
 </ul>
-<p>In Rust you use the <strong><code>std-semaphore</code></strong> crate: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), and <code>sem.access()</code>, which returns a guard using the <strong>RAII</strong> pattern — it releases itself when it goes out of scope.</p>`,
+<p>In Rust you use the <strong><code>std-semaphore</code></strong> crate: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), and <code>sem.access()</code>, which returns a guard using the <strong>RAII</strong> pattern: it releases itself when it goes out of scope.</p>`,
     },
     {
       title: 'Producer-consumer with a buffer',
@@ -61,7 +61,7 @@ else
 <li><strong>You can't consume if the buffer is empty</strong> → the consumer is synchronized on the buffer not being empty.</li>
 <li><strong>You can't produce if the buffer is full</strong> → the producer is stopped from producing more.</li>
 </ol>
-<p><strong>Infinite buffer</strong> — only problem 1 appears (it's theoretical: no computer has infinite memory). A single <code>notEmpty</code> semaphore initialized to 0 is enough:</p>
+<p><strong>Infinite buffer</strong>: only problem 1 appears (it's theoretical: no computer has infinite memory). A single <code>notEmpty</code> semaphore initialized to 0 is enough:</p>
 <div class="tablewrap"><table>
 <tr><th>Producer</th><th>Consumer</th></tr>
 <tr><td><span class="rust">loop forever
@@ -70,7 +70,7 @@ else
   q1: wait(notEmpty)
   q2: d &lt;- take(buffer)</span></td></tr>
 </table></div>
-<p><strong>Bounded buffer</strong> — both problems appear. Add <code>notFull</code> initialized to <strong>N</strong> (at the start, the whole buffer is free):</p>
+<p><strong>Bounded buffer</strong>: both problems appear. Add <code>notFull</code> initialized to <strong>N</strong> (at the start, the whole buffer is free):</p>
 <div class="tablewrap"><table>
 <tr><th>Producer</th><th>Consumer</th></tr>
 <tr><td><span class="rust">loop forever
@@ -175,7 +175,7 @@ while !*started {
 <li><strong>Semaphore</strong>: when you need to <strong>count identical resources</strong> (a pool of N connections, a parking lot with N spots) or send a <strong>simple signal</strong> from one process to another (one signals, the other waits). A counter is enough there and a monitor is overkill.</li>
 </ul>
 <span class="warn">Why <code>while</code> and not <code>if</code>: with the semantics in the table, the awakened process waits for the signaller to leave the monitor. In that gap another process can get in and fill the buffer again, so the <strong>condition must be re-checked</strong> after waking up. It's the same rule as Rust's condvars.</span>
-<span class="tip">The big advantage: if you <strong>forget to signal(S)</strong> on a semaphore, you can deadlock. With monitors that doesn't happen, because the object itself takes care of synchronizing — you don't.</span>`,
+<span class="tip">The big advantage: if you <strong>forget to signal(S)</strong> on a semaphore, you can deadlock. With monitors that doesn't happen, because the object itself takes care of synchronizing, not you.</span>`,
     },
     {
       title: 'Barriers: everyone waits for everyone',
@@ -188,7 +188,7 @@ if wait_result.is_leader() {
     // this thread is the group's "leader"
 }</span>
 <p><code>wait()</code> returns a <code>BarrierWaitResult</code> whose <code>is_leader()</code> returns <strong>true for exactly one thread</strong>: the <strong>last one to reach</strong> the barrier. The rest get false. It's useful for doing a one-off job between phases (for example, consolidating results).</p>
-<p>Typical use: algorithms in <strong>phases/iterations</strong> — step-by-step simulations, phased parallel algorithms (block matrix multiplication), game engines where tasks (rendering, physics, AI) synchronize per frame. It's the "join" of fork-join, but <strong>reusable</strong> without killing the threads.</p>`,
+<p>Typical use: algorithms in <strong>phases/iterations</strong>: step-by-step simulations, phased parallel algorithms (block matrix multiplication), game engines where tasks (rendering, physics, AI) synchronize per frame. It's the "join" of fork-join, but <strong>reusable</strong> without killing the threads.</p>`,
     },
     {
       title: 'Deadlock: the 4 Coffman conditions and the philosophers',
@@ -204,27 +204,27 @@ if wait_result.is_leader() {
 <p>Breaking <strong>any</strong> of the four prevents deadlock. The <strong>dining philosophers</strong> (Dijkstra) are the canonical example: 5 philosophers, 5 forks, each one needs both neighbouring forks to eat. If all of them grab the left fork at once → a perfect cycle.</p>
 <ul>
 <li><strong>Global resource order</strong> (one left-handed/asymmetric philosopher): breaks circular wait.</li>
-<li><strong>Waiter/tickets (at most N−1 seated)</strong>: makes the full cycle impossible — it's a semaphore with N−1 permits.</li>
-<li><strong><code>try_lock</code> + release everything and retry</strong>: breaks hold-and-wait… but can degenerate into <strong>livelock</strong> (everyone releases and retries in sync, nobody eats — they move but make no progress).</li>
+<li><strong>Waiter/tickets (at most N−1 seated)</strong>: makes the full cycle impossible: it's a semaphore with N−1 permits.</li>
+<li><strong><code>try_lock</code> + release everything and retry</strong>: breaks hold-and-wait… but can degenerate into <strong>livelock</strong> (everyone releases and retries in sync, nobody eats: they move but make no progress).</li>
 </ul>
 <span class="tip">Deadlock vs livelock vs starvation: in deadlock nobody moves; in livelock they move but make no progress; in starvation the system makes progress but ONE thread is systematically unlucky. In the course's classification, absence of deadlock is safety; absence of starvation (and of livelock) is liveness.</span>`,
     },
     {
       title: 'The other classics: barber, smokers and banker',
       html: `
-<p><strong>Sleeping barber — with 3 independent semaphores.</strong> One barber serves one customer at a time; a waiting room with K chairs. The solution models a <strong>waiting queue and a meeting point</strong>:</p>
+<p><strong>Sleeping barber, with 3 independent semaphores.</strong> One barber serves one customer at a time; a waiting room with K chairs. The solution models a <strong>waiting queue and a meeting point</strong>:</p>
 <ol>
 <li><strong>Customer-waiting semaphore</strong>: the barber "waits for the resource"; the customer "releases" it (= there is a customer available to be served).</li>
 <li><strong>Barber semaphore</strong> to say he's ready to serve or busy: the customer waits for the barber; the barber releases the resource when he's ready to serve a customer.</li>
 <li><strong>Barber semaphore</strong> to tell the customer the haircut is done: the customer waits while getting the haircut; the barber releases the resource when the cut is finished.</li>
 </ol>
-<p><strong>Smokers — solved with monitors.</strong> An agent puts 2 of 3 ingredients on the table; the smoker who has the third one must smoke. The problem: if each item on the table were a semaphore, when the agent puts them down they signal that they're available and, depending on the execution order, <strong>we can reach a deadlock</strong> (if the paper smoker grabs the tobacco and someone else gets ahead with the matches).</p>
+<p><strong>Smokers, solved with monitors.</strong> An agent puts 2 of 3 ingredients on the table; the smoker who has the third one must smoke. The problem: if each item on the table were a semaphore, when the agent puts them down they signal that they're available and, depending on the execution order, <strong>we can reach a deadlock</strong> (if the paper smoker grabs the tobacco and someone else gets ahead with the matches).</p>
 <p>The solution is to put an <strong>"adapter"/agent in the middle</strong>: 1 agent, 3 smokers and <strong>1 "table" monitor</strong> that protects access and holds one condvar per smoker. Each smoker waits on its condvar until everything it needs is there; if not, it goes back to sleep <strong>releasing the lock</strong>. The agent puts items down and wakes everyone (<code>notify_all</code>).</p>
 <p><strong>The banker's problem.</strong> An old banker invests his money through friends in various investment funds: at the start of each week he sends them money, and waits for the outcome at the end of the week. Investments can return between −50% and +50%.</p>
 <ul>
 <li><strong>Modelled with fork-join</strong>: split the weeks, distribute the balance and launch one thread per investor <em>every week</em>. It works, but it's expensive: threads are created and killed all the time when they always do the same thing. Also, the investors are <em>stateless</em>: they should really be "alive".</li>
-<li><strong>With shared mutable state</strong>: one account per investor with <code>Arc&lt;Mutex&gt;</code>. Each investor locks whenever it wants, puts the money in and unlocks: they don't need to wait for the week to start. <span class="warn">Without a synchronization tool this problem can NOT be solved: you could try <strong>busy waiting</strong> (a <code>while</code> until there is balance), but that's wrong — it wastes CPU without making real progress.</span></li>
-<li><strong>With barriers</strong> — <strong>two</strong> are needed: (1) to know when everyone is ready to start the week (only then can the money be distributed and invested), and (2) to know when each one's total has been computed (nobody can add or take money until everyone's balance is known).</li>
+<li><strong>With shared mutable state</strong>: one account per investor with <code>Arc&lt;Mutex&gt;</code>. Each investor locks whenever it wants, puts the money in and unlocks: they don't need to wait for the week to start. <span class="warn">Without a synchronization tool this problem can NOT be solved: you could try <strong>busy waiting</strong> (a <code>while</code> until there is balance), but that's wrong: it wastes CPU without making real progress.</span></li>
+<li><strong>With barriers</strong>, <strong>two</strong> are needed: (1) to know when everyone is ready to start the week (only then can the money be distributed and invested), and (2) to know when each one's total has been computed (nobody can add or take money until everyone's balance is known).</li>
 </ul>
 <p><em>(Readers-writers is in the Locks section as RwLock; the philosophers, above.)</em></p>`,
     },
