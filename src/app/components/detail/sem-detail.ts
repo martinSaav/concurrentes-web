@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
-import { EventLog } from '../kit/event-log';
 import { COMMON_EN, COMMON_ES } from '../kit/text';
 import { injectText } from '../../i18n';
 
@@ -17,19 +16,55 @@ interface Agent {
   done: boolean; // terminó su parte de la ronda
 }
 
+/** ítem del buffer; los que acaba de sacar un consumidor quedan un rato saliendo */
+interface Item {
+  id: number;
+  label: string;
+}
+interface Leaving extends Item {
+  to: string; // consumidor que lo sacó
+  born: number;
+}
+
 const CAP = 5;
 /** ítems de cada productor por ronda (2 productores): después el widget se pausa solo */
 const QUOTA = 6;
 const TOTAL = 2 * QUOTA;
 const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const LEAVE_MS = 600;
 
 type Sem = 'vacios' | 'llenos' | 'mutex';
+
+/* geometría del SVG, simétrica: productores a la izquierda del centro y
+   consumidores a la derecha (d = distancia horizontal al centro) */
+interface Geo {
+  W: number;
+  cx: number;
+  pitch: number; // separación entre lugares del buffer
+  sw: number; // lado de cada lugar
+  bufD: number; // dónde se para quien toca el buffer
+  mtxD: number; // primer lugar de espera del mutex
+  gaugeD: number; // centro de cada semáforo contador
+  gWaitD: number; // primer lugar de espera de vacios/llenos
+  homeD: number;
+  step: number; // separación entre los que esperan en el mismo lugar
+  dot: number; // separación entre los permisos del semáforo
+  r: number;
+}
+const WIDE: Geo = { W: 640, cx: 320, pitch: 46, sw: 40, bufD: 158, mtxD: 158, gaugeD: 92, gWaitD: 176, homeD: 272, step: 40, dot: 15, r: 17 };
+const NARROW: Geo = { W: 420, cx: 210, pitch: 36, sw: 31, bufD: 120, mtxD: 120, gaugeD: 66, gWaitD: 128, homeD: 184, step: 32, dot: 11, r: 14 };
+const NARROW_MQ = '(max-width: 720px)';
+const H = 262;
+const GAUGE_Y = 60;
+const LOCK_Y = 108;
+const BUF_Y = 172;
+const homeY = (i: number) => (i === 0 ? 116 : 206);
 
 const ES = {
   ...COMMON_ES,
   title: (n: number) => `Semáforos: productor-consumidor con buffer acotado (N = ${n})`,
   caption: (n: number) =>
-    `vacios cuenta lugares libres, llenos cuenta ítems. El mutex solo protege el push/pop. Cada ronda son ${n} ítems.`,
+    `<code>vacios</code> cuenta lugares libres y <code>llenos</code> cuenta ítems; el mutex solo protege el push/pop. Cada ronda son ${n} ítems.`,
   /** nombre de cada semáforo tal como aparece en el código */
   sem: { vacios: 'vacios', llenos: 'llenos', mutex: 'mutex' } as Record<Sem, string>,
   consOrder: 'Orden en el consumidor',
@@ -38,47 +73,43 @@ const ES = {
   wrongTitle: "El consumidor toma el mutex antes de esperar 'llenos'",
   prodSpeed: 'Velocidad de los productores',
   consSpeed: 'Velocidad de los consumidores',
-  freeSlots: (n: number) => `${n} lugares libres`,
-  items: (n: number) => `${n} ítems`,
-  waiting: 'esperan',
-  heldBy: (h: string) => `lo tiene ${h}`,
-  free: 'libre',
-  dead:
-    '<strong>DEADLOCK</strong>: un consumidor se durmió esperando <code>llenos</code> <strong>con el mutex tomado</strong>. Los productores tienen lugares (<code>vacios</code> &gt; 0) pero no pueden tocar el buffer sin el mutex. Nadie puede avanzar jamás. Fijate que hay hold&nbsp;and&nbsp;wait + espera circular. Tocá Reiniciar o volvé al orden correcto.',
+  diagram:
+    'Dos productores dejan ítems en un buffer de cinco lugares y dos consumidores los sacan; los semáforos vacios y llenos cuentan lugares libres e ítems, y un mutex protege el buffer.',
+  producers: 'productores',
+  consumers: 'consumidores',
+  buffer: 'buffer',
+  lgWork: 'trabaja',
+  lgWait: 'bloqueado',
+  lgBuf: 'toca el buffer',
+  lgLock: 'tiene el mutex',
+  lgDone: 'terminó',
+  lgPermit: 'permiso del semáforo',
   produced: 'producidos',
   consumed: 'consumidos',
   blocks: 'bloqueos',
-  logEmpty:
-    'Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (vacios → 0), o la de los consumidores para vaciarlo (llenos → 0), y mirá quién se bloquea.',
-  done: 'LISTO',
-  waitsOn: (s: string) => `ESPERA ${s}`,
-  producing: 'PRODUCIENDO',
-  consuming: 'CONSUMIENDO',
-  push: 'PUSH AL BUFFER',
-  pop: 'POP DEL BUFFER',
-  acquiring: 'ADQUIRIENDO',
+  idle: 'Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (<code>vacios</code> → 0), o la de los consumidores para vaciarlo (<code>llenos</code> → 0), y mirá quién se bloquea.',
+  dead:
+    '<strong>Deadlock</strong>: un consumidor se durmió esperando <code>llenos</code> <strong>con el mutex tomado</strong>. Los productores tienen lugar, pero no pueden tocar el buffer sin el mutex: hold and wait + espera circular. Tocá Reiniciar o volvé al orden correcto.',
   setWrong:
-    'Orden incorrecto activado: ahora los consumidores hacen <code>mutex.acquire()</code> ANTES de <code>llenos.acquire()</code>. Cuando el buffer quede vacío…',
-  setRight: 'Orden correcto restaurado: semáforo primero, mutex después.',
+    '<strong>Orden incorrecto</strong>: ahora los consumidores hacen <code>mutex.acquire()</code> antes de <code>llenos.acquire()</code>. Cuando el buffer quede vacío…',
+  setRight: '<strong>Orden correcto</strong>: semáforo primero, mutex después.',
   againDead: `Otra ronda desde cero (el deadlock no se destraba solo): ${TOTAL} ítems.`,
   again: `Otra ronda: ${TOTAL} ítems más.`,
-  blockedFirst: (id: string, s: string, mutex: boolean) =>
-    `${id} se bloquea en <code>${s}.acquire()</code>${mutex ? ' (lo tiene otro)' : ' (contador en 0)'}.`,
-  blockedSecond: (id: string, s: string, holding: boolean) =>
-    `${id} se bloquea en <code>${s}.acquire()</code>${holding ? ' — ¡CON el mutex tomado!' : ''}`,
-  pushed: (id: string, item: string) => `${id} pushea el ítem ${item} → <code>mutex.release(); llenos.release()</code>.`,
-  popped: (id: string, item: string) => `${id} saca el ítem ${item} → <code>mutex.release(); vacios.release()</code>.`,
-  detected:
-    '<strong>Deadlock detectado</strong>: todos los agentes que quedan están bloqueados y nadie puede liberar a nadie. Reproducir arranca otra ronda desde cero.',
+  blocked: (id: string, s: string, holding: boolean) =>
+    `<strong>${id}</strong> se bloquea en <code>${s}.acquire()</code>${holding ? ', <strong>con el mutex tomado</strong>' : ''}.`,
+  pushed: (id: string, item: string, s: string) =>
+    `<strong>${id}</strong> deja el ítem <strong>${item}</strong>, suelta el mutex y hace <code>${s}.release()</code>.`,
+  popped: (id: string, item: string, s: string) =>
+    `<strong>${id}</strong> saca el ítem <strong>${item}</strong>, suelta el mutex y hace <code>${s}.release()</code>.`,
   allDone: (b: number) =>
-    `<span class="evlog-end"><strong>Se pausó solo</strong>: pasaron los ${TOTAL} ítems por el buffer (${b} bloqueos en total). Reproducir arranca otra ronda.</span>`,
+    `Se pausó solo: pasaron los ${TOTAL} ítems por el buffer, con <strong>${b}</strong> bloqueos. Reproducir arranca otra ronda.`,
 };
 
 const EN: typeof ES = {
   ...COMMON_EN,
   title: (n) => `Semaphores: producer-consumer with a bounded buffer (N = ${n})`,
   caption: (n) =>
-    `empty counts free slots, full counts items. The mutex only protects the push/pop. Each round is ${n} items.`,
+    `<code>empty</code> counts free slots and <code>full</code> counts items; the mutex only protects the push/pop. Each round is ${n} items.`,
   sem: { vacios: 'empty', llenos: 'full', mutex: 'mutex' },
   consOrder: 'Order in the consumer',
   rightOrder: 'Right order',
@@ -86,59 +117,58 @@ const EN: typeof ES = {
   wrongTitle: "The consumer takes the mutex before waiting on 'full'",
   prodSpeed: 'Producer speed',
   consSpeed: 'Consumer speed',
-  freeSlots: (n) => `${n} free slots`,
-  items: (n) => `${n} items`,
-  waiting: 'waiting',
-  heldBy: (h) => `held by ${h}`,
-  free: 'free',
-  dead:
-    "<strong>DEADLOCK</strong>: a consumer went to sleep waiting on <code>full</code> <strong>while holding the mutex</strong>. The producers have room (<code>empty</code> &gt; 0) but can't touch the buffer without the mutex. Nobody can ever make progress. Notice there is hold&nbsp;and&nbsp;wait + circular wait. Press Reset or go back to the right order.",
+  diagram:
+    'Two producers put items into a five-slot buffer and two consumers take them out; the empty and full semaphores count free slots and items, and a mutex guards the buffer.',
+  producers: 'producers',
+  consumers: 'consumers',
+  buffer: 'buffer',
+  lgWork: 'working',
+  lgWait: 'blocked',
+  lgBuf: 'touching the buffer',
+  lgLock: 'holds the mutex',
+  lgDone: 'done',
+  lgPermit: 'semaphore permit',
   produced: 'produced',
   consumed: 'consumed',
   blocks: 'blocks',
-  logEmpty:
-    'Press Play. Raise the producer speed to fill the buffer (empty → 0), or the consumer speed to drain it (full → 0), and watch who blocks.',
-  done: 'DONE',
-  waitsOn: (s) => `WAITS ON ${s}`,
-  producing: 'PRODUCING',
-  consuming: 'CONSUMING',
-  push: 'PUSH TO BUFFER',
-  pop: 'POP FROM BUFFER',
-  acquiring: 'ACQUIRING',
+  idle: 'Press Play. Raise the producer speed to fill the buffer (<code>empty</code> → 0), or the consumer speed to drain it (<code>full</code> → 0), and watch who blocks.',
+  dead:
+    "<strong>Deadlock</strong>: a consumer went to sleep waiting on <code>full</code> <strong>while holding the mutex</strong>. The producers have room, but can't touch the buffer without the mutex: hold and wait + circular wait. Press Reset or go back to the right order.",
   setWrong:
-    'Wrong order on: now the consumers call <code>mutex.acquire()</code> BEFORE <code>full.acquire()</code>. When the buffer ends up empty…',
-  setRight: 'Right order restored: semaphore first, mutex second.',
+    '<strong>Wrong order</strong>: now the consumers call <code>mutex.acquire()</code> before <code>full.acquire()</code>. When the buffer ends up empty…',
+  setRight: '<strong>Right order</strong>: semaphore first, mutex second.',
   againDead: `Another round from scratch (the deadlock doesn't undo itself): ${TOTAL} items.`,
   again: `Another round: ${TOTAL} more items.`,
-  blockedFirst: (id, s, mutex) =>
-    `${id} blocks on <code>${s}.acquire()</code>${mutex ? ' (someone else holds it)' : ' (counter at 0)'}.`,
-  blockedSecond: (id, s, holding) =>
-    `${id} blocks on <code>${s}.acquire()</code>${holding ? ' — WHILE holding the mutex!' : ''}`,
-  pushed: (id, item) => `${id} pushes item ${item} → <code>mutex.release(); full.release()</code>.`,
-  popped: (id, item) => `${id} takes item ${item} → <code>mutex.release(); empty.release()</code>.`,
-  detected:
-    '<strong>Deadlock detected</strong>: every agent still in play is blocked and nobody can release anybody. Play starts another round from scratch.',
+  blocked: (id, s, holding) =>
+    `<strong>${id}</strong> blocks on <code>${s}.acquire()</code>${holding ? ', <strong>while holding the mutex</strong>' : ''}.`,
+  pushed: (id, item, s) =>
+    `<strong>${id}</strong> puts item <strong>${item}</strong>, drops the mutex and calls <code>${s}.release()</code>.`,
+  popped: (id, item, s) =>
+    `<strong>${id}</strong> takes item <strong>${item}</strong>, drops the mutex and calls <code>${s}.release()</code>.`,
   allDone: (b) =>
-    `<span class="evlog-end"><strong>It paused by itself</strong>: all ${TOTAL} items went through the buffer (${b} blocks in total). Play starts another round.</span>`,
+    `It paused by itself: all ${TOTAL} items went through the buffer, with <strong>${b}</strong> blocks. Play starts another round.`,
 };
 
 type Text = typeof ES;
 
 /**
- * Productor-consumidor con buffer acotado: dos semáforos (vacios/llenos) + mutex.
- * Toggle "orden incorrecto": el consumidor toma el mutex ANTES de esperar
- * el semáforo → deadlock reproducible cuando el buffer queda vacío.
+ * Productor-consumidor dibujado: productores a la izquierda, consumidores a
+ * la derecha y el buffer acotado en el medio (los ítems avanzan hacia los
+ * consumidores, FIFO). Arriba, los semáforos vacios/llenos como fichas de
+ * permiso; sobre el buffer, el candado del mutex. Quien se bloquea camina
+ * hasta el semáforo que lo frena. Toggle "orden incorrecto": el consumidor
+ * toma el mutex ANTES de esperar llenos → deadlock cuando el buffer se vacía.
  */
 @Component({
   selector: 'app-sem-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EventLog, Icon],
+  imports: [Icon],
   template: `
     <div class="anim">
       <div class="head">
         <div class="titles">
           <div class="title">{{ t().title(cap) }}</div>
-          <div class="caption">{{ t().caption(total) }}</div>
+          <div class="caption" [innerHTML]="t().caption(total)"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
@@ -164,151 +194,183 @@ type Text = typeof ES;
         </label>
       </div>
 
-      <div class="board">
-        <!-- productores -->
-        <div class="col">
-          @for (a of producers(); track a.id) {
-            <div class="agent" [attr.data-st]="stateCls(a)">
-              <div class="a-head">
-                <span class="a-name">{{ a.id }}</span>
-                <span [class]="'chip ' + stateCls(a)">{{ stateLabel(a) }}</span>
-              </div>
-              <div class="bar-track">
-                <div class="bar" [class.blockbar]="a.blockedOn !== null"
-                     [style.width.%]="a.blockedOn !== null ? 100 : (a.t / a.dur) * 100"></div>
-              </div>
-            </div>
-          }
-        </div>
-
-        <!-- buffer + semáforos -->
-        <div class="center">
-          <div class="buffer">
-            @for (s of slots(); track $index) {
-              <div class="slot" [class.full]="s !== null">{{ s ?? '' }}</div>
+      <div class="stage">
+        <svg [attr.viewBox]="'0 0 ' + G().W + ' ' + h" role="img" [attr.aria-label]="t().diagram" [class.dead]="deadlocked()">
+          <!-- casas de productores y consumidores -->
+          @for (s of sides; track s) {
+            @for (i of [0, 1]; track i) {
+              <circle class="home" [attr.cx]="G().cx + s * G().homeD" [attr.cy]="homeY(i)" [attr.r]="G().r" />
             }
-          </div>
-          <div class="sems">
-            <div class="sem">
-              <span class="sem-name">{{ t().sem.vacios }}</span>
-              <span class="toks" [attr.aria-label]="t().freeSlots(vacios())">
-                @for (d of dots(vacios()); track $index) {
-                  <span class="tok empty"></span>
-                }
-                @if (vacios() === 0) { <span class="zero">0</span> }
-              </span>
-              @if (semWaiters('vacios'); as w) {
-                @if (w.length > 0) { <span class="waiters">{{ t().waiting }}: {{ w.join(', ') }}</span> }
-              }
-            </div>
-            <div class="sem">
-              <span class="sem-name">{{ t().sem.llenos }}</span>
-              <span class="toks" [attr.aria-label]="t().items(llenos())">
-                @for (d of dots(llenos()); track $index) {
-                  <span class="tok full"></span>
-                }
-                @if (llenos() === 0) { <span class="zero">0</span> }
-              </span>
-              @if (semWaiters('llenos'); as w) {
-                @if (w.length > 0) { <span class="waiters">{{ t().waiting }}: {{ w.join(', ') }}</span> }
-              }
-            </div>
-            <div class="sem">
-              <span class="sem-name">mutex</span>
-              <span class="mutex-holder">
-                @if (mutexHolder(); as h) { <span class="chip act">{{ t().heldBy(h) }}</span> } @else { <span class="chip">{{ t().free }}</span> }
-              </span>
-              @if (semWaiters('mutex'); as w) {
-                @if (w.length > 0) { <span class="waiters">{{ t().waiting }}: {{ w.join(', ') }}</span> }
-              }
-            </div>
-          </div>
-        </div>
-
-        <!-- consumidores -->
-        <div class="col">
-          @for (a of consumers(); track a.id) {
-            <div class="agent" [attr.data-st]="stateCls(a)">
-              <div class="a-head">
-                <span class="a-name">{{ a.id }}</span>
-                <span [class]="'chip ' + stateCls(a)">{{ stateLabel(a) }}</span>
-              </div>
-              <div class="bar-track">
-                <div class="bar" [class.blockbar]="a.blockedOn !== null"
-                     [style.width.%]="a.blockedOn !== null ? 100 : (a.t / a.dur) * 100"></div>
-              </div>
-            </div>
           }
+          <text class="zl start" x="6" [attr.y]="h - 8">{{ t().producers }}</text>
+          <text class="zl end" [attr.x]="G().W - 6" [attr.y]="h - 8">{{ t().consumers }}</text>
+
+          <!-- semáforos contadores: una ficha por permiso -->
+          @for (g of gauges(); track g.sem) {
+            <g class="gauge" [class.zero]="g.n === 0" [style.transform]="tr(G().cx + g.side * G().gaugeD, gaugeY)">
+              <rect [attr.x]="-2.5 * G().dot - 8" y="-24" [attr.width]="5 * G().dot + 16" height="38" rx="8" />
+              <text class="gname" y="-10">{{ t().sem[g.sem] }}</text>
+              @for (k of slotIdx; track k) {
+                <circle class="permit" [class.on]="k < g.n" [attr.cx]="(k - 2) * G().dot" cy="4" r="4.5" />
+              }
+            </g>
+          }
+
+          <!-- buffer -->
+          <rect class="buf" [attr.x]="G().cx - 2.5 * G().pitch - 6" [attr.y]="bufY - G().sw / 2 - 6"
+                [attr.width]="5 * G().pitch + 12" [attr.height]="G().sw + 12" rx="9" />
+          @for (k of slotIdx; track k) {
+            <rect class="slot" [attr.x]="slotX(k) - G().sw / 2" [attr.y]="bufY - G().sw / 2" [attr.width]="G().sw" [attr.height]="G().sw" rx="6" />
+          }
+          <text class="zl" [attr.x]="G().cx" [attr.y]="bufY + G().sw / 2 + 24">{{ t().buffer }}</text>
+
+          <!-- ítems: avanzan hacia los consumidores; el que se saca se va con él -->
+          @for (it of itemsView(); track it.id) {
+            <g class="item" [class.leaving]="it.leaving" [style.transform]="tr(it.x, it.y)">
+              <g class="pop">
+                <rect [attr.x]="-G().sw / 2 + 3" [attr.y]="-G().sw / 2 + 3" [attr.width]="G().sw - 6" [attr.height]="G().sw - 6" rx="5" />
+                <text y="5">{{ it.label }}</text>
+              </g>
+            </g>
+          }
+
+          <!-- mutex: candado sobre el buffer -->
+          <g class="lock" [class.held]="mutexOwner() !== null" [style.transform]="tr(G().cx, lockY)">
+            <path [attr.d]="mutexOwner() !== null ? 'M-7 0 v-6 a7 7 0 0 1 14 0 v6' : 'M-7 -4 v-6 a7 7 0 0 1 14 0 v1'" />
+            <rect x="-11" y="0" width="22" height="17" rx="3" />
+          </g>
+          <text class="gname" [attr.x]="G().cx" [attr.y]="lockY + 30">mutex</text>
+
+          <!-- agentes -->
+          @for (a of agents(); track a.id; let i = $index) {
+            <g class="ag" [attr.data-st]="stateOf(a)" [style.transform]="tr(pos()[i].x, pos()[i].y)">
+              @if (a.kind === 'prod') {
+                <rect class="body" [attr.x]="-G().r" [attr.y]="-G().r" [attr.width]="2 * G().r" [attr.height]="2 * G().r" rx="6" />
+              } @else {
+                <circle class="body" [attr.r]="G().r" />
+              }
+              @if (a.phase === 0 && !a.done && a.blockedOn === null) {
+                <circle
+                  class="ring"
+                  [attr.r]="G().r + 5"
+                  [attr.stroke-dasharray]="ringC()"
+                  [attr.stroke-dashoffset]="ringC() * (1 - a.t / a.dur)"
+                  transform="rotate(-90)"
+                />
+              }
+              <text class="tl" y="4">{{ a.id }}</text>
+              @if (mutexOwner() === a.id) {
+                <g class="badge" [attr.transform]="'translate(' + (G().r - 1) + ',' + (-G().r + 1) + ')'">
+                  <circle r="8" />
+                  <path d="M-3 -1 v-2 a3 3 0 0 1 6 0 v2" />
+                  <rect x="-4.5" y="-1" width="9" height="6" rx="1" />
+                </g>
+              }
+            </g>
+          }
+        </svg>
+
+        <div class="lg">
+          <span><i class="sw work"></i>{{ t().lgWork }}</span>
+          <span><i class="sw wait"></i>{{ t().lgWait }}</span>
+          <span><i class="sw act"></i>{{ t().lgBuf }}</span>
+          <span><i class="sw lk"></i>{{ t().lgLock }}</span>
+          <span><i class="sw ok"></i>{{ t().lgDone }}</span>
+          <span><i class="sw pm"></i>{{ t().lgPermit }}</span>
         </div>
       </div>
 
-      @if (deadlocked()) {
-        <div class="dead" [innerHTML]="t().dead"></div>
-      }
-
-      <div class="foot">
-        <div class="metrics">
-          <span class="metric">{{ t().produced }} <strong>{{ produced() }}</strong></span>
-          <span class="metric">{{ t().consumed }} <strong>{{ consumed() }}</strong></span>
-          <span class="metric">{{ t().blocks }} <strong>{{ blocks() }}</strong></span>
-        </div>
-        <app-event-log [entries]="events()">
-          <span empty>{{ t().logEmpty }}</span>
-        </app-event-log>
+      <div class="mets">
+        <div class="stat"><div class="s-k">{{ t().produced }}</div><div class="s-v">{{ produced() }}/{{ total }}</div></div>
+        <div class="stat"><div class="s-k">{{ t().consumed }}</div><div class="s-v">{{ consumed() }}/{{ total }}</div></div>
+        <div class="stat"><div class="s-k">{{ t().blocks }}</div><div class="s-v">{{ blocks() }}</div></div>
       </div>
+
+      <div class="st-line" [class.alarm]="deadlocked()" [innerHTML]="statusMsg()"></div>
     </div>
   `,
   styles: `
-    .sliders { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
+    .sliders { display: flex; gap: 8px 22px; flex-wrap: wrap; margin-bottom: 12px; }
     .sliders label { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--text-dim); }
     .sliders input { accent-color: var(--st-act); width: 140px; }
 
-    .board { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 12px; align-items: start; }
-    .col { display: flex; flex-direction: column; gap: 8px; }
-    .agent { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 8px 10px; }
-    .agent[data-st='want'] { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
-    .agent[data-st='act'] { border-color: var(--st-act); background: var(--st-act-bg); }
-    .a-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.78rem; margin-bottom: 6px; }
-    .a-name { font-weight: 800; }
-    .a-state { color: var(--text-dim); font-size: 0.7rem; text-align: right; }
-    .bar-track { height: 6px; background: var(--w-stage); border-radius: 4px; overflow: hidden; }
-    .bar { height: 100%; background: var(--st-idle); }
-    .agent[data-st='act'] .bar { background: var(--st-act); }
-    .bar.blockbar { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 6px, #5a4416 6px, #5a4416 12px) !important; }
+    svg { display: block; width: 100%; height: auto; }
+    .home { fill: none; stroke: var(--w-line); stroke-dasharray: 3 3; }
+    .zl { fill: var(--text-dim); font-size: 11px; font-weight: 700; text-anchor: middle; }
+    .zl.start { text-anchor: start; }
+    .zl.end { text-anchor: end; }
 
-    .center { display: flex; flex-direction: column; gap: 10px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-    .buffer { display: flex; gap: 6px; justify-content: center; }
-    .slot { width: 44px; height: 44px; border: 2px dashed var(--st-idle-line); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: Consolas, monospace; font-size: 1rem; font-weight: 800; background: var(--w-stage); transition: border-color 0.2s; }
-    .slot.full { border-style: solid; border-color: #e6edf3; background: var(--w-card); color: #e6edf3; }
-    .sems { display: flex; flex-direction: column; gap: 6px; }
-    .sem { display: flex; align-items: center; gap: 8px; background: var(--w-card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; min-height: 34px; flex-wrap: wrap; }
-    .sem-name { font-family: Consolas, monospace; font-weight: 700; width: 52px; }
-    /* fichas del contador: vacios = lugares libres (huecas), llenos = ítems (llenas) */
-    .toks { display: flex; gap: 3px; align-items: center; }
-    .tok { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #e6edf3; }
-    .tok.full { background: #e6edf3; }
-    .zero { color: var(--st-dead-fg); font-weight: 800; font-family: Consolas, monospace; }
-    .mutex-holder { font-family: Consolas, monospace; font-size: 0.76rem; color: var(--text); }
-    .waiters { margin-left: auto; color: var(--st-wait-fg); font-size: 0.7rem; font-family: Consolas, monospace; }
+    .gauge rect { fill: #0f141b; stroke: var(--w-line); }
+    .gname { fill: var(--text-dim); font: 700 11px Consolas, monospace; text-anchor: middle; }
+    .gauge.zero .gname { fill: var(--st-dead-fg); }
+    .gauge.zero rect { stroke: var(--st-dead); }
+    .permit { fill: none; stroke: var(--st-idle-line); stroke-width: 1.2; transition: fill 0.2s, stroke 0.2s; }
+    .permit.on { fill: #e6edf3; stroke: #e6edf3; }
 
-    .dead { margin-top: 12px; background: var(--st-dead-bg); border: 1px solid var(--st-dead); border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; line-height: 1.55; }
+    .buf { fill: #0f141b; stroke: var(--w-line); transition: stroke 0.2s; }
+    .slot { fill: none; stroke: var(--st-idle-line); stroke-dasharray: 4 3; }
+    .item { transition: transform 0.4s ease, opacity 0.5s ease; }
+    .item rect { fill: var(--w-card); stroke: #e6edf3; stroke-width: 1.5; }
+    .item text { fill: #e6edf3; font: 800 14px Consolas, monospace; text-anchor: middle; }
+    .item.leaving { opacity: 0; }
+    .pop { animation: sem-pop 0.3s ease-out; transform-box: fill-box; transform-origin: center; }
+    @keyframes sem-pop { from { opacity: 0; transform: scale(0.4); } }
 
-    .foot { margin-top: 12px; display: flex; gap: 12px; align-items: stretch; }
-    .foot .status { flex: 1; margin-top: 0; }
-    .metrics { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
-    .metric { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 8px; padding: 5px 12px; font-size: 0.76rem; color: var(--text-dim); }
-    .metric strong { color: var(--text); font-family: Consolas, monospace; margin-left: 6px; }
+    .lock { fill: none; stroke: var(--st-idle); stroke-width: 2; transition: stroke 0.15s; }
+    .lock rect { fill: var(--w-card); }
+    .lock.held { stroke: var(--st-act); }
+    .lock.held rect { fill: var(--st-act-bg); }
+    .dead .lock, .dead .buf { stroke: var(--st-dead); }
+    .dead .lock rect { fill: var(--st-dead-bg); }
+
+    .ag { transition: transform 0.45s ease; }
+    .body { fill: var(--w-card); stroke: var(--st-idle); stroke-width: 1.5; transition: fill 0.2s, stroke 0.2s; }
+    .ag[data-st='wait'] .body { fill: var(--st-wait-bg); stroke: var(--st-wait); stroke-dasharray: 4 3; }
+    .ag[data-st='act'] .body { fill: var(--st-act-bg); stroke: var(--st-act); stroke-width: 2; }
+    .ag[data-st='done'] .body { fill: var(--st-ok-bg); stroke: var(--st-ok); }
+    .dead .ag[data-st='wait'] .body { stroke: var(--st-dead); fill: var(--st-dead-bg); }
+    .ring { fill: none; stroke: var(--st-idle); stroke-width: 2.5; stroke-linecap: round; opacity: 0.8; }
+    .tl { fill: #e6edf3; font-size: 11px; font-weight: 800; text-anchor: middle; }
+    .badge circle { fill: var(--st-act-bg); stroke: var(--st-act); }
+    .badge path, .badge rect { fill: none; stroke: var(--st-act-fg); stroke-width: 1.3; }
+
+    .lg { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 8px; font-size: 0.72rem; color: var(--text-dim); }
+    .lg span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { display: inline-block; width: 11px; height: 11px; border: 1.5px solid; border-radius: 50%; }
+    .sw.work { border-color: var(--st-idle); background: var(--w-card); }
+    .sw.wait { border-color: var(--st-wait); border-style: dashed; background: var(--st-wait-bg); }
+    .sw.act { border-color: var(--st-act); background: var(--st-act-bg); }
+    .sw.lk { border-color: var(--st-act); background: var(--st-act); width: 9px; height: 9px; border-radius: 2px; }
+    .sw.ok { border-color: var(--st-ok); background: var(--st-ok-bg); }
+    .sw.pm { width: 9px; height: 9px; border-color: #e6edf3; background: #e6edf3; }
+
+    .mets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .mets .stat { flex: 1; min-width: 90px; }
+    .s-v { font: 800 1.05rem Consolas, monospace; color: var(--text); }
+    .st-line { margin-top: 10px; min-height: 2.8em; font-size: 0.86rem; line-height: 1.5; color: var(--text-dim); }
+    .st-line strong { color: var(--text); }
+    .st-line.alarm { background: var(--st-dead-bg); border: 1px solid var(--st-dead); border-radius: 8px; padding: 8px 12px; color: var(--st-dead-fg); }
 
     @media (max-width: 720px) {
-      .board { grid-template-columns: 1fr; }
-      .foot { flex-direction: column; }
-      .metrics { flex-direction: row; flex-wrap: wrap; }
+      .zl, .gname { font-size: 12px; }
+      .item text { font-size: 13px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ag, .item, .body, .permit, .lock { transition: none; }
+      .pop { animation: none; }
     }
   `,
 })
 export class SemDetail implements OnDestroy {
   readonly cap = CAP;
   readonly total = TOTAL;
+  readonly h = H;
+  readonly gaugeY = GAUGE_Y;
+  readonly lockY = LOCK_Y;
+  readonly bufY = BUF_Y;
+  readonly sides = [-1, 1];
+  readonly slotIdx = Array.from({ length: CAP }, (_, k) => k);
+  readonly homeY = homeY;
 
   readonly running = signal(false);
   readonly wrongOrder = signal(false);
@@ -316,35 +378,92 @@ export class SemDetail implements OnDestroy {
   readonly consSpeed = signal(4);
   readonly vacios = signal(CAP);
   readonly llenos = signal(0);
-  readonly buffer = signal<string[]>([]);
+  readonly buffer = signal<Item[]>([]);
+  readonly leaving = signal<Leaving[]>([]);
   readonly agents = signal<Agent[]>(this.freshAgents());
   readonly produced = signal(0);
   readonly consumed = signal(0);
   readonly blocks = signal(0);
-  readonly t = injectText(ES, EN);
-  /** el log guarda funciones de los textos, así se vuelve a armar al cambiar de idioma */
-  private readonly log = signal<((t: Text) => string)[]>([]);
-  readonly events = computed(() => {
-    const t = this.t();
-    return this.log().map((f) => f(t));
-  });
   readonly deadlocked = signal(false);
+  readonly mutexOwner = signal<string | null>(null);
+  readonly t = injectText(ES, EN);
+  /** mensaje del momento, armado con los textos del idioma actual */
+  readonly msg = signal<((t: Text) => string) | null>(null);
 
-  readonly producers = computed(() => this.agents().filter((a) => a.kind === 'prod'));
-  readonly consumers = computed(() => this.agents().filter((a) => a.kind === 'cons'));
-  readonly slots = computed<(string | null)[]>(() => {
-    const b = this.buffer();
-    return Array.from({ length: CAP }, (_, i) => b[i] ?? null);
+  private readonly mq = matchMedia(NARROW_MQ);
+  private readonly narrow = signal(this.mq.matches);
+  private readonly onMq = (e: MediaQueryListEvent) => this.narrow.set(e.matches);
+
+  readonly G = computed(() => (this.narrow() ? NARROW : WIDE));
+  readonly ringC = computed(() => 2 * Math.PI * (this.G().r + 5));
+
+  readonly gauges = computed(() => [
+    { sem: 'vacios' as Sem, side: -1, n: this.vacios() },
+    { sem: 'llenos' as Sem, side: 1, n: this.llenos() },
+  ]);
+
+  readonly statusMsg = computed(() => {
+    const t = this.t();
+    if (this.deadlocked()) return t.dead;
+    const m = this.msg();
+    return m ? m(t) : t.idle;
+  });
+
+  /** x del lugar k del buffer: el 0 (la cabeza, el próximo en salir) queda del lado de los consumidores */
+  slotX(k: number): number {
+    const g = this.G();
+    return g.cx + (2 - k) * g.pitch;
+  }
+
+  readonly itemsView = computed(() => {
+    const ags = this.agents();
+    const g = this.G();
+    const inBuf = this.buffer().map((it, k) => ({ ...it, x: this.slotX(k), y: BUF_Y, leaving: false }));
+    const out = this.leaving().map((it) => {
+      const i = ags.findIndex((a) => a.id === it.to);
+      const p = i >= 0 ? this.pos()[i] : { x: g.cx + g.bufD, y: BUF_Y };
+      return { ...it, x: p.x, y: p.y, leaving: true };
+    });
+    return [...inBuf, ...out];
+  });
+
+  /** dónde se dibuja cada agente según lo que está haciendo */
+  readonly pos = computed(() => {
+    const g = this.G();
+    const ags = this.agents();
+    let prodIdx = 0;
+    let consIdx = 0;
+    return ags.map((a) => {
+      const s = a.kind === 'prod' ? -1 : 1;
+      const i = a.kind === 'prod' ? prodIdx++ : consIdx++;
+      if (a.blockedOn === 'mutex') {
+        const k = Math.max(this.waiting.mutex.filter((id) => id[0] === a.id[0]).indexOf(a.id), 0);
+        return { x: g.cx + s * (g.mtxD + k * g.step), y: LOCK_Y };
+      }
+      if (a.blockedOn) {
+        const k = Math.max(this.waiting[a.blockedOn].indexOf(a.id), 0);
+        return { x: g.cx + s * (g.gWaitD + k * g.step), y: GAUGE_Y };
+      }
+      if (a.phase === 3) return { x: g.cx + s * g.bufD, y: BUF_Y };
+      return { x: g.cx + s * g.homeD, y: homeY(i) };
+    });
   });
 
   // colas de espera de cada semáforo (ids de agentes, FIFO)
   private waiting: Record<Sem, string[]> = { vacios: [], llenos: [], mutex: [] };
-  private mutexFree = true;
-  private mutexOwner: string | null = null;
   private rafId = 0;
   private lastTs = 0;
+  private clock = 0;
   private itemSeq = 0;
   private consumeClaims = 0; // ítems que los consumidores ya se repartieron en esta ronda
+
+  constructor() {
+    this.mq.addEventListener('change', this.onMq);
+  }
+
+  tr(x: number, y: number): string {
+    return `translate(${x}px, ${y}px)`;
+  }
 
   private freshAgents(): Agent[] {
     const mk = (id: string, kind: Kind): Agent => ({
@@ -360,34 +479,11 @@ export class SemDetail implements OnDestroy {
     return [mk('P1', 'prod'), mk('P2', 'prod'), mk('C1', 'cons'), mk('C2', 'cons')];
   }
 
-  mutexHolder(): string | null {
-    return this.mutexOwner;
-  }
-
-  semWaiters(sem: Sem): string[] {
-    // se lee desde el template; agents() lo re-evalúa en cada frame
-    this.agents();
-    return this.waiting[sem];
-  }
-
-  dots(n: number): unknown[] {
-    return Array.from({ length: n });
-  }
-
-  stateLabel(a: Agent): string {
-    const t = this.t();
-    if (a.done) return t.done;
-    if (a.blockedOn) return t.waitsOn(t.sem[a.blockedOn].toUpperCase());
-    if (a.phase === 0) return a.kind === 'prod' ? t.producing : t.consuming;
-    if (a.phase === 3) return a.kind === 'prod' ? t.push : t.pop;
-    return t.acquiring;
-  }
-
-  /** bloqueado (ámbar) · tocando el buffer con el mutex (azul) · trabajando afuera (gris) */
-  stateCls(a: Agent): string {
-    if (a.done) return '';
-    if (a.blockedOn) return 'want';
-    return a.phase === 3 ? 'act' : '';
+  /** bloqueado (ámbar) · tocando el buffer (azul) · terminó (verde) · trabajando afuera (gris) */
+  stateOf(a: Agent): string {
+    if (a.done) return 'done';
+    if (a.blockedOn) return 'wait';
+    return a.phase === 3 ? 'act' : 'work';
   }
 
   setProdSpeed(ev: Event): void {
@@ -400,7 +496,7 @@ export class SemDetail implements OnDestroy {
   toggleOrder(): void {
     this.wrongOrder.update((v) => !v);
     const wrong = this.wrongOrder();
-    this.logEv((t) => (wrong ? t.setWrong : t.setRight));
+    this.msg.set((t) => (wrong ? t.setWrong : t.setRight));
   }
 
   toggleRun(): void {
@@ -415,19 +511,21 @@ export class SemDetail implements OnDestroy {
     }
   }
 
-  /** otra ronda: semáforos y buffer como al principio; los totales y el registro siguen */
+  /** otra ronda: semáforos y buffer como al principio; los totales siguen */
   private newRound(): void {
     const wasDead = this.deadlocked();
     this.vacios.set(CAP);
     this.llenos.set(0);
     this.buffer.set([]);
+    this.leaving.set([]);
     this.agents.set(this.freshAgents());
     this.deadlocked.set(false);
     this.waiting = { vacios: [], llenos: [], mutex: [] };
-    this.mutexFree = true;
-    this.mutexOwner = null;
+    this.mutexOwner.set(null);
     this.consumeClaims = 0;
-    this.logEv((t) => (wasDead ? t.againDead : t.again));
+    this.produced.set(0);
+    this.consumed.set(0);
+    this.msg.set((t) => (wasDead ? t.againDead : t.again));
   }
 
   private workDur(kind: Kind): number {
@@ -449,9 +547,8 @@ export class SemDetail implements OnDestroy {
 
   private tryAcquire(sem: Sem, a: Agent): boolean {
     if (sem === 'mutex') {
-      if (this.mutexFree) {
-        this.mutexFree = false;
-        this.mutexOwner = a.id;
+      if (this.mutexOwner() === null) {
+        this.mutexOwner.set(a.id);
         return true;
       }
     } else {
@@ -472,14 +569,20 @@ export class SemDetail implements OnDestroy {
     if (next !== undefined) {
       const ag = agents.find((x) => x.id === next)!;
       ag.blockedOn = null;
-      if (sem === 'mutex') this.mutexOwner = ag.id;
+      if (sem === 'mutex') this.mutexOwner.set(ag.id);
       this.advancePhase(ag, agents);
     } else if (sem === 'mutex') {
-      this.mutexFree = true;
-      this.mutexOwner = null;
+      this.mutexOwner.set(null);
     } else {
       (sem === 'vacios' ? this.vacios : this.llenos).update((v) => v + 1);
     }
+  }
+
+  private block(a: Agent, sem: Sem): void {
+    a.blockedOn = sem;
+    const holding = sem !== 'mutex' && this.mutexOwner() === a.id;
+    const id = a.id;
+    this.msg.set((t) => t.blocked(id, t.sem[sem], holding));
   }
 
   /** el agente completó la fase actual; intenta pasar a la siguiente */
@@ -494,49 +597,37 @@ export class SemDetail implements OnDestroy {
       }
       a.phase = 1;
       const sem = this.firstSem(a);
-      if (this.tryAcquire(sem, a)) {
-        this.advancePhase(a, agents);
-      } else {
-        a.blockedOn = sem;
-        const id = a.id;
-        this.logEv((t) => t.blockedFirst(id, t.sem[sem], sem === 'mutex'));
-      }
+      if (this.tryAcquire(sem, a)) this.advancePhase(a, agents);
+      else this.block(a, sem);
     } else if (a.phase === 1) {
       a.phase = 2;
       const sem = this.secondSem(a);
-      if (this.tryAcquire(sem, a)) {
-        this.advancePhase(a, agents);
-      } else {
-        a.blockedOn = sem;
-        const holding = a.kind === 'cons' && this.wrongOrder();
-        const id = a.id;
-        this.logEv((t) => t.blockedSecond(id, t.sem[sem], holding));
-      }
+      if (this.tryAcquire(sem, a)) this.advancePhase(a, agents);
+      else this.block(a, sem);
     } else if (a.phase === 2) {
       a.phase = 3;
       a.t = 0;
-      a.dur = 380;
+      a.dur = 450;
     } else {
       // fin del acceso al buffer
+      const id = a.id;
       if (a.kind === 'prod') {
-        const item = ITEMS[this.itemSeq++ % ITEMS.length];
+        const item = { id: this.itemSeq, label: ITEMS[this.itemSeq % ITEMS.length] };
+        this.itemSeq++;
         this.buffer.update((b) => [...b, item]);
         this.produced.update((p) => p + 1);
         this.release('mutex', agents);
         this.release('llenos', agents);
-        const id = a.id;
-        this.logEv((t) => t.pushed(id, item));
+        this.msg.set((t) => t.pushed(id, item.label, t.sem.llenos));
       } else {
-        let item = '';
-        this.buffer.update((b) => {
-          item = b[0];
-          return b.slice(1);
-        });
+        const [item, ...rest] = this.buffer();
+        this.buffer.set(rest);
+        if (item) this.leaving.update((l) => [...l, { ...item, to: id, born: this.clock }]);
         this.consumed.update((c) => c + 1);
         this.release('mutex', agents);
         this.release('vacios', agents);
-        const id = a.id;
-        this.logEv((t) => t.popped(id, item));
+        const label = item?.label ?? '';
+        this.msg.set((t) => t.popped(id, label, t.sem.vacios));
       }
       a.phase = 0;
       a.t = 0;
@@ -549,6 +640,7 @@ export class SemDetail implements OnDestroy {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
+    this.clock += dt;
 
     const agents = this.agents().map((a) => ({ ...a }));
     for (const a of agents) {
@@ -559,32 +651,27 @@ export class SemDetail implements OnDestroy {
       }
     }
 
+    const lv = this.leaving();
+    if (lv.length && this.clock - lv[0].born > LEAVE_MS) this.leaving.set(lv.filter((l) => this.clock - l.born <= LEAVE_MS));
+
     // deadlock: todos los que siguen en juego están bloqueados
     const live = agents.filter((a) => !a.done);
     const allBlocked = live.length > 0 && live.every((a) => a.blockedOn !== null);
-    if (allBlocked && !this.deadlocked()) {
-      this.deadlocked.set(true);
-      this.logEv((t) => t.detected);
-    } else if (!allBlocked && this.deadlocked()) {
-      this.deadlocked.set(false);
-    }
+    this.deadlocked.set(allBlocked);
 
     this.agents.set(agents);
     // nada puede avanzar: terminó la ronda o quedó trabado
-    if (this.deadlocked() || live.length === 0) {
+    if (allBlocked || live.length === 0) {
       this.running.set(false);
+      this.leaving.set([]);
       if (live.length === 0) {
         const b = this.blocks();
-        this.logEv((t) => t.allDone(b));
+        this.msg.set((t) => t.allDone(b));
       }
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
   };
-
-  private logEv(f: (t: Text) => string): void {
-    this.log.update((e) => [...e.slice(-199), f]);
-  }
 
   reset(): void {
     this.running.set(false);
@@ -592,20 +679,21 @@ export class SemDetail implements OnDestroy {
     this.vacios.set(CAP);
     this.llenos.set(0);
     this.buffer.set([]);
+    this.leaving.set([]);
     this.agents.set(this.freshAgents());
     this.produced.set(0);
     this.consumed.set(0);
     this.blocks.set(0);
-    this.log.set([]);
+    this.msg.set(null);
     this.deadlocked.set(false);
     this.waiting = { vacios: [], llenos: [], mutex: [] };
-    this.mutexFree = true;
-    this.mutexOwner = null;
+    this.mutexOwner.set(null);
     this.itemSeq = 0;
     this.consumeClaims = 0;
   }
 
   ngOnDestroy(): void {
     cancelAnimationFrame(this.rafId);
+    this.mq.removeEventListener('change', this.onMq);
   }
 }
