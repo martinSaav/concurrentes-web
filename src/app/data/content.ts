@@ -338,7 +338,7 @@ let s = ['a','b','c','d','e'].par_iter()
 </ul>
 <span class="tip">Una regla práctica para distinguirlas: una propiedad de <em>safety</em> se puede violar en un <strong>instante concreto</strong> (podés señalar el momento exacto en que se rompió). Una de <em>liveness</em> solo se viola en una <strong>ejecución infinita</strong> (nunca podés decir "acá se rompió", solo "nunca pasó").</span>
 <p><strong>Los cuatro problemas clásicos y sus efectos</strong> (pregunta de final):</p>
-<div class="tablewrap"><table>
+<div class="tablewrap"><table class="defs">
 <tr><th>Problema</th><th>Qué es</th><th>Efecto negativo</th><th>Cómo se evita</th></tr>
 <tr><td><strong>Race condition</strong></td><td>Varios procesos acceden a estado compartido sin sincronizar, y el resultado depende del orden en que se intercalan.</td><td>Datos corruptos y bugs <strong>intermitentes</strong>, difíciles de reproducir. Rompe la <strong>exclusión mutua</strong> (safety).</td><td>Sección crítica protegida: Mutex, semáforos, atómicos, o no compartir (mensajes).</td></tr>
 <tr><td><strong>Deadlock</strong></td><td>Un conjunto de procesos donde cada uno espera un recurso que tiene otro del conjunto.</td><td>Esos procesos <strong>no avanzan nunca más</strong>: el sistema parece congelado. Ataca la ausencia de deadlock (safety para la cátedra).</td><td>Romper una condición de Coffman (orden global de recursos), prevenir (wait-die / wound-wait) o detectar y abortar.</td></tr>

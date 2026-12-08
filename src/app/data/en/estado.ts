@@ -22,7 +22,7 @@ export const ESTADO: Section = {
 </ul>
 <span class="tip">A practical rule to tell them apart: a <em>safety</em> property can be violated at a <strong>specific instant</strong> (you can point to the exact moment it broke). A <em>liveness</em> property can only be violated by an <strong>infinite execution</strong> (you can never say "it broke here", only "it never happened").</span>
 <p><strong>The four classic problems and their effects</strong> (a common exam question):</p>
-<div class="tablewrap"><table>
+<div class="tablewrap"><table class="defs">
 <tr><th>Problem</th><th>What it is</th><th>Negative effect</th><th>How to avoid it</th></tr>
 <tr><td><strong>Race condition</strong></td><td>Several processes access shared state without synchronization, and the result depends on how they interleave.</td><td>Corrupted data and <strong>intermittent</strong> bugs that are hard to reproduce. Breaks <strong>mutual exclusion</strong> (safety).</td><td>A protected critical section: Mutex, semaphores, atomics, or not sharing at all (messages).</td></tr>
 <tr><td><strong>Deadlock</strong></td><td>A set of processes where each one waits for a resource held by another one in the set.</td><td>Those processes <strong>never make progress again</strong>: the system looks frozen. It attacks absence of deadlock (safety, per the course).</td><td>Break a Coffman condition (global resource order), prevent it (wait-die / wound-wait) or detect and abort.</td></tr>

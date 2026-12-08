@@ -526,7 +526,8 @@ export class InfoTip {
 
   /**
    * Envuelve en `.gl` la primera aparición de cada término del glosario en el texto de un
-   * tema, salvo en el tema que lo explica. Volver a escanear no cambia nada: lo ya marcado cuenta.
+   * tema, salvo en el tema que lo explica o si el tema lo define en una tabla `.defs`.
+   * Volver a escanear no cambia nada: lo ya marcado cuenta.
    */
   private scan(body: Element): void {
     const g = this.glossary;
@@ -535,6 +536,16 @@ export class InfoTip {
     const slug = body.closest('[data-scope]')?.getAttribute('data-scope') ?? '';
     const idx = Number(/^t(\d+)$/.exec(body.closest('article')?.id ?? '')?.[1] ?? -1);
     const done = new Set(Array.from(body.querySelectorAll<HTMLElement>('.gl'), (e) => e.dataset['term']));
+    // una tabla de definiciones (table.defs) explica los términos de su primera columna: en
+    // este tema esos términos ya están definidos y no llevan ventanita en ningún lado
+    for (const cell of body.querySelectorAll('table.defs tr > td:first-child')) {
+      const s = cell.textContent ?? '';
+      re.lastIndex = 0;
+      for (let m = re.exec(s); m; m = re.exec(s)) {
+        const id = idOf(m[1]);
+        if (id) done.add(id);
+      }
+    }
 
     const walker = this.doc.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement?.closest(SKIP_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
