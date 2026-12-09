@@ -344,8 +344,12 @@ pay(customer, seat):                     // 2PC between seats and payments
   all YES → COMMIT: seat SOLD + charge
   any NO or timeout → ABORT
 
-release_expired():                       // periodic
-  RESERVED with expires &lt; now → FREE</span>
+release_expired():                       // periodic, also under the lock
+  for seat in seats:
+    write_lock(seat)                       // without it, it races with pay()
+    if seat.status == RESERVED and seat.expires &lt; now:
+      seat.status = FREE
+    unlock(seat)</span>
 <p><strong>Entities and messages</strong>: the <em>customer</em> talks to the <em>purchasing service</em>, which is the 2PC coordinator; the participants are the <em>seats system</em> and the <em>payments system</em>. Messages: RESERVE / OK or UNAVAILABLE, PAY, PREPARE, YES / NO, COMMIT / ABORT, ACK.</p>
 <p><strong>Success and failure cases</strong> (what they ask you to explain):</p>
 <div class="tablewrap"><table>

@@ -1419,8 +1419,12 @@ pagar(cliente, asiento):                 // 2PC entre asientos y pagos
   todos SÍ → COMMIT: asiento VENDIDO + cobro
   alguno NO o timeout → ABORT
 
-liberar_vencidas():                      // periódico
-  RESERVADO con vence &lt; ahora → LIBRE</span>
+liberar_vencidas():                      // periódico, también con el lock
+  for asiento in asientos:
+    write_lock(asiento)                    // sin lock compite con pagar()
+    if asiento.estado == RESERVADO and asiento.vence &lt; ahora:
+      asiento.estado = LIBRE
+    unlock(asiento)</span>
 <p><strong>Entidades y mensajes</strong>: el <em>cliente</em> habla con el <em>servicio de compras</em>, que es el coordinador del 2PC; los participantes son el <em>sistema de asientos</em> y el <em>sistema de pagos</em>. Mensajes: RESERVAR / OK o NO_DISPONIBLE, PAGAR, PREPARE, SÍ / NO, COMMIT / ABORT, ACK.</p>
 <p><strong>Casos de éxito y de falla</strong> (lo que piden explicar):</p>
 <div class="tablewrap"><table>
