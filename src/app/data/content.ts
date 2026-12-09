@@ -856,7 +856,7 @@ let received = rx.recv().unwrap();</span>
 <li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin: cerrar el canal es el "join" natural).</li>
 <li>Variante acotada: <code>sync_channel(N)</code>: si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
 </ul>
-<span class="tip">Los <strong>filósofos con canales</strong>: se define un canal de booleanos de 5 elementos (los tenedores). El filósofo saca del canal i e i+1 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code>. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
+<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
       },
       {
         title: 'Remote Procedure Calls (RPC)',

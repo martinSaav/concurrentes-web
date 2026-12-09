@@ -57,7 +57,7 @@ let received = rx.recv().unwrap();</span>
 <li><code>recv()</code> blocks until there is a message; it returns <code>Err</code> once <strong>all</strong> senders have been dropped (that's how the end is detected: closing the channel is the natural "join").</li>
 <li>Bounded variant: <code>sync_channel(N)</code>: if the buffer is full, <code>send()</code> blocks: <strong>backpressure</strong> for free.</li>
 </ul>
-<span class="tip"><strong>Philosophers with channels</strong>: define a channel of booleans with 5 elements (the forks). A philosopher takes from channels i and i+1 (waits for both forks) and when done gives them back by sending <code>true</code>. The value doesn't matter: it's used as "dummy" data: what synchronizes is the <em>act</em> of sending and receiving.</span>`,
+<span class="tip"><strong>Philosophers with channels</strong>: define an array of 5 channels of booleans, one per fork, each holding a <code>true</code>. Philosopher i receives from channel i and channel (i+1) mod 5 (waits for both forks) and when done gives them back by sending <code>true</code> to each. The value doesn't matter: it's used as "dummy" data: what synchronizes is the <em>act</em> of sending and receiving.</span>`,
     },
     {
       title: 'Remote Procedure Calls (RPC)',
