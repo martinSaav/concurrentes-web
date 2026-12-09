@@ -5,7 +5,7 @@ import { COMMON_EN, COMMON_ES } from '../kit/text';
 import { injectText } from '../../i18n';
 
 type PState = 'init' | 'ready' | 'committed' | 'aborted';
-type MsgType = 'PREPARE' | 'VOTE-YES' | 'VOTE-NO' | 'COMMIT' | 'ABORT' | 'ACK';
+type MsgType = 'PREPARE' | 'VOTE-YES' | 'VOTE-NO' | 'COMMIT' | 'ABORT' | 'ACK' | 'QUERY';
 type St = 'idle' | 'want' | 'ok' | 'bad' | 'dead';
 
 interface Part {
@@ -77,6 +77,14 @@ const ES = {
   globalCommit: 'COMMIT global: los 3 aplicaron los cambios',
   globalAbort: 'ABORT global: nadie aplicó nada',
   atomic: '(atomicidad preservada)',
+  decisionPending: (commit: boolean, ids: number[]) => {
+    const who = ids.map((i) => `P${i}`).join(', ');
+    const one = ids.length === 1;
+    return (
+      `Decisión: ${commit ? 'COMMIT' : 'ABORT'} (ya está en el log del coordinador). ` +
+      `${who} todavía no ${one ? 'la recibió: sigue READY, incierto' : 'la recibieron: siguen READY, inciertos'} y con los locks tomados.`
+    );
+  },
   blocked:
     '<strong>El problema del BLOQUEO de 2PC</strong>: los participantes votaron SÍ y quedaron READY, pero el coordinador murió antes de comunicar la decisión. No pueden abortar (quizá la decisión fue COMMIT) ni commitear (quizá fue ABORT) → quedan <strong>bloqueados con los locks tomados</strong> hasta que el coordinador vuelva. Esta es LA debilidad de 2PC (3PC y los protocolos de consenso existen por esto). Tocá "Recuperar coordinador".',
   protocol: 'el protocolo',
@@ -111,6 +119,10 @@ const ES = {
     writeAbort: 'escribe abort',
   } as Record<EvKind, string>,
   partUp: (n: number) => `P${n} revive.`,
+  partAsks: (n: number) =>
+    `P${n} revive con <code>prepared</code> en su log y sin decisión: está <strong>INCIERTO</strong>, así que le pregunta al coordinador qué se decidió.`,
+  answers: (n: number, d: string) =>
+    `El coordinador busca la decisión en su log y se la reenvía a P${n}: <strong>${d}</strong>.`,
   partDown: (n: number) => `P${n} se cae: no va a responder al PREPARE.`,
   begin: '<strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.',
   timedOut: (who: string) => `Timeout: ${who} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
@@ -148,6 +160,13 @@ const EN: typeof ES = {
   globalCommit: 'Global COMMIT: all 3 applied the changes',
   globalAbort: 'Global ABORT: nobody applied anything',
   atomic: '(atomicity preserved)',
+  decisionPending: (commit, ids) => {
+    const who = ids.map((i) => `P${i}`).join(', ');
+    return (
+      `Decision: ${commit ? 'COMMIT' : 'ABORT'} (already in the coordinator's log). ` +
+      `${who} ${ids.length === 1 ? "hasn't" : "haven't"} received it yet: still READY, uncertain and holding locks.`
+    );
+  },
   blocked:
     "<strong>2PC's BLOCKING problem</strong>: the participants voted YES and are READY, but the coordinator died before communicating the decision. They can't abort (maybe the decision was COMMIT) or commit (maybe it was ABORT) → they stay <strong>blocked holding their locks</strong> until the coordinator comes back. This is THE weakness of 2PC (3PC and consensus protocols exist because of it). Press \"Recover coordinator\".",
   protocol: 'the protocol',
@@ -182,6 +201,9 @@ const EN: typeof ES = {
     writeAbort: 'writes abort',
   },
   partUp: (n) => `P${n} revives.`,
+  partAsks: (n) =>
+    `P${n} revives with <code>prepared</code> in its log and no decision: it is <strong>UNCERTAIN</strong>, so it asks the coordinator what was decided.`,
+  answers: (n, d) => `The coordinator looks up the decision in its log and resends it to P${n}: <strong>${d}</strong>.`,
   partDown: (n) => `P${n} goes down: it won't reply to the PREPARE.`,
   begin: '<strong>Phase 1</strong>: the coordinator writes <code>begin</code> to its log and sends PREPARE to all 3.',
   timedOut: (who) => `Timeout: ${who} didn't vote. The coordinator counts it as <strong>NO</strong>.`,
@@ -226,6 +248,7 @@ const FLIGHT = 900;
 
 const KIND: Record<MsgType, string> = {
   PREPARE: 'req',
+  QUERY: 'req',
   'VOTE-YES': 'yes',
   ACK: 'yes',
   'VOTE-NO': 'no',
@@ -396,8 +419,12 @@ const KIND: Record<MsgType, string> = {
 
       @if (result(); as r) {
         <div class="result" [class.ok]="r === 'commit'">
-          {{ r === 'commit' ? t().globalCommit : t().globalAbort }}
-          {{ t().atomic }}
+          @if (pendingParts().length === 0) {
+            {{ r === 'commit' ? t().globalCommit : t().globalAbort }}
+            {{ t().atomic }}
+          } @else {
+            {{ t().decisionPending(r === 'commit', pendingParts()) }}
+          }
         </div>
       }
 
@@ -605,6 +632,8 @@ export class TwophaseDetail implements OnDestroy {
   readonly blocked = computed(
     () => !this.coordAlive() && this.parts().some((p) => p.alive && p.state === 'ready'),
   );
+  /** ya hay decisión pero estos participantes no la recibieron (mensaje en vuelo o perdido) */
+  readonly pendingParts = computed(() => this.parts().filter((p) => p.state === 'ready').map((p) => p.id));
 
   readonly phaseChip = computed<{ cls: string; text: string }>(() => {
     const t = this.t();
@@ -738,6 +767,14 @@ export class TwophaseDetail implements OnDestroy {
     this.note(id, p.alive ? 'up' : 'down', p.alive ? 'idle' : 'dead');
     if (!p.alive) this.closeBar(id);
     const alive = p.alive;
+    if (alive && p.state === 'ready') {
+      // recovery del participante: votó SÍ y no sabe la decisión → se la pregunta al coordinador
+      this.logEv((t) => t.partAsks(id));
+      this.hbars.update((bs) => [...bs, { node: id, t0: this.simT(), t1: null }]);
+      this.send(id, 0, 'QUERY');
+      if (!this.running()) this.toggleRun();
+      return;
+    }
     this.logEv((t) => (alive ? t.partUp(id) : t.partDown(id)));
   }
 
@@ -823,6 +860,14 @@ export class TwophaseDetail implements OnDestroy {
         if (Object.keys(this.votes).length === this.parts().length) this.decide();
       } else if (w.type === 'ACK') {
         this.acks++;
+      } else if (w.type === 'QUERY') {
+        // responde con lo que tenga escrito; si todavía no decidió, avisará al decidir
+        const d = this.coordLog().includes('commit') ? 'COMMIT' : this.coordLog().includes('abort') ? 'ABORT' : null;
+        if (d) {
+          const id = w.from;
+          this.logEv((t) => t.answers(id, d));
+          this.send(0, id, d);
+        }
       }
       return;
     }
@@ -846,10 +891,13 @@ export class TwophaseDetail implements OnDestroy {
         this.send(p.id, 0, 'VOTE-YES');
       }
     } else if (w.type === 'COMMIT') {
-      p.log.push('commit');
-      p.state = 'committed';
-      this.closeBar(p.id);
-      this.send(p.id, 0, 'ACK');
+      // un duplicado (respuesta a QUERY que se cruzó con el COMMIT original) no se aplica dos veces
+      if (p.state === 'ready') {
+        p.log.push('commit');
+        p.state = 'committed';
+        this.closeBar(p.id);
+        this.send(p.id, 0, 'ACK');
+      }
     } else if (w.type === 'ABORT') {
       if (p.state === 'ready') {
         p.log.push('rollback');
