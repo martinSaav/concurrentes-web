@@ -86,7 +86,7 @@ const ES = {
     `Quedó en <strong class="bad-t">${n}</strong> en vez de <strong class="ok-t">3</strong>: al dropear, el contador llega a 0 <strong>antes de tiempo</strong> y el dato se libera mientras alguien lo usa: <strong class="bad-t">use after free</strong>.`,
   idle: '<strong>Rc</strong> y <strong>Arc</strong> hacen lo mismo (compartir ownership contando referencias), pero <strong>Arc usa un contador atómico</strong>. Probá mover cada uno a otro hilo.',
   pickArc:
-    '<strong>Arc</strong>: el contador se actualiza con <strong>operaciones atómicas</strong>. Por eso implementa <code>Send</code> y <code>Sync</code>, y sí se puede compartir entre hilos (a costa de ser un poco más lento).',
+    '<strong>Arc</strong>: el contador se actualiza con <strong>operaciones atómicas</strong>. Por eso implementa <code>Send</code> y <code>Sync</code> (siempre que el dato <code>T</code> también lo haga), y sí se puede compartir entre hilos (a costa de ser un poco más lento).',
   pickRc: '<strong>Rc</strong>: contador NO atómico: más rápido, pero solo sirve <strong>dentro de un mismo hilo</strong>. Probá moverlo a otro hilo.',
   cloned: (kind: string, n: number) =>
     `<code>${kind}::clone(&amp;dato)</code> → el contador sube a <strong>${n}</strong>. Ojo: <strong>no se copia el dato</strong>, solo se crea otro puntero al mismo lugar del heap.`,
@@ -94,7 +94,7 @@ const ES = {
     'El contador llegó a <strong>0</strong> → se ejecuta el <code>Drop</code> y <strong>se libera la memoria</strong>. Ese es todo el mecanismo: el último en irse apaga la luz.',
   dropped: (n: number) => `<code>drop()</code> → el contador baja a <strong>${n}</strong>. El dato sigue vivo.`,
   noCompile:
-    '<strong>No compila.</strong> <code>Rc&lt;T&gt;</code> no implementa <code>Send</code>, así que el borrow checker <strong>impide</strong> moverlo a otro hilo.',
+    '<strong>No compila.</strong> <code>Rc&lt;T&gt;</code> no implementa <code>Send</code>, y <code>thread::spawn</code> exige que la closure sea <code>Send</code>: el compilador <strong>rechaza</strong> moverlo a otro hilo (error de trait bound, E0277).',
   moved: (n: number) =>
     `<code>Arc::clone(&amp;dato)</code> movido al hilo 2 con una closure <code>move</code>. Contador: <strong>${n}</strong>. Ahora <strong>dos hilos</strong> son dueños del mismo dato, y el contador atómico banca los clones/drops concurrentes.`,
   raceMsg:
@@ -128,7 +128,7 @@ const EN: typeof ES = {
     `It ended at <strong class="bad-t">${n}</strong> instead of <strong class="ok-t">3</strong>: when the references are dropped, the count reaches 0 <strong>too early</strong> and the data is freed while someone is still using it: <strong class="bad-t">use after free</strong>.`,
   idle: '<strong>Rc</strong> and <strong>Arc</strong> do the same thing (share ownership by counting references), but <strong>Arc uses an atomic counter</strong>. Try moving each one to another thread.',
   pickArc:
-    "<strong>Arc</strong>: the count is updated with <strong>atomic operations</strong>. That's why it implements <code>Send</code> and <code>Sync</code>, and can be shared between threads (at the cost of being a bit slower).",
+    "<strong>Arc</strong>: the count is updated with <strong>atomic operations</strong>. That's why it implements <code>Send</code> and <code>Sync</code> (as long as the data <code>T</code> does too), and can be shared between threads (at the cost of being a bit slower).",
   pickRc: '<strong>Rc</strong>: NON-atomic count: faster, but only usable <strong>within a single thread</strong>. Try moving it to another thread.',
   cloned: (kind, n) =>
     `<code>${kind}::clone(&amp;data)</code> → the count goes up to <strong>${n}</strong>. Careful: <strong>the data isn't copied</strong>, only another pointer to the same place on the heap is created.`,
@@ -136,7 +136,7 @@ const EN: typeof ES = {
     'The count reached <strong>0</strong> → <code>Drop</code> runs and <strong>the memory is freed</strong>. That is the whole mechanism: the last one out turns off the lights.',
   dropped: (n) => `<code>drop()</code> → the count goes down to <strong>${n}</strong>. The data is still alive.`,
   noCompile:
-    "<strong>It doesn't compile.</strong> <code>Rc&lt;T&gt;</code> doesn't implement <code>Send</code>, so the borrow checker <strong>prevents</strong> moving it to another thread.",
+    "<strong>It doesn't compile.</strong> <code>Rc&lt;T&gt;</code> doesn't implement <code>Send</code>, and <code>thread::spawn</code> requires the closure to be <code>Send</code>: the compiler <strong>rejects</strong> moving it to another thread (a trait-bound error, E0277).",
   moved: (n) =>
     `<code>Arc::clone(&amp;data)</code> moved to thread 2 with a <code>move</code> closure. Count: <strong>${n}</strong>. Now <strong>two threads</strong> own the same data, and the atomic counter handles the concurrent clones/drops.`,
   raceMsg:
