@@ -679,8 +679,49 @@ export const GLOSSARY = {
     },
     topic: { slug: 'sincro', title: 'Los otros clásicos' },
   },
+  'spurious-wakeup': {
+    es: {
+      term: 'Spurious wakeup (despertar espurio)',
+      match: ['spurious wakeup', 'despertar espurio', 'despertares espurios'],
+      def: 'Un hilo dormido en una condvar se despierta sin que nadie le haya hecho notify, o lo despiertan pero otro hilo ya consumió lo que esperaba. Por eso la condición se vuelve a chequear en un <code>while</code> y no en un <code>if</code>.',
+    },
+    en: {
+      term: 'Spurious wakeup',
+      match: ['spurious wakeup'],
+      def: 'A thread sleeping on a condvar wakes up without anyone calling notify, or is woken but another thread already took what it was waiting for. That is why the condition is checked again in a <code>while</code>, not an <code>if</code>.',
+    },
+    url: WIKI_EN + 'Spurious_wakeup',
+  },
 
   /* ---------------- mensajes y async ---------------- */
+  'tuple-space': {
+    es: {
+      term: 'Tuplespace (espacio de tuplas)',
+      match: ['tuplespace', 'tuple space', 'espacio de tuplas', 'espacios de tuplas'],
+      def: 'Una memoria compartida asociativa: los procesos dejan tuplas, como <code>("temp", 21)</code>, y otros las leen o las retiran buscando por contenido, por ejemplo "cualquier tupla que empiece con <code>"temp"</code>". Quien escribe no sabe quién va a leer: se comunican sin direccionarse.',
+    },
+    en: {
+      term: 'Tuple space',
+      match: ['tuplespace', 'tuple space'],
+      def: 'An associative shared memory: processes put tuples, like <code>("temp", 21)</code>, and others read or take them by matching on content, for example "any tuple that starts with <code>"temp"</code>". The writer doesn\'t know who will read: they communicate without addressing each other.',
+    },
+    url: WIKI_EN + 'Tuple_space',
+  },
+  linda: {
+    es: {
+      term: 'Linda',
+      match: ['Linda'],
+      def: 'Lenguaje de coordinación de Gelernter y Carriero (1985), el primer tuplespace. Agrega a un lenguaje común unas pocas operaciones: <code>out</code> deja una tupla, <code>in</code> la retira (bloqueándose hasta que haya una que matchee) y <code>rd</code> la lee sin sacarla.',
+    },
+    en: {
+      term: 'Linda',
+      match: ['Linda'],
+      def: 'A coordination language by Gelernter and Carriero (1985), the first tuple space. It adds a few operations to an ordinary language: <code>out</code> puts a tuple, <code>in</code> takes one out (blocking until one matches) and <code>rd</code> reads one without removing it.',
+    },
+    url: WIKI_EN + 'Linda_(coordination_language)',
+    /* en castellano "linda" es una palabra común */
+    sections: ['mensajes'],
+  },
   mailbox: {
     es: {
       term: 'Mailbox (buzón)',
