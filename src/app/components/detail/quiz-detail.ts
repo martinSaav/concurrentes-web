@@ -189,7 +189,7 @@ const QUESTIONS: Question[] = [
     sec: 'Fork-Join',
     q: 'En work stealing, ¿de qué extremo del deque roba un thread ocioso?',
     options: [
-      'Del principio (las tareas más viejas), mientras el dueño saca del final: así no se pisan.',
+      'Del principio (las tareas más viejas), mientras el dueño saca del final: así casi nunca se pisan.',
       'Del final, igual que el dueño, para quedarse con las tareas más nuevas.',
       'De cualquier posición elegida al azar.',
       'No roba: le pide al scheduler central que le asigne una.',

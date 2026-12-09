@@ -183,7 +183,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Fork-Join',
     q: 'In work stealing, which end of the deque does an idle thread steal from?',
     options: [
-      "The front (the oldest tasks), while the owner takes from the back: that way they don't get in each other's way.",
+      "The front (the oldest tasks), while the owner takes from the back: that way they rarely get in each other's way.",
       'The back, like the owner, to get the newest tasks.',
       'From any randomly chosen position.',
       "It doesn't steal: it asks the central scheduler to assign it one.",

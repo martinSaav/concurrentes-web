@@ -43,12 +43,12 @@ export const FORKJOIN: Section = {
 <li>When it needs work, it takes the next one <strong>from the back</strong> of its own queue.</li>
 <li>If its queue is empty, it steals a task <strong>from the front</strong> of another thread's queue (chosen at random).</li>
 </ul>
-<p><strong>Why steal from the front and not the back?</strong> Because the owner thread is taking tasks from the back: that way <strong>there is no conflict</strong>: one takes from the front and the other from the back.</p>
+<p><strong>Why steal from the front and not the back?</strong> Because the owner thread is taking tasks from the back: one takes from the front and the other from the back, so they <strong>almost never collide</strong>. They only compete when a single element is left, and that case is settled with an atomic operation (a compare-and-swap).</p>
 <p><strong>Why one deque per thread and not a single shared queue?</strong> With a single queue, every thread would compete for access: each one wanting to add or take a task would have to wait its turn, increasing the time needed and the <strong>need for synchronization</strong> (the queue would have to be locked). With one deque per thread, workers <strong>only communicate when they need to</strong> → less synchronization, less complexity, better performance.</p>
 <p>Two more arguments in favour of work stealing:</p>
 <ul>
 <li><strong>Cache locality</strong>: each thread keeps working on the subtasks it created itself, taking them from the back of its deque (LIFO). They are the most recent and their data is still in that core's cache. With a single queue, each subtask can end up on any core and its data has to be fetched from memory again.</li>
-<li><strong>Steal rarely, steal big</strong>: in divide &amp; conquer, the tasks at the <strong>front</strong> of the deque are the oldest, which are the <strong>biggest</strong> (not split yet). The thief takes a large chunk of work that it will split in its own deque, and won't need to steal again for a good while. Steals, the only operation that needs synchronization, are rare.</li>
+<li><strong>Steal rarely, steal big</strong>: in divide &amp; conquer, the tasks at the <strong>front</strong> of the deque are the oldest, which are the <strong>biggest</strong> (not split yet). The thief takes a large chunk of work that it will split in its own deque, and won't need to steal again for a good while. Steals, which along with that last-element case are the only thing that needs synchronization, are rare.</li>
 </ul>
 <p>Also, with <strong>static partitioning</strong> (splitting the work into N fixed parts up front), if one part turns out heavier, the other threads sit idle. Work stealing balances <strong>dynamically</strong>: whoever finishes first helps the one lagging behind.</p>`,
     },

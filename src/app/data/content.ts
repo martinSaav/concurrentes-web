@@ -221,12 +221,12 @@ let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
 <li>Cuando necesita trabajo, toma la siguiente <strong>del final</strong> de su propia cola.</li>
 <li>Si su cola está vacía, roba una tarea <strong>del principio</strong> de la cola de otro thread (elegido al azar).</li>
 </ul>
-<p><strong>¿Por qué se roba del principio y no del final?</strong> Porque el thread dueño está sacando tareas del final: así <strong>no hay conflicto</strong>: uno saca por delante y el otro por atrás.</p>
+<p><strong>¿Por qué se roba del principio y no del final?</strong> Porque el thread dueño está sacando tareas del final: uno saca por delante y el otro por atrás, así que <strong>casi nunca se pisan</strong>. Solo compiten cuando queda un único elemento, y ese caso se resuelve con una operación atómica (un compare-and-swap).</p>
 <p><strong>¿Por qué un deque por thread y no una única cola compartida?</strong> Con una cola única, todos los threads competirían por el acceso: cada uno que quisiera agregar o tomar una tarea tendría que esperar su turno, aumentando el tiempo necesario y la <strong>necesidad de sincronización</strong> (habría que lockear la cola). Con un deque por thread, los workers <strong>solo se comunican cuando lo necesitan</strong> → menos sincronización, menos complejidad, mejor rendimiento.</p>
 <p>Hay dos argumentos más a favor del work stealing:</p>
 <ul>
 <li><strong>Localidad de caché</strong>: cada thread sigue trabajando sobre las subtareas que él mismo creó, tomándolas del final de su deque (LIFO). Son las más recientes y sus datos todavía están en la caché de ese núcleo. Con una cola única, cada subtarea puede terminar en cualquier núcleo y hay que volver a traer sus datos de memoria.</li>
-<li><strong>Se roba poco y se roba grande</strong>: en divide &amp; conquer, las tareas del <strong>principio</strong> del deque son las más viejas, que son las más <strong>grandes</strong> (todavía no se partieron). El ladrón se lleva un pedazo grande de trabajo que va a partir en su propio deque, y por un buen rato no necesita robar de nuevo. Los robos, que son la única operación que necesita sincronización, son raros.</li>
+<li><strong>Se roba poco y se roba grande</strong>: en divide &amp; conquer, las tareas del <strong>principio</strong> del deque son las más viejas, que son las más <strong>grandes</strong> (todavía no se partieron). El ladrón se lleva un pedazo grande de trabajo que va a partir en su propio deque, y por un buen rato no necesita robar de nuevo. Los robos, que junto con ese caso del último elemento son lo único que necesita sincronización, son raros.</li>
 </ul>
 <p>Además, con <strong>reparto estático</strong> (dividir el trabajo en N partes fijas al principio) si una parte resulta más pesada, los demás threads quedan ociosos. Work stealing balancea <strong>dinámicamente</strong>: el que termina antes ayuda al que va atrasado.</p>`,
       },
