@@ -13,7 +13,7 @@ const ES = {
     'elección de líder y two-phase commit.',
   all: 'Todas las secciones',
   topics: (n: number) => `${n} tema${n === 1 ? '' : 's'}`,
-  anims: (n: number) => `${n} animación${n > 1 ? 'es' : ''}`,
+  anims: (n: number) => `${n} ${n === 1 ? 'animación' : 'animaciones'}`,
 };
 const EN: typeof ES = {
   tag: 'Concurrent Programming Techniques · FIUBA · Interactive summary',
@@ -25,7 +25,7 @@ const EN: typeof ES = {
     'leader election and two-phase commit.',
   all: 'All sections',
   topics: (n: number) => `${n} topic${n === 1 ? '' : 's'}`,
-  anims: (n: number) => `${n} animation${n > 1 ? 's' : ''}`,
+  anims: (n: number) => `${n} animation${n === 1 ? '' : 's'}`,
 };
 
 @Component({

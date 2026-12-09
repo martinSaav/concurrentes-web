@@ -36,7 +36,7 @@ else
 <p><strong>Invariants</strong> (conditions that must hold <em>always</em>; they are used to prove that an invalid state is never reached):</p>
 <ul>
 <li><span class="formula">S.V ≥ 0</span>: there can never be a negative number of resources.</li>
-<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: the current number of resources equals the initial amount (k), plus the signals performed, minus the waits.</li>
+<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: the current number of resources equals the initial amount (k), plus the signals performed, minus the <strong>completed</strong> waits (a wait that blocks doesn't decrement V).</li>
 </ul>
 <ul>
 <li>A <strong>binary semaphore</strong> is one whose V can only be 0 or 1, usually initialized to 1 (≈ a mutex, but with no owner: anyone can signal; more flexible and more dangerous). A signal when V = 1 is an error. Careful: a general semaphore initialized to 1 is <strong>not</strong> binary: one extra signal takes it to 2 and lets two processes in at once.</li>

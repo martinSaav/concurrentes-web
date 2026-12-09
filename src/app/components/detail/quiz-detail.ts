@@ -189,7 +189,7 @@ const QUESTIONS: Question[] = [
     sec: 'Fork-Join',
     q: 'En work stealing, ¿de qué extremo del deque roba un thread ocioso?',
     options: [
-      'Del principio (las tareas más viejas), mientras el dueño saca del final: así no se pisan.',
+      'Del principio (las tareas más viejas), mientras el dueño saca del final: así casi nunca se pisan.',
       'Del final, igual que el dueño, para quedarse con las tareas más nuevas.',
       'De cualquier posición elegida al azar.',
       'No roba: le pide al scheduler central que le asigne una.',
@@ -1317,7 +1317,7 @@ const QUESTIONS: Question[] = [
     sec: 'Distribuidos',
     q: 'En Ricart-Agrawala, dos procesos quieren entrar a la sección crítica a la vez. ¿Quién entra primero?',
     options: [
-      'El de menor timestamp: el otro le responde OK y encola su propio pedido.',
+      'El de menor timestamp: el otro le responde OK y espera; el ganador encola el pedido del otro y le responde al salir.',
       'El de mayor id.',
       'El que tiene el token.',
       'El que le pregunta al coordinador primero.',

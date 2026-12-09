@@ -104,7 +104,7 @@ const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const ES = {
   ...COMMON_ES,
   title: 'Work stealing: cómo se reparten las tareas',
-  captionPer: 'El dueño saca del <strong>fondo</strong> de su deque; el ladrón roba del <strong>tope</strong>. Nunca se pisan.',
+  captionPer: 'El dueño saca del <strong>fondo</strong> de su deque; el ladrón roba del <strong>tope</strong>. Casi nunca se pisan: solo compiten por el último elemento.',
   captionShared: 'Una sola cola protegida por un <strong>lock</strong>: para tomar una tarea hay que esperar turno.',
   whereTasks: 'Dónde viven las tareas',
   perWorker: 'Deque por worker',
@@ -138,7 +138,7 @@ const ES = {
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'Work stealing: how tasks get shared out',
-  captionPer: 'The owner takes from the <strong>bottom</strong> of its deque; the thief steals from the <strong>top</strong>. They never collide.',
+  captionPer: 'The owner takes from the <strong>bottom</strong> of its deque; the thief steals from the <strong>top</strong>. They almost never collide: they only compete for the last element.',
   captionShared: 'A single queue guarded by a <strong>lock</strong>: taking a task means waiting your turn.',
   whereTasks: 'Where tasks live',
   perWorker: 'Deque per worker',

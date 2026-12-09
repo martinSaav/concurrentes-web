@@ -221,12 +221,12 @@ let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
 <li>Cuando necesita trabajo, toma la siguiente <strong>del final</strong> de su propia cola.</li>
 <li>Si su cola está vacía, roba una tarea <strong>del principio</strong> de la cola de otro thread (elegido al azar).</li>
 </ul>
-<p><strong>¿Por qué se roba del principio y no del final?</strong> Porque el thread dueño está sacando tareas del final: así <strong>no hay conflicto</strong>: uno saca por delante y el otro por atrás.</p>
+<p><strong>¿Por qué se roba del principio y no del final?</strong> Porque el thread dueño está sacando tareas del final: uno saca por delante y el otro por atrás, así que <strong>casi nunca se pisan</strong>. Solo compiten cuando queda un único elemento, y ese caso se resuelve con una operación atómica (un compare-and-swap).</p>
 <p><strong>¿Por qué un deque por thread y no una única cola compartida?</strong> Con una cola única, todos los threads competirían por el acceso: cada uno que quisiera agregar o tomar una tarea tendría que esperar su turno, aumentando el tiempo necesario y la <strong>necesidad de sincronización</strong> (habría que lockear la cola). Con un deque por thread, los workers <strong>solo se comunican cuando lo necesitan</strong> → menos sincronización, menos complejidad, mejor rendimiento.</p>
 <p>Hay dos argumentos más a favor del work stealing:</p>
 <ul>
 <li><strong>Localidad de caché</strong>: cada thread sigue trabajando sobre las subtareas que él mismo creó, tomándolas del final de su deque (LIFO). Son las más recientes y sus datos todavía están en la caché de ese núcleo. Con una cola única, cada subtarea puede terminar en cualquier núcleo y hay que volver a traer sus datos de memoria.</li>
-<li><strong>Se roba poco y se roba grande</strong>: en divide &amp; conquer, las tareas del <strong>principio</strong> del deque son las más viejas, que son las más <strong>grandes</strong> (todavía no se partieron). El ladrón se lleva un pedazo grande de trabajo que va a partir en su propio deque, y por un buen rato no necesita robar de nuevo. Los robos, que son la única operación que necesita sincronización, son raros.</li>
+<li><strong>Se roba poco y se roba grande</strong>: en divide &amp; conquer, las tareas del <strong>principio</strong> del deque son las más viejas, que son las más <strong>grandes</strong> (todavía no se partieron). El ladrón se lleva un pedazo grande de trabajo que va a partir en su propio deque, y por un buen rato no necesita robar de nuevo. Los robos, que junto con ese caso del último elemento son lo único que necesita sincronización, son raros.</li>
 </ul>
 <p>Además, con <strong>reparto estático</strong> (dividir el trabajo en N partes fijas al principio) si una parte resulta más pesada, los demás threads quedan ociosos. Work stealing balancea <strong>dinámicamente</strong>: el que termina antes ayuda al que va atrasado.</p>`,
       },
@@ -479,7 +479,7 @@ else
 <p><strong>Invariantes</strong> (condiciones que deben cumplirse <em>siempre</em>; sirven para probar que nunca se llega a un estado inválido):</p>
 <ul>
 <li><span class="formula">S.V ≥ 0</span>: nunca puede haber un número negativo de recursos.</li>
-<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los bloqueos.</li>
+<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los wait <strong>completados</strong> (un wait que se bloquea no decrementa V).</li>
 </ul>
 <ul>
 <li>Un <strong>semáforo binario</strong> es uno cuyo V solo puede valer 0 o 1, y se suele inicializar en 1 (≈ mutex, pero sin dueño: cualquiera puede hacer signal; más flexible y más peligroso). Hacer signal con V = 1 es un error. Ojo: un semáforo general inicializado en 1 <strong>no</strong> es binario: un signal de más lo lleva a 2 y deja pasar a dos procesos a la vez.</li>
@@ -857,7 +857,7 @@ let received = rx.recv().unwrap();</span>
 <li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin: cerrar el canal es el "join" natural).</li>
 <li>Variante acotada: <code>sync_channel(N)</code>: si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
 </ul>
-<span class="tip">Los <strong>filósofos con canales</strong>: se define un canal de booleanos de 5 elementos (los tenedores). El filósofo saca del canal i e i+1 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code>. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
+<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
       },
       {
         title: 'Remote Procedure Calls (RPC)',

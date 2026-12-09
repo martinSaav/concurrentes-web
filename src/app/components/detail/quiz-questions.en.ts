@@ -183,7 +183,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Fork-Join',
     q: 'In work stealing, which end of the deque does an idle thread steal from?',
     options: [
-      "The front (the oldest tasks), while the owner takes from the back: that way they don't get in each other's way.",
+      "The front (the oldest tasks), while the owner takes from the back: that way they rarely get in each other's way.",
       'The back, like the owner, to get the newest tasks.',
       'From any randomly chosen position.',
       "It doesn't steal: it asks the central scheduler to assign it one.",
@@ -1311,7 +1311,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Distribuidos',
     q: 'In Ricart-Agrawala, two processes want to enter the critical section at the same time. Who goes first?',
     options: [
-      'The one with the lower timestamp: the other replies OK and queues its own request.',
+      "The one with the lower timestamp: the other replies OK and waits; the winner queues the other's request and replies when it leaves.",
       'The one with the higher id.',
       'The one holding the token.',
       'The one that asks the coordinator first.',

@@ -48,7 +48,7 @@ interface SeqRow {
 const ES = {
   ...COMMON_ES,
   title: 'Ricart-Agrawala: pedir permiso a todos',
-  caption: 'Sin coordinador: entrás cuando los n − 1 restantes te dieron OK. Empates: gana el timestamp menor.',
+  caption: 'Sin coordinador: entrás cuando los n − 1 restantes te dieron OK. Si dos quieren entrar, gana el timestamp menor (y si empatan, el id menor).',
   scenario: 'Escenario',
   normal: 'Normal',
   p1Down: 'P1 caído',
@@ -82,7 +82,7 @@ const ES = {
     '<strong>Regla 1</strong>: P1 no está en la sección crítica y no quiere entrar → le responde <strong>OK</strong> a los dos. A P1 no le importa quién gane.',
     '<strong>Regla 3</strong>: los dos quieren entrar, así que comparan timestamps. <strong>Gana el menor</strong>: 8 &lt; 12. P2 pierde y le manda OK a P0. P0 gana: <strong>no le responde</strong> a P2 y lo <strong>encola</strong>.',
     'P0 juntó los <strong>2 OKs</strong> (n − 1) → <strong>entra a la sección crítica</strong>. P2 tiene solo 1 y sigue esperando. Exclusión mutua garantizada: P2 no puede tener los dos OKs mientras P0 retenga el suyo.',
-    '<strong>Regla 2</strong> en acción: al salir de la sección crítica, P0 le manda OK a <strong>todos los que había encolado</strong>. Ahora P2 completa sus 2 OKs.',
+    '<strong>Al salir</strong> de la sección crítica, P0 le responde OK a <strong>todos los pedidos que había encolado</strong> (el de P2 lo encoló por la regla 3). Ahora P2 completa sus 2 OKs.',
     'P2 entra a la sección crítica. Cada acceso costó <strong>2(n − 1) = 4 mensajes</strong> (n − 1 pedidos + n − 1 OKs), sin líder y <strong>sin starvation</strong>: el timestamp más viejo siempre termina ganando.',
   ],
   failedSteps: [
@@ -96,7 +96,7 @@ const ES = {
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'Ricart-Agrawala: ask everyone for permission',
-  caption: 'No coordinator: you go in once the other n − 1 have given you OK. Ties: the lower timestamp wins.',
+  caption: 'No coordinator: you go in once the other n − 1 have given you OK. If two want in, the lower timestamp wins (and on a tie, the lower id).',
   scenario: 'Scenario',
   normal: 'Normal',
   p1Down: 'P1 down',
@@ -130,7 +130,7 @@ const EN: typeof ES = {
     "<strong>Rule 1</strong>: P1 isn't in the critical section and doesn't want in → it replies <strong>OK</strong> to both. P1 doesn't care who wins.",
     "<strong>Rule 3</strong>: both want in, so they compare timestamps. <strong>The lower one wins</strong>: 8 &lt; 12. P2 loses and sends OK to P0. P0 wins: it <strong>doesn't reply</strong> to P2 and <strong>queues</strong> it.",
     "P0 has collected <strong>2 OKs</strong> (n − 1) → it <strong>enters the critical section</strong>. P2 has only 1 and keeps waiting. Mutual exclusion guaranteed: P2 can't have both OKs while P0 holds back its own.",
-    '<strong>Rule 2</strong> in action: on leaving the critical section, P0 sends OK to <strong>everyone it had queued</strong>. Now P2 completes its 2 OKs.',
+    '<strong>On leaving</strong> the critical section, P0 replies OK to <strong>every request it had queued</strong> (it queued P2\'s under rule 3). Now P2 completes its 2 OKs.',
     'P2 enters the critical section. Each access cost <strong>2(n − 1) = 4 messages</strong> (n − 1 requests + n − 1 OKs), with no leader and <strong>no starvation</strong>: the oldest timestamp always ends up winning.',
   ],
   failedSteps: [
