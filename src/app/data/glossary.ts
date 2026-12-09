@@ -566,12 +566,12 @@ export const GLOSSARY = {
     es: {
       term: 'Semáforo',
       match: ['semáforo'],
-      def: 'Un contador entero no negativo con dos operaciones atómicas: <em>wait</em> (si es 0 se bloquea; si no, lo decrementa) y <em>signal</em> (lo incrementa y despierta a alguien). Con valor inicial 1 sirve de lock.',
+      def: 'Un contador entero no negativo con dos operaciones atómicas: <em>wait</em> (si es 0 se bloquea; si no, lo decrementa) y <em>signal</em> (si hay procesos bloqueados despierta a uno; si no, lo incrementa). Con valor inicial 1 sirve de lock.',
     },
     en: {
       term: 'Semaphore',
       match: ['semaphore'],
-      def: 'A non-negative integer counter with two atomic operations: <em>wait</em> (blocks if it is 0, otherwise decrements it) and <em>signal</em> (increments it and wakes someone up). Initialised to 1, it works as a lock.',
+      def: 'A non-negative integer counter with two atomic operations: <em>wait</em> (blocks if it is 0, otherwise decrements it) and <em>signal</em> (wakes one blocked process if there is any; otherwise increments it). Initialised to 1, it works as a lock.',
     },
     topic: { slug: 'sincro', title: 'Semáforos: definición formal' },
   },
@@ -656,15 +656,15 @@ export const GLOSSARY = {
   banker: {
     es: {
       term: 'Algoritmo del banquero',
-      match: ['banquero'],
+      match: ['algoritmo del banquero'],
       def: 'Evita el deadlock concediendo un pedido de recursos solo si después sigue existiendo un orden en que todos los procesos pueden terminar (un estado seguro). Exige saber de antemano cuánto va a pedir cada uno como máximo.',
     },
     en: {
       term: "Banker's algorithm",
-      match: ["banker's algorithm", 'banker'],
+      match: ["banker's algorithm"],
       def: 'Avoids deadlock by granting a resource request only if, afterwards, there is still an order in which every process can finish (a safe state). It requires knowing up front the most each one will ask for.',
     },
-    topic: { slug: 'sincro', title: 'Los otros clásicos' },
+    url: WIKI_EN + 'Banker%27s_algorithm',
   },
   barber: {
     es: {

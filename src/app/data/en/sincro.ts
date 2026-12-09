@@ -110,7 +110,7 @@ else
 <tr><th>Lock</th><th>Binary semaphore (mutex)</th></tr>
 <tr><td>Only the thread holding the lock can release it</td><td><strong>Any</strong> thread can release resources and wake a blocked one</td></tr>
 <tr><td>Threads use lock and unlock to take and release the resource: only they can do it</td><td>wait and signal can be done by <strong>two different processes</strong>: it's a more flexible tool</td></tr>
-<tr><td>The interested thread <strong>keeps asking</strong> whether the lock was released</td><td>The interested thread is <strong>notified</strong> that the resource was released, by waking it up</td></tr>
+<tr><td>It depends on the implementation: a <em>spinlock</em> <strong>keeps asking</strong> whether it was released; a blocking lock (like <code>std::sync::Mutex</code>) puts the thread to sleep and the unlock wakes it up</td><td>The interested thread is <strong>notified</strong> that the resource was released, by waking it up</td></tr>
 </table></div>
 <span class="tip">That flexibility is exactly what makes the semaphore dangerous: since anyone can signal, it's easy to unbalance the waits and signals and break the invariant without the compiler saying a word.</span>`,
     },
@@ -192,7 +192,7 @@ while !*started {
 <li><strong>Semaphore</strong>: when you need to <strong>count identical resources</strong> (a pool of N connections, a parking lot with N spots) or send a <strong>simple signal</strong> from one process to another (one signals, the other waits). A counter is enough there and a monitor is overkill.</li>
 </ul>
 <span class="warn">Why <code>while</code> and not <code>if</code>: with the semantics in the table, the awakened process waits for the signaller to leave the monitor. In that gap another process can get in and fill the buffer again, so the <strong>condition must be re-checked</strong> after waking up. It's the same rule as Rust's condvars.</span>
-<span class="tip">The big advantage: if you <strong>forget to signal(S)</strong> on a semaphore, you can deadlock. With monitors that doesn't happen, because the object itself takes care of synchronizing, not you.</span>`,
+<span class="tip">The big advantage: with a semaphore, if you <strong>forget the signal(S)</strong> that closes a critical section, everyone else stays blocked forever. With a monitor, <strong>mutual exclusion is automatic</strong>: entering and leaving a procedure takes and releases the lock, so you can't forget it. Careful: condition synchronization is still manual; if a <code>signalC</code> is missing, whoever waits on that condition stays blocked all the same.</span>`,
     },
     {
       title: 'Barriers: everyone waits for everyone',
@@ -204,7 +204,7 @@ let wait_result = barrier.wait();    // blocks until everyone arrives
 if wait_result.is_leader() {
     // this thread is the group's "leader"
 }</span>
-<p><code>wait()</code> returns a <code>BarrierWaitResult</code> whose <code>is_leader()</code> returns <strong>true for exactly one thread</strong>: the <strong>last one to reach</strong> the barrier. The rest get false. It's useful for doing a one-off job between phases (for example, consolidating results).</p>
+<p><code>wait()</code> returns a <code>BarrierWaitResult</code> whose <code>is_leader()</code> returns <strong>true for exactly one thread</strong> per round. The docs say that thread is <strong>arbitrary</strong>; the current implementation picks the last one to reach the barrier, but you shouldn't rely on that. The rest get false. It's useful for doing a one-off job between phases (for example, consolidating results).</p>
 <p>Typical use: algorithms in <strong>phases/iterations</strong>: step-by-step simulations, phased parallel algorithms (block matrix multiplication), game engines where tasks (rendering, physics, AI) synchronize per frame. It's the "join" of fork-join, but <strong>reusable</strong> without killing the threads.</p>`,
     },
     {

@@ -585,15 +585,15 @@ export const QUESTIONS_EN: Question[] = [
   },
   {
     sec: 'Sincronización',
-    q: 'In a Rust Barrier, who gets is_leader() == true?',
+    q: 'In a Rust Barrier, how many threads get is_leader() == true in each round?',
     options: [
-      'A single thread per round: the last one to reach the barrier.',
-      'The first thread to arrive.',
+      'Exactly one, chosen arbitrarily.',
+      'None: only the thread that created the barrier can be the leader.',
       'Every thread.',
-      'The thread that created the barrier.',
+      'Only one over the whole life of the barrier: the one from the first round.',
     ],
     correct: 0,
-    explain: "It's useful for doing a one-off job between phases, like consolidating results. Rust barriers reset themselves for the next round.",
+    explain: "The Barrier::wait docs guarantee a single leader per round but don't say which (the current implementation picks the last to arrive; don't rely on it). It's useful for doing a one-off job between phases, like consolidating results. Rust barriers reset themselves for the next round.",
   },
   {
     sec: 'Sincronización',
@@ -789,7 +789,7 @@ export const QUESTIONS_EN: Question[] = [
       'To connect two transitions directly.',
     ],
     correct: 0,
-    explain: "It's needed for readers-writer: the writer only gets in if there are no readers. The inhibitor arc doesn't consume tokens, and it gives nets Turing power.",
+    explain: "It's needed for readers-writer when the number of readers is unbounded: the writer only gets in if there are no readers. With at most k readers an ordinary net is enough (the writer takes k tokens at once, with an arc of weight k). The inhibitor arc doesn't consume tokens, and it gives nets Turing power.",
   },
   {
     sec: 'Petri',

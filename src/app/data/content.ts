@@ -246,7 +246,7 @@ let s = ['a','b','c','d','e'].par_iter()
     .reduce(|| String::new(),
             |mut a: String, b: String| { a.push_str(&amp;b); a });</span>
 <ul>
-<li><code>par_iter()</code> crea un iterador paralelo: la biblioteca maneja los threads y distribuye el trabajo (una tarea por elemento del vector).</li>
+<li><code>par_iter()</code> crea un iterador paralelo: la biblioteca maneja los threads y distribuye el trabajo: parte el vector en pedazos (no crea una tarea por elemento) y los reparte entre los threads con work stealing.</li>
 <li><code>reduce()</code> y <code>reduce_with()</code> combinan los resultados.</li>
 </ul>
 <p><strong>MapReduce</strong> es el modelo de programación para procesar grandes volúmenes de datos con esta idea: divide el trabajo en dos partes (<strong>mapear</strong> los datos y luego <strong>reducirlos</strong>) y lo hace en paralelo usando muchas computadoras.</p>
@@ -257,7 +257,7 @@ let s = ['a','b','c','d','e'].par_iter()
         widget: 'simd-detail',
         html: `
 <p>Fork-join tiene un piso de costo: <strong>lanzar incluso una task cuesta</strong> cómputo y accesos a memoria (se pierde localidad), y los cores de la CPU son pocos. Cuando el problema es <strong>un cómputo simple sobre un conjunto enorme de datos</strong> (procesar sonido, imágenes o video, entrenar redes neuronales) y <strong>cada dato es independiente</strong>, hay una herramienta más fina: la vectorización.</p>
-<p>Cuando la ley de Moore "se detuvo", el aumento de transistores dejó de traducirse en más velocidad. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
+<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
 <ul>
 <li>Cada variable (registro) es un <strong>vector de tamaño fijo</strong>, generalmente de 128 a 512 bits.</li>
 <li>Se divide en <strong>N lanes</strong> (carriles) según el tamaño de los datos. Un registro de 512 bits aloja 16 enteros de 32 bits, o bien 8 flotantes de 64.</li>
@@ -289,7 +289,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <p><strong>Modelo de programación: jerarquía de hilos.</strong></p>
 <ul>
 <li>El programa se divide en un <strong>grid</strong> de <strong>workgroups</strong> independientes, cada uno con N <strong>threads</strong> (en CUDA: <em>blocks</em> y <em>threads</em>).</li>
-<li>Cada workgroup se ejecuta en paralelo sobre un mismo espacio de memoria compartida, de forma equivalente a un lane SIMD: se puede pensar que <strong>todos sus threads comparten el program counter</strong>.</li>
+<li>Los threads de un workgroup comparten un mismo espacio de memoria compartida. Cada <strong>thread</strong> equivale a un <em>lane</em> SIMD: el hardware los ejecuta en grupos fijos (el <em>warp</em> del punto siguiente) que <strong>comparten el program counter</strong> y avanzan en lockstep. Un workgroup grande tiene varios de esos grupos, y cada uno puede estar en una instrucción distinta.</li>
 <li>La performance es óptima cuando la cantidad de threads de un workgroup es <strong>múltiplo de 32</strong>, porque las implementaciones definen operaciones con esa cantidad de lanes ("<em>warp</em>" en CUDA, "<em>SIMD-group</em>" en Metal).</li>
 <li>Cada thread sabe qué dato le toca por sus índices: <code>workgroup_id</code>, <code>local_invocation_id</code> y <code>global_invocation_id = workgroup_id × tamaño + local</code>. Es lo que imprime <code>threadindexing.rs</code>.</li>
 </ul>
@@ -301,7 +301,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | gray &lt;&lt; 8 | gray &lt;&lt; 16;
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
 }</span>
 <p><strong>El típico programa</strong> (host = CPU, device = GPU):</p>
 <ol>
@@ -383,7 +383,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li><strong>Lock de escritura</strong> (exclusive): solo puede haber uno accediendo a la sección crítica.</li>
 </ul>
 <p><strong>En UNIX</strong> los locks se ponen sobre <strong>archivos</strong> (<code>flock</code>, <code>fcntl</code>) y se los conoce como <em>shared locks</em> (lectura) y <em>exclusive locks</em> (escritura). Para tomar uno de lectura hay que esperar a que no haya ninguno de escritura; para tomar uno de escritura hay que esperar a que no haya ninguno de ningún tipo. Son <strong>advisory</strong> (consultivos): el SO no impide que un proceso lea o escriba el archivo sin pedir el lock, así que solo funcionan si <strong>todos los procesos respetan el protocolo</strong>.</p>
-<p><strong>En Rust</strong> los locks están en <code>std::sync</code>: <code>Mutex</code> (exclusión mutua), <code>RwLock</code> (sus dos modos, <code>read</code> y <code>write</code>, son los shared y exclusive locks) y <code>OnceLock</code> (inicializar un valor una sola vez desde varios hilos). Todos devuelven una guarda que libera el lock por <strong>RAII</strong>. A diferencia de UNIX, no son consultivos: el dato vive <em>adentro</em> del lock y el compilador no te deja tocarlo sin tomarlo.</p>`,
+<p><strong>En Rust</strong> los locks están en <code>std::sync</code>: <code>Mutex</code> (exclusión mutua), <code>RwLock</code> (sus dos modos, <code>read</code> y <code>write</code>, son los shared y exclusive locks) y <code>OnceLock</code> (inicializar un valor una sola vez desde varios hilos). <code>Mutex</code> y <code>RwLock</code> devuelven una guarda que libera el lock por <strong>RAII</strong>; <code>OnceLock</code> no tiene guarda: <code>get_or_init</code> devuelve directamente una referencia <code>&amp;T</code> al valor ya inicializado, y no hay nada que liberar. A diferencia de UNIX, no son consultivos: el dato vive <em>adentro</em> del lock y el compilador no te deja tocarlo sin tomarlo.</p>`,
       },
       {
         title: 'Mutex y Arc: compartir estado de forma segura',
@@ -411,7 +411,7 @@ for _ in 0..N {
 <p>En Rust cada valor tiene <strong>un solo dueño</strong>. Para que varios lo compartan existen los punteros con <strong>conteo de referencias</strong>: cada <code>clone()</code> sube el contador, cada <code>drop()</code> lo baja, y cuando llega a <strong>0</strong> se libera la memoria.</p>
 <ul>
 <li><strong><code>Rc&lt;T&gt;</code></strong> (reference counted): contador <strong>NO atómico</strong> → más rápido, pero solo válido <strong>dentro de un mismo hilo</strong>. <strong>No implementa <code>Send</code></strong>.</li>
-<li><strong><code>Arc&lt;T&gt;</code></strong> (atomically reference counted): el contador se actualiza con <strong>operaciones atómicas</strong> → se puede compartir entre hilos. Es <code>Send</code> + <code>Sync</code>.</li>
+<li><strong><code>Arc&lt;T&gt;</code></strong> (atomically reference counted): el contador se actualiza con <strong>operaciones atómicas</strong> → se puede compartir entre hilos. Es <code>Send</code> + <code>Sync</code> <strong>si <code>T</code> lo es</strong>: <code>Arc&lt;RefCell&lt;i32&gt;&gt;</code>, por ejemplo, no se puede mandar a otro hilo.</li>
 </ul>
 <p>El motivo de fondo es exactamente la race condition del contador: <code>contador += 1</code> son tres instrucciones (load / add / store), y si dos hilos las entrelazan <strong>se pierde un incremento</strong>. Un contador que quedó bajo significa liberar la memoria <strong>mientras alguien todavía la usa</strong> → <em>use after free</em>.</p>
 <span class="warn">Ojo con la confusión típica: <code>Arc&lt;T&gt;</code> hace seguro <strong>compartir el puntero</strong>, NO mutar el dato. Para mutar hace falta además exclusión: por eso el combo es <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>: Arc para compartir, Mutex para mutar.</span>`,
@@ -553,7 +553,7 @@ else
 <tr><th>Lock</th><th>Semáforo binario (mutex)</th></tr>
 <tr><td>Solo el thread que tiene el lock puede liberarlo</td><td><strong>Cualquier</strong> thread libera recursos y despierta a un bloqueado</td></tr>
 <tr><td>Los threads utilizan los métodos lock y unlock para tomar y liberar el recurso: deben hacerlo ellos únicamente</td><td>El wait y el signal los pueden realizar <strong>dos procesos distintos</strong>: es una herramienta más flexible</td></tr>
-<tr><td>El thread interesado <strong>está preguntando</strong> si se liberó el lock</td><td>Se <strong>notifica</strong> al thread interesado que se liberó el recurso, despertándolo</td></tr>
+<tr><td>Depende de la implementación: un <em>spinlock</em> <strong>sigue preguntando</strong> si se liberó; un lock bloqueante (como <code>std::sync::Mutex</code>) duerme al thread y el unlock lo despierta</td><td>Se <strong>notifica</strong> al thread interesado que se liberó el recurso, despertándolo</td></tr>
 </table></div>
 <span class="tip">Esa flexibilidad del semáforo es justamente lo que lo hace peligroso: como cualquiera puede hacer signal, es fácil desbalancear los wait/signal y romper el invariante sin que el compilador diga nada.</span>`,
       },
@@ -635,7 +635,7 @@ while !*started {
 <li><strong>Semáforo</strong>: cuando hay que <strong>contar recursos idénticos</strong> (un pool de N conexiones, un estacionamiento con N lugares) o mandar una <strong>señal simple</strong> de un proceso a otro (uno hace signal y el otro wait). Ahí un contador alcanza y el monitor es más de lo necesario.</li>
 </ul>
 <span class="warn">Por qué <code>while</code> y no <code>if</code>: con la semántica de la tabla, el proceso despertado espera a que el señalizador salga del monitor. En ese hueco otro proceso puede entrar y volver a llenar el buffer, así que hay que <strong>re-chequear la condición</strong> al despertar. Es la misma regla que las condvars de Rust.</span>
-<span class="tip">La gran ventaja: si en un semáforo te <strong>olvidás de hacer signal(S)</strong>, podés entrar en deadlock. Con monitores eso no ocurre, porque el objeto mismo se encarga de sincronizar; vos no te encargás.</span>`,
+<span class="tip">La gran ventaja: con un semáforo, si te <strong>olvidás del signal(S)</strong> que cierra una sección crítica, los demás quedan bloqueados para siempre. Con un monitor la <strong>exclusión mutua es automática</strong>: entrar y salir de un procedimiento toma y libera el lock, así que eso no se te puede olvidar. Ojo: la sincronización por condición sigue siendo manual; si falta un <code>signalC</code>, los que esperan en esa condición quedan bloqueados igual.</span>`,
       },
       {
         title: 'Barreras: todos esperan a todos',
@@ -647,7 +647,7 @@ let wait_result = barrier.wait();    // bloquea hasta que lleguen todos
 if wait_result.is_leader() {
     // este thread es el "líder" del grupo
 }</span>
-<p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong>: el <strong>último que llegó</strong> a la barrera. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
+<p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong> por ronda. La documentación dice que ese hilo es <strong>arbitrario</strong>; la implementación actual elige al último que llegó a la barrera, pero no conviene depender de eso. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
 <p>Uso típico: algoritmos por <strong>fases/iteraciones</strong>: simulaciones por pasos, algoritmos paralelos por fases (multiplicación de matrices por bloques), motores de videojuegos donde las tareas (renderizado, física, IA) se sincronizan por frame. Es el "join" de fork-join pero <strong>reutilizable</strong> sin matar los hilos.</p>`,
       },
       {
@@ -727,7 +727,7 @@ if wait_result.is_leader() {
 <p>El <strong>grafo de alcance</strong> tiene un nodo por cada <strong>marcado alcanzable</strong> desde M₀ y una arista por cada disparo posible. Es el "mapa de todos los futuros" del sistema, y sobre él se <strong>verifican propiedades</strong> sin ejecutar nada:</p>
 <ul>
 <li><strong>Acotación</strong>: la red es <em>k-acotada</em> si ningún lugar supera k tokens en ningún marcado alcanzable (grafo finito). El Ejemplo 2 de la teórica NO es acotada: un lugar crece sin límite → grafo infinito. Modelando un buffer, eso es un buffer que explota.</li>
-<li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno y siempre se puede seguir disparando, la red es <strong>viva</strong>.</li>
+<li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno, la red está <strong>libre de deadlock</strong>. Ojo: eso no la hace <strong>viva</strong>. Viva exige que <em>toda</em> transición pueda volver a dispararse desde <em>cualquier</em> marcado alcanzable, y una red puede no trabarse nunca y aun así tener una transición que no se habilita nunca más.</li>
 <li><strong>Reversibilidad</strong>: ¿desde todo marcado se puede volver a M₀?</li>
 <li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
 </ul>
@@ -741,10 +741,11 @@ if wait_result.is_leader() {
 <li><strong>Mutex</strong>: el lock es un LUGAR con un token (P2). Entrar a la CS = transición que consume de "afuera" Y del lock; salir = transición que devuelve ambos. La exclusión se verifica en el grafo de alcance: no existe marcado con los dos procesos en la CS.</li>
 <li><strong>Productor-consumidor acotado</strong>: dos lugares complementarios: <code>buffer</code> (ítems) y <code>libres</code> (con N tokens iniciales). Depositar consume un "libre" y produce un "ítem"; retirar, al revés. La suma es invariante = N: el buffer jamás desborda, demostrado.</li>
 <li><strong>Barbero y filósofos</strong>: los tokens en un lugar cuentan clientes esperando / tenedores libres; el deadlock de los filósofos aparece como marcado muerto en el grafo.</li>
-<li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos.</li>
+<li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos. En la red del simulador cada cliente pide todo junto, lo que <em>previene</em> el deadlock (nadie retiene una parte mientras espera el resto). El algoritmo del banquero de Dijkstra, en cambio, lo <em>evita</em>: concede pedidos parciales solo si el estado que queda es seguro.</li>
 </ul>
-<p><strong>Lector-escritor necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
-<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. ¿Por qué lector-escritor no sale con una red ordinaria? Porque no se puede testear vacío.</span>`,
+<p><strong>Lector-escritor con lectores ilimitados necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
+<p>Si se sabe que hay <strong>a lo sumo k lectores</strong>, alcanza con una red ordinaria: un lugar con k tokens, cada lector toma 1 y lo devuelve, y el escritor toma los k de una vez (un arco de peso k). Así nadie lee mientras escribe y nadie escribe mientras alguien lee.</p>
+<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red ordinaria no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>`,
       },
       {
         title: 'Ejercicio de final resuelto: estación de carga',
@@ -956,11 +957,11 @@ let received = rx.recv().unwrap();</span>
         title: 'El problema de los threads',
         widget: 'timeline-detail',
         html: `
-<p>Un hilo del SO no es gratis: cada uno reserva su <strong>stack</strong>, típicamente ~100 kB, en Linux desde 20 kB. Si una aplicación crea miles de hilos (un servidor con miles de conexiones abiertas), la <strong>demanda de memoria</strong> se vuelve el cuello de botella, mucho antes que la CPU.</p>
+<p>Un hilo del SO no es gratis: cada uno reserva su propio <strong>stack</strong>: en Rust, 2 MiB por defecto (el hilo principal en Linux, 8 MiB). Es memoria virtual: solo ocupan RAM las páginas que el hilo llega a tocar, pero el espacio reservado igual se suma. Si una aplicación crea miles de hilos (un servidor con miles de conexiones abiertas), la <strong>demanda de memoria</strong> se vuelve el cuello de botella, mucho antes que la CPU.</p>
 <p>Y la mayoría de esos hilos ni siquiera están trabajando: están <strong>bloqueados en una system call</strong> esperando la red o el disco. Mirá el timeline de una request sincrónica típica: <code>connect</code>, <code>write_all</code>, <code>read_to_string</code>. Entre cada una, el hilo pasa la mayor parte del tiempo en <strong>waiting</strong>, sin poder hacer otra cosa.</p>
 <div class="tablewrap"><table>
 <tr><th>Característica</th><th>Async/await</th><th>Threads tradicionales</th></tr>
-<tr><td>Uso de memoria</td><td>Mucho menor: <strong>~1 KB por tarea</strong></td><td>Mayor: típicamente <strong>~20–100 KB</strong> por thread</td></tr>
+<tr><td>Uso de memoria</td><td>Mucho menor: <strong>~1 KB por tarea</strong></td><td>Mayor: <strong>2 MiB de stack reservados</strong> por thread en Rust (en RAM, solo lo que se usa)</td></tr>
 <tr><td>Tiempo de creación</td><td>Muy rápido (<strong>~300 ns</strong>)</td><td>Más lento (<strong>~15 µs</strong> o más)</td></tr>
 <tr><td>Cambio de contexto</td><td>Muy eficiente: no involucra al sistema operativo</td><td>Costoso: cambio de stack, registros, etc.</td></tr>
 <tr><td>Escalabilidad</td><td>Excelente: puede manejar <strong>miles/millones</strong> de tareas</td><td>Limitada: decenas/miles de threads</td></tr>
@@ -971,7 +972,7 @@ let received = rx.recv().unwrap();</span>
 <div class="tablewrap"><table>
 <tr><th></th><th>Async (tareas)</th><th>Threads del SO</th></tr>
 <tr><td>Ventajas</td><td>Muy livianas: miles o millones de tareas con poca memoria. Crearlas y cambiar entre ellas es barato, porque no pasa por el SO. Mientras esperan I/O no ocupan un hilo. El código se parece al sincrónico.</td><td><strong>Paralelismo real</strong>: aprovechan todos los núcleos. Son <strong>preemptivos</strong>: el SO le saca la CPU a un hilo aunque no ceda, así que uno lento no traba a los demás. Código más simple, sin <code>async</code>/<code>await</code>, sin Pin y sin executor. Cualquier biblioteca bloqueante funciona.</td></tr>
-<tr><td>Desventajas</td><td><strong>Cooperativo</strong>: solo se cambia de tarea en un <code>.await</code>. Un cálculo largo o una llamada bloqueante <strong>congela al executor</strong> y a todas sus tareas. No aporta nada para trabajo de CPU. Suma complejidad: futures, Pin, <code>'static</code>, y hace falta un runtime y bibliotecas async.</td><td>Caros en memoria (stack de 20–100 KB) y lentos de crear. Cambiar de contexto pasa por el SO. Con miles de conexiones no escala: la mayoría de los hilos pasa el tiempo bloqueada esperando. Comparten memoria, así que traen race conditions y locks.</td></tr>
+<tr><td>Desventajas</td><td><strong>Cooperativo</strong>: solo se cambia de tarea en un <code>.await</code>. Un cálculo largo o una llamada bloqueante <strong>congela al executor</strong> y a todas sus tareas. No aporta nada para trabajo de CPU. Suma complejidad: futures, Pin, <code>'static</code>, y hace falta un runtime y bibliotecas async.</td><td>Caros en memoria (2 MiB de stack reservados por hilo en Rust) y lentos de crear. Cambiar de contexto pasa por el SO. Con miles de conexiones no escala: la mayoría de los hilos pasa el tiempo bloqueada esperando. Comparten memoria, así que traen race conditions y locks.</td></tr>
 <tr><td>Ejemplo de uso</td><td>Un servidor web o de chat con miles de conexiones abiertas, un crawler que hace muchas requests HTTP, un proxy. Todo eso es mucho I/O y poco cálculo.</td><td>Procesar imágenes, multiplicar matrices, comprimir archivos, el wordcount en paralelo. Todo eso es mucho cálculo, que se reparte entre núcleos (o con rayon).</td></tr>
 </table></div>
 <span class="tip">Para I/O masivo, async gana por varios órdenes de magnitud. Para cómputo intensivo (CPU-bound), los threads siguen siendo la herramienta: async no te da más cores.</span>`,
@@ -1418,8 +1419,12 @@ pagar(cliente, asiento):                 // 2PC entre asientos y pagos
   todos SÍ → COMMIT: asiento VENDIDO + cobro
   alguno NO o timeout → ABORT
 
-liberar_vencidas():                      // periódico
-  RESERVADO con vence &lt; ahora → LIBRE</span>
+liberar_vencidas():                      // periódico, también con el lock
+  for asiento in asientos:
+    write_lock(asiento)                    // sin lock compite con pagar()
+    if asiento.estado == RESERVADO and asiento.vence &lt; ahora:
+      asiento.estado = LIBRE
+    unlock(asiento)</span>
 <p><strong>Entidades y mensajes</strong>: el <em>cliente</em> habla con el <em>servicio de compras</em>, que es el coordinador del 2PC; los participantes son el <em>sistema de asientos</em> y el <em>sistema de pagos</em>. Mensajes: RESERVAR / OK o NO_DISPONIBLE, PAGAR, PREPARE, SÍ / NO, COMMIT / ABORT, ACK.</p>
 <p><strong>Casos de éxito y de falla</strong> (lo que piden explicar):</p>
 <div class="tablewrap"><table>

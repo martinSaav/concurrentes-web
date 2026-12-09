@@ -36,7 +36,7 @@ export const PETRI: Section = {
 <p>The <strong>reachability graph</strong> has one node per <strong>marking reachable</strong> from M₀ and one edge per possible firing. It is the "map of every possible future" of the system, and <strong>properties are verified</strong> on it without running anything:</p>
 <ul>
 <li><strong>Boundedness</strong>: the net is <em>k-bounded</em> if no place exceeds k tokens in any reachable marking (finite graph). Example 2 from the lectures is NOT bounded: one place grows without limit → infinite graph. When modelling a buffer, that's a buffer that blows up.</li>
-<li><strong>Deadlock</strong>: a <strong>dead marking</strong> = a node with no outgoing edges (no transition enabled). If there is none and firing can always continue, the net is <strong>live</strong>.</li>
+<li><strong>Deadlock</strong>: a <strong>dead marking</strong> = a node with no outgoing edges (no transition enabled). If there is none, the net is <strong>deadlock-free</strong>. Careful: that doesn't make it <strong>live</strong>. Liveness requires that <em>every</em> transition can fire again from <em>every</em> reachable marking, and a net can never get stuck and still have a transition that is never enabled again.</li>
 <li><strong>Reversibility</strong>: can M₀ be reached again from every marking?</li>
 <li><strong>Mutual exclusion</strong>: is there any reachable marking with tokens in P3 and P4 at the same time? If there isn't, exclusion is <strong>proven</strong> for every possible interleaving.</li>
 </ul>
@@ -50,10 +50,11 @@ export const PETRI: Section = {
 <li><strong>Mutex</strong>: the lock is a PLACE with one token (P2). Entering the CS = a transition that consumes from "outside" AND from the lock; leaving = a transition that gives both back. Exclusion is verified on the reachability graph: there is no marking with both processes in the CS.</li>
 <li><strong>Bounded producer-consumer</strong>: two complementary places: <code>buffer</code> (items) and <code>free</code> (with N initial tokens). Depositing consumes a "free" and produces an "item"; withdrawing, the other way round. The sum is invariant = N: the buffer never overflows, proven.</li>
 <li><strong>Barber and philosophers</strong>: tokens in a place count waiting customers / free forks; the philosophers' deadlock shows up as a dead marking in the graph.</li>
-<li><strong>Banker</strong>: available resources are tokens; allocating/releasing moves them with weights.</li>
+<li><strong>Banker</strong>: available resources are tokens; allocating/releasing moves them with weights. In the simulator's net each client asks for everything at once, which <em>prevents</em> deadlock (nobody holds part while waiting for the rest). Dijkstra's banker's algorithm, by contrast, <em>avoids</em> it: it grants partial requests only if the resulting state is safe.</li>
 </ul>
-<p><strong>Readers-writers needs more power</strong>: "the writer enters only if there are NO readers" is a <em>zero</em> test, and classic nets can only test "there are at least W(p,t)". The net is extended with the <strong>inhibitor arc</strong> (it ends in a small circle): it enables the transition only if its place is <strong>empty</strong>.</p>
-<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. Why can't readers-writers be done with an ordinary net? Because it can't test for empty.</span>`,
+<p><strong>Readers-writers with unboundedly many readers needs more power</strong>: "the writer enters only if there are NO readers" is a <em>zero</em> test, and classic nets can only test "there are at least W(p,t)". The net is extended with the <strong>inhibitor arc</strong> (it ends in a small circle): it enables the transition only if its place is <strong>empty</strong>.</p>
+<p>If there are known to be <strong>at most k readers</strong>, an ordinary net is enough: a place with k tokens, each reader takes 1 and gives it back, and the writer takes all k at once (an arc of weight k). That way nobody reads while someone writes and nobody writes while someone reads.</p>
+<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. An ordinary net can't test for empty; that's why, without a bound on the number of readers, readers-writers can't be done without an inhibitor.</span>`,
     },
     {
       title: 'Solved exam exercise: charging station',

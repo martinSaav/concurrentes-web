@@ -80,7 +80,7 @@ const NET_MUTEX: PNet = {
 const NET_PRODCONS: PNet = {
   id: 'prodcons',
   name: 'Prod-Cons acotado',
-  desc: 'El de la teórica: p5 = ítems en el buffer, p6 = lugares libres (N=3). Buffer lleno → p6=0 → t2 muere (productor bloqueado). Vacío → p5=0 → t3 muere. p5+p6 = N siempre.',
+  desc: 'El de la teórica: p5 = ítems en el buffer, p6 = lugares libres (N=3). Buffer lleno → p6=0 → t2 queda deshabilitada (productor bloqueado). Vacío → p5=0 → t3 queda deshabilitada. p5+p6 = N siempre.',
   places: [
     { id: 'p1', label: 'p1 · prod. listo', x: 16, y: 14, tokens: 1 },
     { id: 'p2', label: 'p2 · produjo', x: 16, y: 62, tokens: 0 },
@@ -237,7 +237,7 @@ const NET_BARBERO: PNet = {
 const NET_BANQUERO: PNet = {
   id: 'banquero',
   name: 'Banquero',
-  desc: 'La idea del banquero de la práctica, legible: el banco tiene 4 unidades; C1 necesita 3 y C2 necesita 2 (pesos). Nunca pueden tener crédito A LA VEZ: pedir todo junto = estado siempre seguro, sin deadlock.',
+  desc: 'Basada en el banquero de la práctica: el banco tiene 4 unidades; C1 necesita 3 y C2 necesita 2 (pesos). Nunca pueden tener crédito A LA VEZ. Cada cliente pide todo junto, así que nadie espera con una parte asignada: eso PREVIENE el deadlock (rompe "retener y esperar"). El algoritmo del banquero, en cambio, lo EVITA: concede pedidos parciales solo si el estado resultante es seguro.',
   places: [
     { id: 'B', label: 'banco (4)', x: 50, y: 14, tokens: 4 },
     { id: 'C1e', label: 'C1 espera', x: 16, y: 40, tokens: 1 },
@@ -402,7 +402,7 @@ const EN: typeof ES = {
     },
     prodcons: {
       name: 'Bounded prod-cons',
-      desc: 'The one from the lectures: p5 = items in the buffer, p6 = free slots (N=3). Buffer full → p6=0 → t2 is dead (producer blocked). Empty → p5=0 → t3 is dead. p5+p6 = N always.',
+      desc: 'The one from the lectures: p5 = items in the buffer, p6 = free slots (N=3). Buffer full → p6=0 → t2 is disabled (producer blocked). Empty → p5=0 → t3 is disabled. p5+p6 = N always.',
       labels: {
         p1: 'p1 · prod. ready', p2: 'p2 · produced', p6: 'p6 · free (N)', p5: 'p5 · buffer', p3: 'p3 · cons. ready', p4: 'p4 · consumed',
         t1: 't1 · produce', t2: 't2 · deposit', t3: 't3 · withdraw', t4: 't4 · consume',
@@ -440,7 +440,7 @@ const EN: typeof ES = {
     },
     banquero: {
       name: 'Banker',
-      desc: 'The banker idea from the lab, made readable: the bank has 4 units; C1 needs 3 and C2 needs 2 (weights). They can never both have credit AT THE SAME TIME: asking for everything at once = an always-safe state, no deadlock.',
+      desc: 'Based on the banker exercise from the lab: the bank has 4 units; C1 needs 3 and C2 needs 2 (weights). They can never both have credit AT THE SAME TIME. Each client asks for everything at once, so nobody waits while holding part of it: that PREVENTS deadlock (it breaks "hold and wait"). The banker\'s algorithm, by contrast, AVOIDS it: it grants partial requests only if the resulting state is safe.',
       labels: {
         B: 'bank (4)', C1e: 'C1 waits', C1c: 'C1 has credit', C2e: 'C2 waits', C2c: 'C2 has credit',
         t1: 't1 · C1 asks', t2: 't2 · C1 repays', t3: 't3 · C2 asks', t4: 't4 · C2 repays',

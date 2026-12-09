@@ -591,15 +591,15 @@ const QUESTIONS: Question[] = [
   },
   {
     sec: 'Sincronización',
-    q: 'En una Barrier de Rust, ¿quién recibe is_leader() == true?',
+    q: 'En una Barrier de Rust, ¿cuántos hilos reciben is_leader() == true en cada ronda?',
     options: [
-      'Un solo hilo por ronda: el último que llegó a la barrera.',
-      'El primer hilo que llegó.',
+      'Exactamente uno, elegido de forma arbitraria.',
+      'Ninguno: solo el hilo que creó la barrera puede ser líder.',
       'Todos los hilos.',
-      'El hilo que creó la barrera.',
+      'Uno solo en toda la vida de la barrera: el de la primera ronda.',
     ],
     correct: 0,
-    explain: 'Sirve para hacer un trabajo único entre fases, como consolidar resultados. Las barreras de Rust se reutilizan solas para la ronda siguiente.',
+    explain: 'La documentación de Barrier::wait garantiza un único líder por ronda, pero no dice cuál (la implementación actual elige al último que llega; no conviene depender de eso). Sirve para hacer un trabajo único entre fases, como consolidar resultados. Las barreras de Rust se reutilizan solas para la ronda siguiente.',
   },
   {
     sec: 'Sincronización',
@@ -795,7 +795,7 @@ const QUESTIONS: Question[] = [
       'Para conectar dos transiciones directamente.',
     ],
     correct: 0,
-    explain: 'Hace falta en lector-escritor: el escritor entra solo si no hay lectores. El inhibidor no consume tokens, y le da a las redes poder de Turing.',
+    explain: 'Hace falta en lector-escritor cuando la cantidad de lectores no tiene cota: el escritor entra solo si no hay lectores. Con a lo sumo k lectores alcanza una red ordinaria (el escritor toma k tokens de una vez, con un arco de peso k). El inhibidor no consume tokens, y le da a las redes poder de Turing.',
   },
   {
     sec: 'Petri',
