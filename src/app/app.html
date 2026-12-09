@@ -1,5 +1,5 @@
 <div class="shell">
-  <aside class="sidebar" [class.open]="menuOpen()">
+  <aside id="sidebar" class="sidebar" [class.open]="menuOpen()">
     <a class="brand" routerLink="/" (click)="closeMenu()">
       <span class="logo">🦀</span>
       <span class="brand-txt">
@@ -44,7 +44,8 @@
     <div class="side-foot">{{ t().foot }}</div>
   </aside>
 
-  <button class="burger" (click)="toggleMenu()" [attr.aria-label]="t().menu">
+  <button class="burger" (click)="toggleMenu()" [attr.aria-label]="t().menu"
+          [attr.aria-expanded]="menuOpen()" aria-controls="sidebar">
     {{ menuOpen() ? '✕' : '☰' }}
   </button>
 
