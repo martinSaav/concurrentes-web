@@ -22,7 +22,7 @@ const PHASES = 3;
 const ES = {
   ...COMMON_ES,
   title: 'Barrera: nadie pasa hasta que llegan todos',
-  caption: 'Click en un hilo para acelerarlo. El <strong>último</strong> en llegar es el líder. Son 3 fases y el widget se pausa.',
+  caption: 'Click en un hilo para acelerarlo. Un solo hilo es el líder: <code>std</code> no garantiza cuál, pero hoy es el <strong>último</strong> en llegar. Son 3 fases y el widget se pausa.',
   barrier: 'Barrera',
   withBarrier: 'Con barrera',
   noBarrier: 'Sin barrera',
@@ -50,7 +50,7 @@ const ES = {
   again: `Otra ronda: de nuevo las ${PHASES} fases.`,
   allArrived: (lead: number, nextPhase: number | null) =>
     `Llegaron los <strong>${N}</strong>: la barrera se abre y cruzan todos juntos. ` +
-    `El último en llegar fue <strong>H${lead}</strong> → su <code>wait()</code> devuelve ` +
+    `El último en llegar fue <strong>H${lead}</strong>: en la implementación actual, su <code>wait()</code> es el que devuelve ` +
     `<code>is_leader() == true</code> (los otros reciben false). ` +
     (nextPhase !== null ? `Arranca la fase ${nextPhase}.` : 'Era la última fase.'),
   allDone: (withBarrier: boolean) =>
@@ -64,7 +64,7 @@ const ES = {
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'Barrier: nobody goes through until everyone arrives',
-  caption: 'Click a thread to speed it up. The <strong>last</strong> one to arrive is the leader. There are 3 phases, then the widget pauses.',
+  caption: "Click a thread to speed it up. Exactly one thread is the leader: <code>std</code> doesn't promise which, but today it's the <strong>last</strong> one to arrive. There are 3 phases, then the widget pauses.",
   barrier: 'Barrier',
   withBarrier: 'With barrier',
   noBarrier: 'No barrier',
@@ -92,7 +92,7 @@ const EN: typeof ES = {
   again: `Another round: the ${PHASES} phases again.`,
   allArrived: (lead, nextPhase) =>
     `All <strong>${N}</strong> arrived: the barrier opens and they all cross together. ` +
-    `The last one to arrive was <strong>T${lead}</strong> → its <code>wait()</code> returns ` +
+    `The last one to arrive was <strong>T${lead}</strong>: in the current implementation, its <code>wait()</code> is the one that returns ` +
     `<code>is_leader() == true</code> (the others get false). ` +
     (nextPhase !== null ? `Phase ${nextPhase} starts.` : 'That was the last phase.'),
   allDone: (withBarrier) =>

@@ -553,7 +553,7 @@ else
 <tr><th>Lock</th><th>Semáforo binario (mutex)</th></tr>
 <tr><td>Solo el thread que tiene el lock puede liberarlo</td><td><strong>Cualquier</strong> thread libera recursos y despierta a un bloqueado</td></tr>
 <tr><td>Los threads utilizan los métodos lock y unlock para tomar y liberar el recurso: deben hacerlo ellos únicamente</td><td>El wait y el signal los pueden realizar <strong>dos procesos distintos</strong>: es una herramienta más flexible</td></tr>
-<tr><td>El thread interesado <strong>está preguntando</strong> si se liberó el lock</td><td>Se <strong>notifica</strong> al thread interesado que se liberó el recurso, despertándolo</td></tr>
+<tr><td>Depende de la implementación: un <em>spinlock</em> <strong>sigue preguntando</strong> si se liberó; un lock bloqueante (como <code>std::sync::Mutex</code>) duerme al thread y el unlock lo despierta</td><td>Se <strong>notifica</strong> al thread interesado que se liberó el recurso, despertándolo</td></tr>
 </table></div>
 <span class="tip">Esa flexibilidad del semáforo es justamente lo que lo hace peligroso: como cualquiera puede hacer signal, es fácil desbalancear los wait/signal y romper el invariante sin que el compilador diga nada.</span>`,
       },
@@ -635,7 +635,7 @@ while !*started {
 <li><strong>Semáforo</strong>: cuando hay que <strong>contar recursos idénticos</strong> (un pool de N conexiones, un estacionamiento con N lugares) o mandar una <strong>señal simple</strong> de un proceso a otro (uno hace signal y el otro wait). Ahí un contador alcanza y el monitor es más de lo necesario.</li>
 </ul>
 <span class="warn">Por qué <code>while</code> y no <code>if</code>: con la semántica de la tabla, el proceso despertado espera a que el señalizador salga del monitor. En ese hueco otro proceso puede entrar y volver a llenar el buffer, así que hay que <strong>re-chequear la condición</strong> al despertar. Es la misma regla que las condvars de Rust.</span>
-<span class="tip">La gran ventaja: si en un semáforo te <strong>olvidás de hacer signal(S)</strong>, podés entrar en deadlock. Con monitores eso no ocurre, porque el objeto mismo se encarga de sincronizar; vos no te encargás.</span>`,
+<span class="tip">La gran ventaja: con un semáforo, si te <strong>olvidás del signal(S)</strong> que cierra una sección crítica, los demás quedan bloqueados para siempre. Con un monitor la <strong>exclusión mutua es automática</strong>: entrar y salir de un procedimiento toma y libera el lock, así que eso no se te puede olvidar. Ojo: la sincronización por condición sigue siendo manual; si falta un <code>signalC</code>, los que esperan en esa condición quedan bloqueados igual.</span>`,
       },
       {
         title: 'Barreras: todos esperan a todos',
@@ -647,7 +647,7 @@ let wait_result = barrier.wait();    // bloquea hasta que lleguen todos
 if wait_result.is_leader() {
     // este thread es el "líder" del grupo
 }</span>
-<p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong>: el <strong>último que llegó</strong> a la barrera. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
+<p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong> por ronda. La documentación dice que ese hilo es <strong>arbitrario</strong>; la implementación actual elige al último que llegó a la barrera, pero no conviene depender de eso. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
 <p>Uso típico: algoritmos por <strong>fases/iteraciones</strong>: simulaciones por pasos, algoritmos paralelos por fases (multiplicación de matrices por bloques), motores de videojuegos donde las tareas (renderizado, física, IA) se sincronizan por frame. Es el "join" de fork-join pero <strong>reutilizable</strong> sin matar los hilos.</p>`,
       },
       {
