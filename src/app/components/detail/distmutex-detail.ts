@@ -846,6 +846,8 @@ export class DistmutexDetail implements OnDestroy {
       return;
     }
     if (m.type === 'REQ') {
+      // un pedido repetido de quien ya tiene el lock o ya está en la cola no se encola de nuevo
+      if (this.holder() === m.from || this.queue().includes(m.from)) return;
       if (this.holder() === null && this.queue().length === 0) {
         this.holder.set(m.from);
         this.addRow({ kind: 'msg', from: m.from, to: 0, type: 'REQ', say: (t) => t.reqFree(m.from) });
@@ -955,6 +957,11 @@ export class DistmutexDetail implements OnDestroy {
         this.holder.set(this.clients().find((c) => c.state === 'cs')?.id ?? null);
         this.queue.set([]);
         this.addRow({ kind: 'local', from: 0, to: 0, say: (t) => t.coordBack });
+        // los que esperan vuelven a pedir: se descartan los REQ viejos que seguían en vuelo
+        // (si no, el mismo nodo queda dos veces) y los GRANT de antes de caerse (ya no valen)
+        this.pending = this.pending.filter(
+          (m) => !(m.to === 0 && m.type === 'REQ') && !(m.from === 0 && m.type === 'GRANT'),
+        );
         for (const c of this.clients()) if (c.state === 'want') this.send(c.id, 0, 'REQ');
       }
       return;
