@@ -33,6 +33,7 @@ const ES = {
   where: 'Dónde corre',
   cpu: 'CPU (1 hilo)',
   picked: 'el thread del píxel elegido',
+  pxAria: (x: number, y: number, wx: number, wy: number) => `Píxel (${x}, ${y}), workgroup (${wx}, ${wy})`,
   linear: 'lineal',
   time: 'tiempo',
   runBoth: 'Corré los dos modos para comparar.',
@@ -54,6 +55,7 @@ const EN: typeof ES = {
   where: 'Where it runs',
   cpu: 'CPU (1 thread)',
   picked: "the chosen pixel's thread",
+  pxAria: (x, y, wx, wy) => `Pixel (${x}, ${y}), workgroup (${wx}, ${wy})`,
   linear: 'linear',
   time: 'time',
   runBoth: 'Run both modes to compare.',
@@ -108,6 +110,8 @@ type Text = typeof ES;
                 [class.selwg]="wgOf(p.i) === wgOf(sel()) && sel() !== p.i"
                 [class.busy]="isBusy(p.i)"
                 [style.background]="done()[p.i] ? p.gray : p.color"
+                [attr.aria-label]="t().pxAria(p.x, p.y, p.wx, p.wy)"
+                [attr.aria-pressed]="sel() === p.i"
                 (click)="sel.set(p.i)"
               ></button>
             }
@@ -190,7 +194,9 @@ export class GpuDetail implements OnDestroy {
     const y = Math.floor(i / IMG_W);
     const c = color(x, y);
     const g = gray(c);
-    return { i, x, y, color: `rgb(${c[0]}, ${c[1]}, ${c[2]})`, gray: `rgb(${g}, ${g}, ${g})` };
+    const wx = Math.floor(x / WG);
+    const wy = Math.floor(y / WG);
+    return { i, x, y, wx, wy, color: `rgb(${c[0]}, ${c[1]}, ${c[2]})`, gray: `rgb(${g}, ${g}, ${g})` };
   });
 
   readonly mode = signal<Mode>('gpu');

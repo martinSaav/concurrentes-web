@@ -367,6 +367,7 @@ const ES = {
   noFires: 'todavía no disparaste nada',
   total: 'total',
   editHint: 'Esta red es editable: <strong>click en un lugar</strong> agrega un token (cicla 0→4→0).',
+  placeAria: (name: string, n: number) => `${name}: ${n} token${n === 1 ? '' : 's'}. Agregar un token`,
   idle:
     'Regla de disparo: t habilitada ⟺ M(p) ≥ W(p,t) en todo lugar de entrada, Y M(p) &lt; W en todo arco inhibidor. Al disparar resta de las entradas y suma en las salidas, atómicamente.',
   placeTokens: (pid: string, n: number) =>
@@ -466,6 +467,7 @@ const EN: typeof ES = {
   noFires: "you haven't fired anything yet",
   total: 'total',
   editHint: 'This net is editable: <strong>clicking a place</strong> adds a token (cycles 0→4→0).',
+  placeAria: (name, n) => `${name}: ${n} token${n === 1 ? '' : 's'}. Add a token`,
   idle:
     'Firing rule: t enabled ⟺ M(p) ≥ W(p,t) for every input place, AND M(p) &lt; W for every inhibitor arc. Firing subtracts from the inputs and adds to the outputs, atomically.',
   placeTokens: (pid, n) =>
@@ -542,7 +544,11 @@ type Text = typeof ES;
 
             <!-- lugares -->
             @for (p of places(); track p.id) {
-              <g [class.editable]="net().editable" (click)="clickPlace(p.id)">
+              <g [class.editable]="net().editable" (click)="clickPlace(p.id)"
+                 [attr.role]="net().editable ? 'button' : null" [attr.tabindex]="net().editable ? 0 : null"
+                 [attr.aria-label]="net().editable ? t().placeAria(label(p.id, p.label), p.tokens) : null"
+                 (keydown.enter)="clickPlace(p.id)"
+                 (keydown.space)="clickPlace(p.id); $event.preventDefault()">
                 <circle [attr.cx]="p.x" [attr.cy]="p.y" r="4.8" fill="#1a2132"
                         [attr.stroke]="p.tokens > 0 ? '#e6edf3' : '#39445f'" stroke-width="0.7" />
                 @if (p.tokens >= 1 && p.tokens <= 4) {
@@ -562,7 +568,10 @@ type Text = typeof ES;
 
             <!-- transiciones -->
             @for (tr of net().trans; track tr.id) {
-              <g class="tr" (click)="fire(tr.id)">
+              <g class="tr" role="button" tabindex="0" [attr.aria-label]="label(tr.id, tr.label)"
+                 [attr.aria-disabled]="enabledIds().includes(tr.id) ? null : 'true'"
+                 (click)="fire(tr.id)" (keydown.enter)="fire(tr.id)"
+                 (keydown.space)="fire(tr.id); $event.preventDefault()">
                 <rect [attr.x]="tr.x - 1.3" [attr.y]="tr.y - 4" width="2.6" height="8" rx="0.5"
                       [attr.fill]="enabledIds().includes(tr.id) ? '#3fb950' : '#39445f'"
                       [attr.stroke]="flash() === tr.id ? '#fff' : (enabledIds().includes(tr.id) ? '#7ee787' : 'none')"
@@ -622,6 +631,7 @@ type Text = typeof ES;
     .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
     .tr { cursor: pointer; }
     .editable { cursor: pointer; }
+    .tr:focus-visible rect, .editable:focus-visible > circle:first-child { stroke: #fff; stroke-width: 1; }
     .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 
     .side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }

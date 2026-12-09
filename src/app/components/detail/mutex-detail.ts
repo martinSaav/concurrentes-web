@@ -155,7 +155,7 @@ type Text = typeof ES;
       </div>
 
       <div class="stage">
-        <svg [attr.viewBox]="'0 0 ' + G().W + ' ' + h" role="img" [attr.aria-label]="t().diagram">
+        <svg [attr.viewBox]="'0 0 ' + G().W + ' ' + h" role="group" [attr.aria-label]="t().diagram">
           <!-- lobby -->
           <rect class="zone" [attr.x]="G().lobbyX - G().r - 10" y="14" [attr.width]="2 * G().r + 20" [attr.height]="h - 42" rx="12" />
           <text class="zl" [attr.x]="G().lobbyX" y="236">{{ t().threads }}</text>

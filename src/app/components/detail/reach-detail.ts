@@ -265,7 +265,10 @@ interface GEdge {
               </g>
             }
             @for (tr of net().trans; track tr.id) {
-              <g class="tr" (click)="fire(tr.id)">
+              <g class="tr" role="button" tabindex="0" [attr.aria-label]="tr.id"
+                 [attr.aria-disabled]="enabled().includes(tr.id) ? null : 'true'"
+                 (click)="fire(tr.id)" (keydown.enter)="fire(tr.id)"
+                 (keydown.space)="fire(tr.id); $event.preventDefault()">
                 <rect [attr.x]="tr.x - 1.5" [attr.y]="tr.y - 4.6" width="3" height="9.2" rx="0.6"
                       [attr.fill]="enabled().includes(tr.id) ? '#3fb950' : '#39445f'"
                       [attr.stroke]="enabled().includes(tr.id) ? '#7ee787' : 'none'" stroke-width="0.6" />
@@ -341,6 +344,7 @@ interface GEdge {
     .arc { stroke: var(--st-idle); stroke-width: 0.35; }
     .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
     .tr { cursor: pointer; }
+    .tr:focus-visible rect { stroke: #fff; stroke-width: 1; }
     .gedge { fill: none; stroke: #8b95b5; stroke-width: 0.35; }
     .gedge.back { stroke-dasharray: 1.2 0.9; }
 
