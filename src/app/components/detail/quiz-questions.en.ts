@@ -1311,7 +1311,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Distribuidos',
     q: 'In Ricart-Agrawala, two processes want to enter the critical section at the same time. Who goes first?',
     options: [
-      'The one with the lower timestamp: the other replies OK and queues its own request.',
+      "The one with the lower timestamp: the other replies OK and waits; the winner queues the other's request and replies when it leaves.",
       'The one with the higher id.',
       'The one holding the token.',
       'The one that asks the coordinator first.',

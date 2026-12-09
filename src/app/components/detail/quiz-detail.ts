@@ -1317,7 +1317,7 @@ const QUESTIONS: Question[] = [
     sec: 'Distribuidos',
     q: 'En Ricart-Agrawala, dos procesos quieren entrar a la sección crítica a la vez. ¿Quién entra primero?',
     options: [
-      'El de menor timestamp: el otro le responde OK y encola su propio pedido.',
+      'El de menor timestamp: el otro le responde OK y espera; el ganador encola el pedido del otro y le responde al salir.',
       'El de mayor id.',
       'El que tiene el token.',
       'El que le pregunta al coordinador primero.',
