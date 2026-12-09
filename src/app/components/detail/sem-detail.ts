@@ -12,6 +12,8 @@ interface Agent {
   t: number;
   dur: number;
   blockedOn: Sem | null;
+  /** orden con el que empezó el acceso en curso: cambiar el toggle afecta recién al próximo */
+  wrong: boolean;
   left: number; // productor: ítems que le quedan por producir en esta ronda
   done: boolean; // terminó su parte de la ronda
 }
@@ -473,6 +475,7 @@ export class SemDetail implements OnDestroy {
       t: 0,
       dur: this.workDur(kind),
       blockedOn: null,
+      wrong: false,
       left: QUOTA,
       done: false,
     });
@@ -538,11 +541,11 @@ export class SemDetail implements OnDestroy {
   /** primer semáforo que espera cada tipo de agente, según el modo */
   private firstSem(a: Agent): Sem {
     if (a.kind === 'prod') return 'vacios';
-    return this.wrongOrder() ? 'mutex' : 'llenos';
+    return a.wrong ? 'mutex' : 'llenos';
   }
   private secondSem(a: Agent): 'llenos' | 'mutex' {
     if (a.kind === 'prod') return 'mutex';
-    return this.wrongOrder() ? 'llenos' : 'mutex';
+    return a.wrong ? 'llenos' : 'mutex';
   }
 
   private tryAcquire(sem: Sem, a: Agent): boolean {
@@ -596,6 +599,7 @@ export class SemDetail implements OnDestroy {
         this.consumeClaims++;
       }
       a.phase = 1;
+      a.wrong = this.wrongOrder();
       const sem = this.firstSem(a);
       if (this.tryAcquire(sem, a)) this.advancePhase(a, agents);
       else this.block(a, sem);
