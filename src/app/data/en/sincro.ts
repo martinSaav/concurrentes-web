@@ -28,8 +28,7 @@ else
    p.state := blocked</span></td><td><span class="rust">if S.L is empty
    S.V := S.V + 1
 else
-   let q be an arbitrary
-     element of S.L
+   let q ∈ S.L (arbitrary)
    S.L remove q
    q.state := ready</span></td></tr>
 </table></div>
@@ -40,7 +39,7 @@ else
 <li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: the current number of resources equals the initial amount (k), plus the signals performed, minus the waits.</li>
 </ul>
 <ul>
-<li>With initial value 1 it is a <strong>binary semaphore</strong> (≈ a mutex, but with no owner: anyone can signal; more flexible and more dangerous).</li>
+<li>A <strong>binary semaphore</strong> is one whose V can only be 0 or 1, usually initialized to 1 (≈ a mutex, but with no owner: anyone can signal; more flexible and more dangerous). A signal when V = 1 is an error. Careful: a general semaphore initialized to 1 is <strong>not</strong> binary: one extra signal takes it to 2 and lets two processes in at once.</li>
 <li>With initial value N it limits a resource to N simultaneous users (connection pool, parking lot).</li>
 </ul>
 <p>In Rust you use the <strong><code>std-semaphore</code></strong> crate: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), and <code>sem.access()</code>, which returns a guard using the <strong>RAII</strong> pattern: it releases itself when it goes out of scope.</p>`,
@@ -84,6 +83,24 @@ else
   q4: consume(d)</span></td></tr>
 </table></div>
 <p>The semaphore counts <strong>how much free space there is</strong> to place items; <code>notEmpty</code> counts the items available to consume. <strong>Producer and consumer don't need to be the same thread.</strong></p>
+<p>This code assumes <strong>a single producer and a single consumer</strong>. With a circular buffer, the producer only writes at index <code>in</code> and the consumer only reads at <code>out</code>, and the semaphores guarantee they never point at the same slot: nothing else is needed.</p>
+<p><strong>Several producers or consumers</strong>: two producers can get past <code>wait(notFull)</code> at the same time, read the same <code>in</code> and write to the same slot, and an item is lost. To meet requirement 3 (the buffer is accessed one at a time) you add a <code>mutex</code>, a semaphore initialized to 1, around <code>append</code> and <code>take</code>. This is the version the simulation shows, with two producers and two consumers:</p>
+<div class="tablewrap"><table>
+<tr><th>Producer</th><th>Consumer</th></tr>
+<tr><td><span class="rust">loop forever
+  p1: produce
+  p2: wait(notFull)
+  p3: wait(mutex)
+  p4: append(d, buffer)
+  p5: signal(mutex)
+  p6: signal(notEmpty)</span></td><td><span class="rust">loop forever
+  q1: wait(notEmpty)
+  q2: wait(mutex)
+  q3: d &lt;- take(buffer)
+  q4: signal(mutex)
+  q5: signal(notFull)
+  q6: consume(d)</span></td></tr>
+</table></div>
 <span class="warn">ORDER matters: semaphore FIRST, mutex AFTER. If you take the mutex and only then wait on the semaphore, you fall asleep WITH the lock in hand and the other side can never proceed → deadlock. Try it in the simulation with the toggle.</span>`,
     },
     {

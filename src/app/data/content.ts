@@ -471,8 +471,7 @@ else
    p.state := blocked</span></td><td><span class="rust">if S.L is empty
    S.V := S.V + 1
 else
-   sea q un elemento
-     arbitrario de S.L
+   let q ∈ S.L (arbitrary)
    S.L remove q
    q.state := ready</span></td></tr>
 </table></div>
@@ -483,7 +482,7 @@ else
 <li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los bloqueos.</li>
 </ul>
 <ul>
-<li>Con valor inicial 1 es un <strong>semáforo binario</strong> (≈ mutex, pero sin dueño: cualquiera puede hacer signal; más flexible y más peligroso).</li>
+<li>Un <strong>semáforo binario</strong> es uno cuyo V solo puede valer 0 o 1, y se suele inicializar en 1 (≈ mutex, pero sin dueño: cualquiera puede hacer signal; más flexible y más peligroso). Hacer signal con V = 1 es un error. Ojo: un semáforo general inicializado en 1 <strong>no</strong> es binario: un signal de más lo lleva a 2 y deja pasar a dos procesos a la vez.</li>
 <li>Con valor inicial N limita a N usuarios simultáneos de un recurso (pool de conexiones, estacionamiento).</li>
 </ul>
 <p>En Rust se usa el crate <strong><code>std-semaphore</code></strong>: <code>Semaphore::new(5)</code>, <code>sem.acquire()</code> (wait), <code>sem.release()</code> (signal), y <code>sem.access()</code> que devuelve una guarda con patrón <strong>RAII</strong>: se libera sola al salir del scope.</p>`,
@@ -517,7 +516,7 @@ else
 <div class="tablewrap"><table>
 <tr><th>Productor</th><th>Consumidor</th></tr>
 <tr><td><span class="rust">loop forever
-  p1: producir
+  p1: produce
   p2: wait(notFull)
   p3: append(d, buffer)
   p4: signal(notEmpty)</span></td><td><span class="rust">loop forever
@@ -527,6 +526,24 @@ else
   q4: consume(d)</span></td></tr>
 </table></div>
 <p>El semáforo cuenta <strong>cuánto espacio disponible tengo</strong> para colocar elementos; <code>notEmpty</code> cuenta los elementos disponibles para consumir. <strong>No es necesario que productor y consumidor sean el mismo hilo.</strong></p>
+<p>Este código asume <strong>un solo productor y un solo consumidor</strong>. Con un buffer circular, el productor solo escribe en el índice <code>in</code> y el consumidor solo lee de <code>out</code>, y los semáforos garantizan que nunca apunten al mismo lugar: no hace falta nada más.</p>
+<p><strong>Varios productores o consumidores</strong>: dos productores pueden pasar <code>wait(notFull)</code> a la vez, leer el mismo <code>in</code> y escribir en el mismo lugar, y se pierde un ítem. Para cumplir el requisito 3 (al buffer se accede de a uno) se agrega un <code>mutex</code>, un semáforo inicializado en 1, alrededor de <code>append</code> y <code>take</code>. Es la versión que muestra la simulación, con dos productores y dos consumidores:</p>
+<div class="tablewrap"><table>
+<tr><th>Productor</th><th>Consumidor</th></tr>
+<tr><td><span class="rust">loop forever
+  p1: produce
+  p2: wait(notFull)
+  p3: wait(mutex)
+  p4: append(d, buffer)
+  p5: signal(mutex)
+  p6: signal(notEmpty)</span></td><td><span class="rust">loop forever
+  q1: wait(notEmpty)
+  q2: wait(mutex)
+  q3: d &lt;- take(buffer)
+  q4: signal(mutex)
+  q5: signal(notFull)
+  q6: consume(d)</span></td></tr>
+</table></div>
 <span class="warn">El ORDEN importa: semáforo PRIMERO, mutex DESPUÉS. Si tomás el mutex y recién ahí esperás el semáforo, te dormís CON el lock en la mano y el otro lado nunca puede avanzar → deadlock. Probalo en la simulación con el toggle.</span>`,
       },
       {
