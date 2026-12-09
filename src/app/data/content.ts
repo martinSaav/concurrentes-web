@@ -727,7 +727,7 @@ if wait_result.is_leader() {
 <p>El <strong>grafo de alcance</strong> tiene un nodo por cada <strong>marcado alcanzable</strong> desde M₀ y una arista por cada disparo posible. Es el "mapa de todos los futuros" del sistema, y sobre él se <strong>verifican propiedades</strong> sin ejecutar nada:</p>
 <ul>
 <li><strong>Acotación</strong>: la red es <em>k-acotada</em> si ningún lugar supera k tokens en ningún marcado alcanzable (grafo finito). El Ejemplo 2 de la teórica NO es acotada: un lugar crece sin límite → grafo infinito. Modelando un buffer, eso es un buffer que explota.</li>
-<li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno y siempre se puede seguir disparando, la red es <strong>viva</strong>.</li>
+<li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno, la red está <strong>libre de deadlock</strong>. Ojo: eso no la hace <strong>viva</strong>. Viva exige que <em>toda</em> transición pueda volver a dispararse desde <em>cualquier</em> marcado alcanzable, y una red puede no trabarse nunca y aun así tener una transición que no se habilita nunca más.</li>
 <li><strong>Reversibilidad</strong>: ¿desde todo marcado se puede volver a M₀?</li>
 <li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
 </ul>
@@ -741,10 +741,11 @@ if wait_result.is_leader() {
 <li><strong>Mutex</strong>: el lock es un LUGAR con un token (P2). Entrar a la CS = transición que consume de "afuera" Y del lock; salir = transición que devuelve ambos. La exclusión se verifica en el grafo de alcance: no existe marcado con los dos procesos en la CS.</li>
 <li><strong>Productor-consumidor acotado</strong>: dos lugares complementarios: <code>buffer</code> (ítems) y <code>libres</code> (con N tokens iniciales). Depositar consume un "libre" y produce un "ítem"; retirar, al revés. La suma es invariante = N: el buffer jamás desborda, demostrado.</li>
 <li><strong>Barbero y filósofos</strong>: los tokens en un lugar cuentan clientes esperando / tenedores libres; el deadlock de los filósofos aparece como marcado muerto en el grafo.</li>
-<li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos.</li>
+<li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos. En la red del simulador cada cliente pide todo junto, lo que <em>previene</em> el deadlock (nadie retiene una parte mientras espera el resto). El algoritmo del banquero de Dijkstra, en cambio, lo <em>evita</em>: concede pedidos parciales solo si el estado que queda es seguro.</li>
 </ul>
-<p><strong>Lector-escritor necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
-<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. ¿Por qué lector-escritor no sale con una red ordinaria? Porque no se puede testear vacío.</span>`,
+<p><strong>Lector-escritor con lectores ilimitados necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
+<p>Si se sabe que hay <strong>a lo sumo k lectores</strong>, alcanza con una red ordinaria: un lugar con k tokens, cada lector toma 1 y lo devuelve, y el escritor toma los k de una vez (un arco de peso k). Así nadie lee mientras escribe y nadie escribe mientras alguien lee.</p>
+<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red ordinaria no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>`,
       },
       {
         title: 'Ejercicio de final resuelto: estación de carga',

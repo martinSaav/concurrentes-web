@@ -656,15 +656,15 @@ export const GLOSSARY = {
   banker: {
     es: {
       term: 'Algoritmo del banquero',
-      match: ['banquero'],
+      match: ['algoritmo del banquero'],
       def: 'Evita el deadlock concediendo un pedido de recursos solo si después sigue existiendo un orden en que todos los procesos pueden terminar (un estado seguro). Exige saber de antemano cuánto va a pedir cada uno como máximo.',
     },
     en: {
       term: "Banker's algorithm",
-      match: ["banker's algorithm", 'banker'],
+      match: ["banker's algorithm"],
       def: 'Avoids deadlock by granting a resource request only if, afterwards, there is still an order in which every process can finish (a safe state). It requires knowing up front the most each one will ask for.',
     },
-    topic: { slug: 'sincro', title: 'Los otros clásicos' },
+    url: WIKI_EN + 'Banker%27s_algorithm',
   },
   barber: {
     es: {

@@ -142,7 +142,7 @@ const ES = {
   unbounded: (n: number) =>
     `El BFS no termina: hay lugares que crecen sin límite → la red <strong>NO es acotada</strong> y su grafo de alcance es <strong>infinito</strong> (mostramos los primeros ${n}). En el prod-cons esto es un buffer que explota.`,
   bounded: (n: number, d: number) =>
-    `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida)${d === 0 ? ', la red es viva' : ''}, acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
+    `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida), acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
   bfsDone: (n: number) => `BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`,
 };
 
@@ -179,7 +179,7 @@ const EN: typeof ES = {
   unbounded: (n) =>
     `BFS doesn't terminate: some places grow without limit → the net is <strong>NOT bounded</strong> and its reachability graph is <strong>infinite</strong> (showing the first ${n}). In prod-cons, this is a buffer that blows up.`,
   bounded: (n, d) =>
-    `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out)${d === 0 ? ', the net is live' : ''}, bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
+    `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out), bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
   bfsDone: (n) => `BFS finished: it explored ${n} markings following every enabled transition.`,
 };
 

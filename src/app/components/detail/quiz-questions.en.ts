@@ -789,7 +789,7 @@ export const QUESTIONS_EN: Question[] = [
       'To connect two transitions directly.',
     ],
     correct: 0,
-    explain: "It's needed for readers-writer: the writer only gets in if there are no readers. The inhibitor arc doesn't consume tokens, and it gives nets Turing power.",
+    explain: "It's needed for readers-writer when the number of readers is unbounded: the writer only gets in if there are no readers. With at most k readers an ordinary net is enough (the writer takes k tokens at once, with an arc of weight k). The inhibitor arc doesn't consume tokens, and it gives nets Turing power.",
   },
   {
     sec: 'Petri',
