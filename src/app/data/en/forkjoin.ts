@@ -68,7 +68,7 @@ let s = ['a','b','c','d','e'].par_iter()
     .reduce(|| String::new(),
             |mut a: String, b: String| { a.push_str(&amp;b); a });</span>
 <ul>
-<li><code>par_iter()</code> creates a parallel iterator: the library handles the threads and distributes the work (one task per vector element).</li>
+<li><code>par_iter()</code> creates a parallel iterator: the library handles the threads and distributes the work: it splits the vector into chunks (not one task per element) and spreads them across the threads with work stealing.</li>
 <li><code>reduce()</code> and <code>reduce_with()</code> combine the results.</li>
 </ul>
 <p><strong>MapReduce</strong> is the programming model for processing large volumes of data with this idea: it splits the work in two parts (<strong>map</strong> the data and then <strong>reduce</strong> it) and does it in parallel across many computers.</p>
@@ -79,7 +79,7 @@ let s = ['a','b','c','d','e'].par_iter()
       widget: 'simd-detail',
       html: `
 <p>Fork-join has a cost floor: <strong>even launching a task costs</strong> computation and memory accesses (locality is lost), and CPU cores are few. When the problem is <strong>a simple computation over a huge data set</strong> (processing audio, images or video, training neural networks) and <strong>each data item is independent</strong>, there is a finer tool: vectorization.</p>
-<p>When Moore's law "stopped", more transistors no longer translated into more speed. Instead, <strong>multiple ALUs operating concurrently on the same registers</strong> were added. That gave birth to the <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>) instruction sets: MMX, SSE and AVX on x86, and NEON on ARM.</p>
+<p>When clock frequencies stopped rising (in the mid-2000s, with the end of <em>Dennard scaling</em>), the extra transistors that Moore's law kept delivering could no longer be turned into single-core speed. Instead, <strong>multiple ALUs operating concurrently on the same registers</strong> were added. That gave birth to the <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>) instruction sets: MMX, SSE and AVX on x86, and NEON on ARM.</p>
 <ul>
 <li>Each variable (register) is a <strong>fixed-size vector</strong>, usually 128 to 512 bits.</li>
 <li>It is divided into <strong>N lanes</strong> according to the data size. A 512-bit register holds 16 32-bit integers, or 8 64-bit floats.</li>
@@ -111,7 +111,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <p><strong>Programming model: a thread hierarchy.</strong></p>
 <ul>
 <li>The program is divided into a <strong>grid</strong> of independent <strong>workgroups</strong>, each with N <strong>threads</strong> (in CUDA: <em>blocks</em> and <em>threads</em>).</li>
-<li>Each workgroup runs in parallel over the same shared memory space, much like a SIMD lane: you can think of <strong>all its threads as sharing the program counter</strong>.</li>
+<li>The threads of a workgroup share the same shared memory space. Each <strong>thread</strong> is like a SIMD <em>lane</em>: the hardware runs them in fixed-size groups (the <em>warp</em> of the next point) that <strong>share the program counter</strong> and advance in lockstep. A large workgroup holds several such groups, and each one can be at a different instruction.</li>
 <li>Performance is best when the number of threads in a workgroup is a <strong>multiple of 32</strong>, because implementations define operations over that many lanes ("<em>warp</em>" in CUDA, "<em>SIMD-group</em>" in Metal).</li>
 <li>Each thread knows which data item is its own from its indices: <code>workgroup_id</code>, <code>local_invocation_id</code> and <code>global_invocation_id = workgroup_id × size + local</code>. That is what <code>threadindexing.rs</code> prints.</li>
 </ul>
@@ -123,7 +123,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | gray &lt;&lt; 8 | gray &lt;&lt; 16;
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
 }</span>
 <p><strong>The typical program</strong> (host = CPU, device = GPU):</p>
 <ol>

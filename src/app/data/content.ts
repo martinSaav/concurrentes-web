@@ -246,7 +246,7 @@ let s = ['a','b','c','d','e'].par_iter()
     .reduce(|| String::new(),
             |mut a: String, b: String| { a.push_str(&amp;b); a });</span>
 <ul>
-<li><code>par_iter()</code> crea un iterador paralelo: la biblioteca maneja los threads y distribuye el trabajo (una tarea por elemento del vector).</li>
+<li><code>par_iter()</code> crea un iterador paralelo: la biblioteca maneja los threads y distribuye el trabajo: parte el vector en pedazos (no crea una tarea por elemento) y los reparte entre los threads con work stealing.</li>
 <li><code>reduce()</code> y <code>reduce_with()</code> combinan los resultados.</li>
 </ul>
 <p><strong>MapReduce</strong> es el modelo de programación para procesar grandes volúmenes de datos con esta idea: divide el trabajo en dos partes (<strong>mapear</strong> los datos y luego <strong>reducirlos</strong>) y lo hace en paralelo usando muchas computadoras.</p>
@@ -257,7 +257,7 @@ let s = ['a','b','c','d','e'].par_iter()
         widget: 'simd-detail',
         html: `
 <p>Fork-join tiene un piso de costo: <strong>lanzar incluso una task cuesta</strong> cómputo y accesos a memoria (se pierde localidad), y los cores de la CPU son pocos. Cuando el problema es <strong>un cómputo simple sobre un conjunto enorme de datos</strong> (procesar sonido, imágenes o video, entrenar redes neuronales) y <strong>cada dato es independiente</strong>, hay una herramienta más fina: la vectorización.</p>
-<p>Cuando la ley de Moore "se detuvo", el aumento de transistores dejó de traducirse en más velocidad. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
+<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
 <ul>
 <li>Cada variable (registro) es un <strong>vector de tamaño fijo</strong>, generalmente de 128 a 512 bits.</li>
 <li>Se divide en <strong>N lanes</strong> (carriles) según el tamaño de los datos. Un registro de 512 bits aloja 16 enteros de 32 bits, o bien 8 flotantes de 64.</li>
@@ -289,7 +289,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <p><strong>Modelo de programación: jerarquía de hilos.</strong></p>
 <ul>
 <li>El programa se divide en un <strong>grid</strong> de <strong>workgroups</strong> independientes, cada uno con N <strong>threads</strong> (en CUDA: <em>blocks</em> y <em>threads</em>).</li>
-<li>Cada workgroup se ejecuta en paralelo sobre un mismo espacio de memoria compartida, de forma equivalente a un lane SIMD: se puede pensar que <strong>todos sus threads comparten el program counter</strong>.</li>
+<li>Los threads de un workgroup comparten un mismo espacio de memoria compartida. Cada <strong>thread</strong> equivale a un <em>lane</em> SIMD: el hardware los ejecuta en grupos fijos (el <em>warp</em> del punto siguiente) que <strong>comparten el program counter</strong> y avanzan en lockstep. Un workgroup grande tiene varios de esos grupos, y cada uno puede estar en una instrucción distinta.</li>
 <li>La performance es óptima cuando la cantidad de threads de un workgroup es <strong>múltiplo de 32</strong>, porque las implementaciones definen operaciones con esa cantidad de lanes ("<em>warp</em>" en CUDA, "<em>SIMD-group</em>" en Metal).</li>
 <li>Cada thread sabe qué dato le toca por sus índices: <code>workgroup_id</code>, <code>local_invocation_id</code> y <code>global_invocation_id = workgroup_id × tamaño + local</code>. Es lo que imprime <code>threadindexing.rs</code>.</li>
 </ul>
@@ -301,7 +301,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | gray &lt;&lt; 8 | gray &lt;&lt; 16;
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
 }</span>
 <p><strong>El típico programa</strong> (host = CPU, device = GPU):</p>
 <ol>
