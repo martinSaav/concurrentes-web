@@ -133,7 +133,7 @@ interface Hit extends Entry {
             <kbd class="esc">Esc</kbd>
           </div>
 
-          @if (term().length > 0 && hits().length === 0) {
+          @if (term().trim().length >= 2 && hits().length === 0) {
             <div class="empty">
               {{ t().noHits }} <b>{{ term() }}</b>.
               <span>{{ t().noHitsTip }}</span>
