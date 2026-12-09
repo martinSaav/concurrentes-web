@@ -479,7 +479,7 @@ else
 <p><strong>Invariantes</strong> (condiciones que deben cumplirse <em>siempre</em>; sirven para probar que nunca se llega a un estado inválido):</p>
 <ul>
 <li><span class="formula">S.V ≥ 0</span>: nunca puede haber un número negativo de recursos.</li>
-<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los bloqueos.</li>
+<li><span class="formula">S.V = k + #signal(S) − #wait(S)</span>: el número actual de recursos es igual a la cantidad inicial (k), más las señales realizadas, menos los wait <strong>completados</strong> (un wait que se bloquea no decrementa V).</li>
 </ul>
 <ul>
 <li>Un <strong>semáforo binario</strong> es uno cuyo V solo puede valer 0 o 1, y se suele inicializar en 1 (≈ mutex, pero sin dueño: cualquiera puede hacer signal; más flexible y más peligroso). Hacer signal con V = 1 es un error. Ojo: un semáforo general inicializado en 1 <strong>no</strong> es binario: un signal de más lo lleva a 2 y deja pasar a dos procesos a la vez.</li>
