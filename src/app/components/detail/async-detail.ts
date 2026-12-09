@@ -363,6 +363,13 @@ export class AsyncDetail implements OnDestroy {
   toggleBlocking(): void {
     this.blocking.update((v) => !v);
     const b = this.blocking();
+    // si `timer` estaba bloqueando el hilo en su I/O, ahora ese sleep pasa a ser async:
+    // devuelve Pending y suelta el hilo (si no, nadie lo avanza y todo se congela)
+    const cur = this.current();
+    if (!b && cur?.id === 2 && cur.state === 'running' && cur.segs[cur.segIdx]?.kind === 'io') {
+      this.tasks.update((ts) => ts.map((t) => (t.id === cur.id ? { ...t, state: 'pending' as TaskState } : t)));
+      this.currentId.set(null);
+    }
     this.logEv((t) => (b ? t.setBlocking : t.setAsync));
   }
 

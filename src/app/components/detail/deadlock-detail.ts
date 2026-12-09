@@ -32,6 +32,7 @@ const ES = {
   table: 'mesa',
   seats: 'asientos',
   ph: 'F',
+  philAria: (n: number, st: string) => `Filósofo ${n}: ${st}`,
   deadBanner: 'DEADLOCK: los 5 tienen un tenedor y esperan el otro, un ciclo de espera perfecto',
   coffman: 'Condiciones de Coffman',
   conditions: ['Exclusión mutua', 'Hold and wait', 'Sin desalojo', 'Espera circular'],
@@ -78,6 +79,7 @@ const EN: typeof ES = {
   table: 'table',
   seats: 'seats',
   ph: 'P',
+  philAria: (n, st) => `Philosopher ${n}: ${st}`,
   deadBanner: 'DEADLOCK: all 5 hold one fork and wait for the other, a perfect wait cycle',
   coffman: 'Coffman conditions',
   conditions: ['Mutual exclusion', 'Hold and wait', 'No preemption', 'Circular wait'],
@@ -190,7 +192,9 @@ type Text = typeof ES;
 
             <!-- filósofos -->
             @for (p of phils(); track p.id) {
-              <g class="phil" (click)="poke(p.id)">
+              <g class="phil" role="button" tabindex="0" [attr.aria-label]="t().philAria(p.id, philLabel(p))"
+                 (click)="poke(p.id)" (keydown.enter)="poke(p.id)"
+                 (keydown.space)="poke(p.id); $event.preventDefault()">
                 <circle
                   [attr.cx]="px(p.id)" [attr.cy]="py(p.id)" r="8"
                   [attr.fill]="philFill(p)"
@@ -251,6 +255,7 @@ type Text = typeof ES;
     .table-wrap.dead { border-color: var(--st-dead); }
     .table-wrap svg { width: 100%; height: 100%; position: absolute; inset: 0; }
     .phil { cursor: pointer; }
+    .phil:focus-visible circle { stroke: #fff; stroke-width: 1.4; }
     .fork { transition: cx 0.35s, cy 0.35s, x 0.35s, y 0.35s, fill 0.25s; }
     .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: var(--st-dead-bg); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 6px 14px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
 

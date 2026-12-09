@@ -19,7 +19,7 @@ interface Wire {
   dur: number;
   type: MsgType;
   label: string;
-  payload?: { list?: number[]; starter?: number; leader?: number };
+  payload?: { list?: number[]; starter?: number; leader?: number; seen?: number[] };
   /** id del mensaje en el historial del diagrama de secuencia */
   hid: number;
 }
@@ -749,7 +749,12 @@ export class LeaderDetail implements OnDestroy {
       // el destino murió en vuelo: se re-rutea al siguiente vivo (anillo) o se pierde (bully)
       if (this.mode() === 'ring' && (w.type === 'ELECTION' || w.type === 'COORD')) {
         const next = this.nextAlive(to);
-        if (next !== null && next !== w.from) this.send(w.from, next, w.type, w.label, w.payload);
+        if (next === w.from) {
+          // el emisor quedó solo en su tramo del anillo: el mensaje "le vuelve" a él
+          this.deliver({ ...w, to: w.from });
+        } else if (next !== null) {
+          this.send(w.from, next, w.type, w.label, w.payload);
+        }
       }
       return;
     }
@@ -757,9 +762,12 @@ export class LeaderDetail implements OnDestroy {
     if (this.mode() === 'ring') {
       if (w.type === 'ELECTION') {
         const { list = [], starter = 0 } = w.payload ?? {};
-        if (to === starter) {
-          const max = Math.max(...list);
-          this.logEv((t) => t.lap(list, max));
+        // la vuelta termina cuando el mensaje llega a alguien que ya está en la lista:
+        // normalmente el que la empezó; si ese murió, el primero que se encuentra a sí mismo
+        if (to === starter || list.includes(to)) {
+          const alive = list.filter((id) => this.isAlive(id));
+          const max = Math.max(...alive);
+          this.logEv((t) => t.lap(alive, max));
           const next = this.nextAlive(to);
           if (next === null || next === to) {
             this.finishElection(max);
@@ -774,13 +782,20 @@ export class LeaderDetail implements OnDestroy {
           this.send(to, next, 'ELECTION', `E[${newList.join(',')}]`, { list: newList, starter });
         }
       } else if (w.type === 'COORD') {
-        const { leader = 0, starter = 0 } = w.payload ?? {};
+        const { leader = 0, starter = 0, seen = [starter] } = w.payload ?? {};
         this.leader.set(leader);
+        // igual que ELECTION: la vuelta se cierra al volver a alguien que ya lo recibió
+        // (no solo al que la empezó, que puede haber muerto en el medio)
+        if (seen.includes(to)) {
+          this.finishElection(leader);
+          return;
+        }
+        const nowSeen = [...seen, to];
         const next = this.nextAlive(to);
-        if (next === null || next === starter) {
+        if (next === null || nowSeen.includes(next)) {
           this.finishElection(leader);
         } else {
-          this.send(to, next, 'COORD', `C:${leader}`, w.payload);
+          this.send(to, next, 'COORD', `C:${leader}`, { ...w.payload, seen: nowSeen });
         }
       }
     } else {

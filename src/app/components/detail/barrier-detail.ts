@@ -260,6 +260,8 @@ export class BarrierDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
   private crossTimer = 0;
+  /** último hilo que llegó a la barrera en la fase en curso (se borra cuando se abre) */
+  private lastArrived: number | null = null;
 
   private fresh(): Th[] {
     return Array.from({ length: N }, (_, id) => ({
@@ -301,6 +303,7 @@ export class BarrierDetail implements OnDestroy {
       if (this.threads().every((t) => t.state === 'done')) {
         this.threads.set(this.fresh());
         this.leader.set(null);
+        this.lastArrived = null;
         this.msg.set((t) => t.again);
       }
       this.running.set(true);
@@ -321,6 +324,7 @@ export class BarrierDetail implements OnDestroy {
         if (this.withBarrier() && t.x >= BARRIER_X) {
           t.x = BARRIER_X;
           t.state = 'wait';
+          this.lastArrived = t.id;
         } else if (t.x >= 100) {
           // sin barrera: pasa directo a la fase siguiente
           t.phase++;
@@ -341,8 +345,9 @@ export class BarrierDetail implements OnDestroy {
 
     // ¿llegaron todos a la barrera?
     if (this.withBarrier() && ts.every((t) => t.state === 'wait')) {
-      // el líder es el último que llegó = el que menos esperó
-      const lead = ts.reduce((a, b) => (a.waited <= b.waited ? a : b));
+      // el líder es el último que llegó en ESTA fase (`waited` acumula todas las fases)
+      const lead = ts.find((t) => t.id === this.lastArrived) ?? ts[ts.length - 1];
+      this.lastArrived = null;
       this.leader.set(lead.id);
       for (const t of ts) t.state = 'cross';
       const who = lead.id + 1;
@@ -366,6 +371,7 @@ export class BarrierDetail implements OnDestroy {
     cancelAnimationFrame(this.rafId);
     this.threads.set(this.fresh());
     this.leader.set(null);
+    this.lastArrived = null;
     this.msg.set(null);
   }
 
