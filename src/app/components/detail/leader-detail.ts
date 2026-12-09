@@ -88,7 +88,7 @@ const ES = {
     'El mensaje ELECTION recorre el anillo <strong>juntando los ids vivos</strong>; al volver al iniciador, el máximo es el líder y una segunda vuelta (COORDINATOR) lo anuncia. Los nodos muertos se saltean.',
   rulesBully:
     'El iniciador manda ELECTION a todos los ids <strong>mayores</strong>. Si alguno responde OK, se baja (el grande "lo apura"). El que no recibe OK se proclama y manda COORDINATOR a todos. Un nodo que revive con id alto <strong>le roba el liderazgo</strong> al actual.',
-  setRing: 'Modo anillo (Chang-Roberts, como <code>ring.rs</code>): mensajes solo al vecino siguiente.',
+  setRing: 'Modo anillo (como <code>ring.rs</code>: la elección junta los ids vivos, al estilo LeLann): mensajes solo al vecino siguiente.',
   setBully: 'Modo bully (como <code>bully.rs</code>): mensajes directos a los ids mayores.',
   leaderDied: (n: number) => `Murió el nodo ${n}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`,
   died: (n: number) => `Murió el nodo ${n} (no era el líder: nadie se inmuta).`,
@@ -140,7 +140,7 @@ const EN: typeof ES = {
     'The ELECTION message travels around the ring <strong>collecting the live ids</strong>; when it gets back to the initiator, the maximum is the leader and a second lap (COORDINATOR) announces it. Dead nodes are skipped.',
   rulesBully:
     'The initiator sends ELECTION to every <strong>higher</strong> id. If any of them replies OK, it backs off (the bigger one "bullies" it). The one that gets no OK proclaims itself and sends COORDINATOR to everyone. A node that revives with a high id <strong>steals the leadership</strong> from the current one.',
-  setRing: 'Ring mode (Chang-Roberts, like <code>ring.rs</code>): messages only to the next neighbour.',
+  setRing: 'Ring mode (like <code>ring.rs</code>: the election collects the live ids, LeLann-style): messages only to the next neighbour.',
   setBully: 'Bully mode (like <code>bully.rs</code>): direct messages to the higher ids.',
   leaderDied: (n) => `Node ${n} died… and it was the LEADER! In ~1s someone notices the silence (heartbeat timeout).`,
   died: (n) => `Node ${n} died (it wasn't the leader: nobody cares).`,
@@ -179,7 +179,7 @@ const SEQ_K = 0.07;
 const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
 
 /**
- * Elección de líder: anillo (Chang-Roberts, como ring.rs) vs bully (bully.rs).
+ * Elección de líder: anillo (como ring.rs: junta los ids vivos, estilo LeLann) vs bully (bully.rs).
  * Click en un nodo lo mata/revive. Matá al líder y mirá la elección correr;
  * compará cuántos mensajes cuesta cada algoritmo. La vista de secuencia dibuja
  * cada mensaje en el tiempo: sale del emisor y llega al receptor más abajo.
