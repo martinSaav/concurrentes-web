@@ -84,12 +84,13 @@ const ES = {
     `Ciclo <code>${c}</code>: deadlock. Probá borrar una arista (click en sus dos nodos) para romperlo.`,
   presetNoCycle: 'Sin ciclos: no hay deadlock. Todos los procesos pueden eventualmente avanzar.',
   cleared: 'Grafo vacío. Armá el tuyo: click en un proceso y después en un recurso.',
+  nodeAria: (n: string, proc: boolean) => `${n}: ${proc ? 'proceso' : 'recurso'}`,
   nowhere: (o: string) => `El probe de ${o} no tiene a quién seguir: no está esperando a nadie.`,
   launched: (o: string) => `<strong>${o}</strong> lanza un probe siguiendo su cadena de espera…`,
   back: (o: string) =>
     `El probe <strong>volvió a ${o}</strong>, que fue quien lo lanzó → hay un <strong>ciclo</strong>: deadlock confirmado. Así se detecta sin que nadie conozca el grafo completo.`,
-  stopped: (n: string) =>
-    `El probe llegó a <strong>${n}</strong> y ahí se corta la cadena (nadie más está esperando). <strong>No hay ciclo</strong> → no hay deadlock.`,
+  stopped: (n: string, o: string) =>
+    `El probe se reenvió por todas las aristas y llegó hasta <strong>${n}</strong>, donde se corta la cadena (nadie más está esperando). Nunca volvió a <strong>${o}</strong> → <strong>no hay ciclo</strong> que pase por ${o}.`,
 };
 
 const EN: typeof ES = {
@@ -134,12 +135,13 @@ const EN: typeof ES = {
     `Cycle <code>${c}</code>: deadlock. Try removing an edge (click its two nodes) to break it.`,
   presetNoCycle: 'No cycles: no deadlock. Every process can eventually make progress.',
   cleared: 'Empty graph. Build your own: click a process and then a resource.',
+  nodeAria: (n, proc) => `${n}: ${proc ? 'process' : 'resource'}`,
   nowhere: (o) => `${o}'s probe has nobody to follow: it isn't waiting for anyone.`,
   launched: (o) => `<strong>${o}</strong> sends a probe along its wait chain…`,
   back: (o) =>
     `The probe <strong>came back to ${o}</strong>, the one that sent it → there is a <strong>cycle</strong>: deadlock confirmed. That's how it is detected without anyone knowing the whole graph.`,
-  stopped: (n) =>
-    `The probe reached <strong>${n}</strong> and the chain stops there (nobody else is waiting). <strong>No cycle</strong> → no deadlock.`,
+  stopped: (n, o) =>
+    `The probe was forwarded along every edge and got as far as <strong>${n}</strong>, where the chain stops (nobody else is waiting). It never came back to <strong>${o}</strong> → <strong>no cycle</strong> goes through ${o}.`,
 };
 
 type Text = typeof ES;
@@ -201,7 +203,10 @@ type Text = typeof ES;
 
             <!-- nodos -->
             @for (n of nodes; track n; let i = $index) {
-              <g class="node" (click)="clickNode(n)">
+              <g class="node" role="button" tabindex="0" [attr.aria-label]="t().nodeAria(n, isProc(n))"
+                 [attr.aria-pressed]="selected() === n"
+                 (click)="clickNode(n)" (keydown.enter)="clickNode(n)"
+                 (keydown.space)="clickNode(n); $event.preventDefault()">
                 @if (isProc(n)) {
                   <circle [attr.cx]="nx(i)" [attr.cy]="ny(i)" r="6.5"
                           [attr.fill]="fill(n)" [attr.stroke]="stroke(n)" [attr.stroke-width]="selected() === n ? 1.2 : 0.7"
@@ -263,6 +268,7 @@ type Text = typeof ES;
     .stage.dead { border-color: var(--st-dead); }
     .stage svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
     .node { cursor: pointer; }
+    .node:focus-visible > :first-child { stroke: #fff; stroke-width: 1.2; }
     .nl { fill: #e6e9f0; font-size: 3.4px; font-weight: 800; font-family: Consolas, monospace; }
     .halo { paint-order: stroke; stroke: #121820; stroke-width: 0.8px; }
     .edge { stroke: var(--st-idle); stroke-width: 0.45; }
@@ -476,19 +482,15 @@ export class WaitgraphDetail implements OnDestroy {
   private rafId = 0;
   private lastTs = 0;
 
+  private fadeTimer: ReturnType<typeof setTimeout> | undefined;
+
   launchProbe(): void {
-    const origin = this.blockedProcs()[0];
+    if (this.running()) return;
+    clearTimeout(this.fadeTimer);
+    // si hay un ciclo, lo lanza un proceso que está en él: solo a ese le vuelve su probe
+    const origin = this.cycle().find((n) => this.isProc(n)) ?? this.blockedProcs()[0];
     if (!origin) return;
-    // el probe sigue la cadena de espera mientras pueda
-    const path: string[] = [origin];
-    let cur = origin;
-    for (let k = 0; k < 12; k++) {
-      const next = this.edges().find((e) => e.from === cur)?.to;
-      if (!next) break;
-      path.push(next);
-      if (next === origin) break;
-      cur = next;
-    }
+    const path = this.probePath(origin);
     if (path.length < 2) {
       this.msg.set((t) => t.nowhere(origin));
       return;
@@ -500,12 +502,37 @@ export class WaitgraphDetail implements OnDestroy {
     this.rafId = requestAnimationFrame(this.tick);
   }
 
+  /**
+   * El probe se reenvía por TODAS las aristas salientes. Para animarlo se elige una rama:
+   * la que vuelve al origen si existe; si no, la más larga (termina donde nadie espera).
+   */
+  private probePath(origin: string): string[] {
+    const edges = this.edges();
+    let longest: string[] = [origin];
+    const dfs = (path: string[]): string[] | null => {
+      if (path.length > longest.length) longest = path;
+      const cur = path[path.length - 1];
+      for (const e of edges) {
+        if (e.from !== cur) continue;
+        if (e.to === origin) return [...path, origin];
+        if (path.includes(e.to)) continue;
+        const found = dfs([...path, e.to]);
+        if (found) return found;
+      }
+      return null;
+    };
+    return dfs([origin]) ?? longest;
+  }
+
   private readonly tick = (now: number): void => {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
     const p = this.probe();
-    if (!p) return;
+    if (!p) {
+      this.running.set(false);
+      return;
+    }
     const nt = p.t + dt / 700;
     if (nt >= 1) {
       const nextIdx = p.idx + 1;
@@ -518,9 +545,10 @@ export class WaitgraphDetail implements OnDestroy {
           const o = p.origin;
           this.msg.set((t) => t.back(o));
         } else {
-          this.msg.set((t) => t.stopped(arrived));
+          const o = p.origin;
+          this.msg.set((t) => t.stopped(arrived, o));
         }
-        setTimeout(() => this.probe.set(null), 1200);
+        this.fadeTimer = setTimeout(() => this.probe.set(null), 1200);
         return;
       }
       this.probe.set({ ...p, idx: nextIdx, t: 0 });
@@ -544,10 +572,12 @@ export class WaitgraphDetail implements OnDestroy {
   private stopProbe(): void {
     this.running.set(false);
     cancelAnimationFrame(this.rafId);
+    clearTimeout(this.fadeTimer);
     this.probe.set(null);
   }
 
   ngOnDestroy(): void {
     cancelAnimationFrame(this.rafId);
+    clearTimeout(this.fadeTimer);
   }
 }
