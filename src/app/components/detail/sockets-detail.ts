@@ -87,9 +87,10 @@ const STEPS: SockStep[] = [
   {
     active: ['c_close', 's_close'],
     arrows: [
-      { dir: 'c2s', y: 86, label: 'close', kind: 'close' },
-      { dir: 's2c', y: 90, label: 'ACK + close', kind: 'close' },
-      { dir: 'c2s', y: 94, label: 'ACK', kind: 'close' },
+      { dir: 'c2s', y: 85, label: 'close', kind: 'close' },
+      { dir: 's2c', y: 89, label: 'ACK', kind: 'close' },
+      { dir: 's2c', y: 93, label: 'close', kind: 'close' },
+      { dir: 'c2s', y: 97, label: 'ACK', kind: 'close' },
     ],
   },
 ];
@@ -114,10 +115,10 @@ const ES = {
     '<strong>Three-way handshake</strong> completo (SYN → SYN-ACK ← ACK →). Recién ahora la conexión está <strong>establecida</strong> y pasa a la cola de <code>accept()</code>.',
     '<code>accept()</code> <strong>retorna un file descriptor NUEVO</strong>, exclusivo para hablar con este cliente. El socket pasivo original <strong>sigue escuchando</strong>, y por eso un servidor concurrente puede atender a varios a la vez (un thread o tarea por cada fd nuevo).',
     'Con la conexión abierta se usan <code>read()</code> / <code>write()</code> (o <code>send()</code> / <code>recv()</code>, que es lo mismo con una "distinción" de que son para sockets). El cliente envía su pedido.',
-    'El servidor lee del socket. <code>read()</code> <strong>bloquea</strong> hasta que haya datos disponibles. <em>(En Rust, <code>write</code> se acompaña de <code>flush()</code>: previene que el programa continúe sin haber escrito todos los bytes en la conexión.)</em>',
+    'El servidor lee del socket. <code>read()</code> <strong>bloquea</strong> hasta que haya datos disponibles. <em>(Del lado que escribe, en Rust conviene <code>write_all()</code>: un <code>write()</code> suelto puede escribir solo una parte del buffer. <code>flush()</code> importa si envolvés el stream en un <code>BufWriter</code>; sobre un <code>TcpStream</code> pelado no hace nada.)</em>',
     'El servidor procesa y responde por el mismo socket. La comunicación es <strong>bidireccional</strong> (full-duplex): ambos extremos pueden leer y escribir.',
     'El cliente recibe la respuesta. Con esto se completa el ciclo request/response.',
-    '<strong>El cierre en TCP es UNILATERAL</strong>: cualquiera de los dos puede iniciarlo, y <strong>cada parte cierra su lado</strong>. Por eso son 4 mensajes: close → ACK ← close ← ACK →. <em>(En Rust la conexión se cierra sola cuando el <code>TcpStream</code> se dropea; <code>shutdown()</code> permite cerrar solo lectura, solo escritura o ambas.)</em>',
+    '<strong>El cierre en TCP es UNILATERAL</strong>: cualquiera de los dos puede iniciarlo, y <strong>cada parte cierra su lado</strong>. Por eso son 4 mensajes: close → ACK ← close ← ACK → (a veces el ACK y el close del servidor viajan juntos en un mismo segmento, y son 3). <em>(En Rust la conexión se cierra sola cuando el <code>TcpStream</code> se dropea; <code>shutdown()</code> permite cerrar solo lectura, solo escritura o ambas.)</em>',
   ],
 };
 
@@ -141,10 +142,10 @@ const EN: typeof ES = {
     '<strong>Three-way handshake</strong> complete (SYN → SYN-ACK ← ACK →). Only now is the connection <strong>established</strong>, and it moves to the <code>accept()</code> queue.',
     '<code>accept()</code> <strong>returns a NEW file descriptor</strong>, just for talking to this client. The original passive socket <strong>keeps listening</strong>, which is why a concurrent server can serve several at once (one thread or task per new fd).',
     'With the connection open you use <code>read()</code> / <code>write()</code> (or <code>send()</code> / <code>recv()</code>, which are the same thing, "distinguished" as being for sockets). The client sends its request.',
-    'The server reads from the socket. <code>read()</code> <strong>blocks</strong> until data is available. <em>(In Rust, <code>write</code> goes together with <code>flush()</code>: it keeps the program from moving on before every byte has been written to the connection.)</em>',
+    'The server reads from the socket. <code>read()</code> <strong>blocks</strong> until data is available. <em>(On the writing side, Rust code should use <code>write_all()</code>: a bare <code>write()</code> may write only part of the buffer. <code>flush()</code> matters if you wrap the stream in a <code>BufWriter</code>; on a bare <code>TcpStream</code> it does nothing.)</em>',
     'The server processes it and replies over the same socket. Communication is <strong>bidirectional</strong> (full-duplex): both ends can read and write.',
     'The client receives the response. That completes the request/response cycle.',
-    '<strong>Closing in TCP is UNILATERAL</strong>: either side can start it, and <strong>each side closes its own end</strong>. That is why there are 4 messages: close → ACK ← close ← ACK →. <em>(In Rust the connection closes by itself when the <code>TcpStream</code> is dropped; <code>shutdown()</code> lets you close only reading, only writing or both.)</em>',
+    '<strong>Closing in TCP is UNILATERAL</strong>: either side can start it, and <strong>each side closes its own end</strong>. That is why there are 4 messages: close → ACK ← close ← ACK → (sometimes the server\'s ACK and close travel together in one segment, making it 3). <em>(In Rust the connection closes by itself when the <code>TcpStream</code> is dropped; <code>shutdown()</code> lets you close only reading, only writing or both.)</em>',
   ],
 };
 
