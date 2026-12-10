@@ -146,6 +146,62 @@ code {
   font-size: 0.92em;
 }
 
+/* Finales resueltos: un bloque por ejercicio, con la respuesta plegada */
+.topic-body .ej {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 14px 0;
+}
+.topic-body .ej-q { display: flex; gap: 10px; align-items: flex-start; }
+.topic-body .ej-q > div { flex: 1; min-width: 0; font-weight: 600; color: #fff; }
+.topic-body .ej-q > div > :last-child { margin-bottom: 0; }
+.topic-body .ej-q li { font-weight: 500; }
+.topic-body .ej-n {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--c, var(--accent));
+  color: var(--c, var(--accent));
+  border-radius: 7px;
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+.topic-body .ej-also { margin: 6px 0 0 36px; font-size: 0.82em; color: var(--text-dim); }
+.topic-body .ej-a { margin: 10px 0 0 36px; }
+.topic-body .ej-a > summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--c, var(--accent));
+  font-weight: 700;
+  font-size: 0.88em;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+.topic-body .ej-a > summary:hover { border-color: var(--c, var(--accent)); }
+.topic-body .ej-a[open] > summary { margin-bottom: 10px; }
+.topic-body .ej-body { border-top: 1px dashed var(--border); padding-top: 12px; }
+.topic-body .ej-body > :last-child { margin-bottom: 0; }
+.topic-body .ej-note { color: var(--text-dim); font-style: italic; }
+.topic-body .ej-teo { font-size: 0.9em; color: var(--text-dim); }
+.topic-body .ej-sub {
+  margin: 18px 0 8px;
+  font-weight: 700;
+  color: var(--c, var(--accent));
+}
+.topic-body .ej-body > .ej-sub:first-child { margin-top: 0; }
+.topic-body .ej-parts { list-style: none; padding-left: 0; margin: 6px 0 0; }
+.topic-body .ej-parts li { margin: 3px 0; }
+@media (max-width: 720px) {
+  .topic-body .ej-also, .topic-body .ej-a { margin-left: 0; }
+}
+
 /* ====== Kit de los widgets ======
    El "chrome" de todas las animaciones (encabezado, botones, velocidad, paneles,
    estado, pie con puntos) vive acá una sola vez. Cada widget define solo lo propio.

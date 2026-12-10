@@ -1,4 +1,5 @@
 import { REFS, Ref } from './refs';
+import { FINALES_SECTION } from './finales';
 
 export interface Topic {
   title: string;
@@ -1550,6 +1551,8 @@ liberar_vencidas():                      // periódico, también con el lock
       },
     ],
   },
+  /* ================================================================ */
+  FINALES_SECTION,
   /* ================================================================ */
   {
     slug: 'quiz',

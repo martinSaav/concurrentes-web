@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { I18n } from '../i18n';
 import { RaceDetail } from '../components/detail/race-detail';
 import { MutexDetail } from '../components/detail/mutex-detail';
@@ -90,7 +90,7 @@ import { Refs } from '../components/refs';
         @for (t of sec.topics; track $index; let i = $index) {
           <article class="topic" [id]="'t' + i">
             <h2><span class="num">{{ i + 1 }}</span> {{ t.title }}</h2>
-            <div class="topic-body" [innerHTML]="t.html"></div>
+            <div class="topic-body" [innerHTML]="t.html" (click)="follow($event)"></div>
             @switch (t.widget) {
               @case ('race-detail') {
                 @defer (on viewport; prefetch on idle) { <app-race-detail /> }
@@ -325,6 +325,7 @@ export class SectionPage {
   readonly slug = input.required<string>();
 
   private readonly i18n = inject(I18n);
+  private readonly router = inject(Router);
   readonly t = computed(() =>
     this.i18n.lang() === 'en'
       ? { home: 'Home', notFound: 'Section not found', back: 'Back to home' }
@@ -338,6 +339,23 @@ export class SectionPage {
     const i = all.findIndex((s) => s.slug === this.slug());
     return i > 0 ? all[i - 1] : null;
   });
+
+  /**
+   * Los links entre temas que vienen en el HTML del contenido (por ejemplo, de un final
+   * resuelto a la teoría) navegan con el router, sin recargar la página.
+   */
+  follow(e: MouseEvent): void {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element ? e.target.closest('a') : null;
+    const href = a?.getAttribute('href');
+    if (!href?.startsWith('/s/')) return;
+    e.preventDefault();
+    const frag = href.split('#')[1];
+    void this.router.navigateByUrl(href).then(() => {
+      // el tema puede montarse después de navegar (otra sección)
+      if (frag) setTimeout(() => document.getElementById(frag)?.scrollIntoView({ block: 'start' }), 60);
+    });
+  }
 
   readonly next = computed(() => {
     const all = this.i18n.sections();
