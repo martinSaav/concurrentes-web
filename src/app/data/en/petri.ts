@@ -53,8 +53,8 @@ export const PETRI: Section = {
 <li><strong>Banker</strong>: available resources are tokens; allocating/releasing moves them with weights. In the simulator's net each client asks for everything at once, which <em>prevents</em> deadlock (nobody holds part while waiting for the rest). Dijkstra's banker's algorithm, by contrast, <em>avoids</em> it: it grants partial requests only if the resulting state is safe.</li>
 </ul>
 <p><strong>Readers-writers with unboundedly many readers needs more power</strong>: "the writer enters only if there are NO readers" is a <em>zero</em> test, and classic nets can only test "there are at least W(p,t)". The net is extended with the <strong>inhibitor arc</strong> (it ends in a small circle): it enables the transition only if its place is <strong>empty</strong>.</p>
-<p>If there are known to be <strong>at most k readers</strong>, an ordinary net is enough: a place with k tokens, each reader takes 1 and gives it back, and the writer takes all k at once (an arc of weight k). That way nobody reads while someone writes and nobody writes while someone reads.</p>
-<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. An ordinary net can't test for empty; that's why, without a bound on the number of readers, readers-writers can't be done without an inhibitor.</span>`,
+<p>If there are known to be <strong>at most k readers</strong>, the inhibitor isn't needed: a <strong>general</strong> net (with weights) is enough. A place with k tokens, each reader takes 1 and gives it back, and the writer takes all k at once with an arc of weight k. That way nobody reads while someone writes and nobody writes while someone reads.</p>
+<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. A net without inhibitor arcs, ordinary or general, can't test for empty; that's why, without a bound on the number of readers, readers-writers can't be done without an inhibitor.</span>`,
     },
     {
       title: 'Solved exam exercise: charging station',

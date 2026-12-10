@@ -795,7 +795,7 @@ const QUESTIONS: Question[] = [
       'Para conectar dos transiciones directamente.',
     ],
     correct: 0,
-    explain: 'Hace falta en lector-escritor cuando la cantidad de lectores no tiene cota: el escritor entra solo si no hay lectores. Con a lo sumo k lectores alcanza una red ordinaria (el escritor toma k tokens de una vez, con un arco de peso k). El inhibidor no consume tokens, y le da a las redes poder de Turing.',
+    explain: 'Hace falta en lector-escritor cuando la cantidad de lectores no tiene cota: el escritor entra solo si no hay lectores. Con a lo sumo k lectores no hace falta: alcanza una red general, en la que el escritor toma k tokens de una vez con un arco de peso k. El inhibidor no consume tokens, y le da a las redes poder de Turing.',
   },
   {
     sec: 'Petri',

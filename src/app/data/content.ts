@@ -745,8 +745,8 @@ if wait_result.is_leader() {
 <li><strong>Banquero</strong>: los recursos disponibles son tokens; asignar/liberar los mueve con pesos. En la red del simulador cada cliente pide todo junto, lo que <em>previene</em> el deadlock (nadie retiene una parte mientras espera el resto). El algoritmo del banquero de Dijkstra, en cambio, lo <em>evita</em>: concede pedidos parciales solo si el estado que queda es seguro.</li>
 </ul>
 <p><strong>Lector-escritor con lectores ilimitados necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
-<p>Si se sabe que hay <strong>a lo sumo k lectores</strong>, alcanza con una red ordinaria: un lugar con k tokens, cada lector toma 1 y lo devuelve, y el escritor toma los k de una vez (un arco de peso k). Así nadie lee mientras escribe y nadie escribe mientras alguien lee.</p>
-<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red ordinaria no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>`,
+<p>Si se sabe que hay <strong>a lo sumo k lectores</strong>, no hace falta el inhibidor: alcanza con una red <strong>general</strong> (con pesos). Un lugar con k tokens, cada lector toma 1 y lo devuelve, y el escritor toma los k de una vez con un arco de peso k. Así nadie lee mientras escribe y nadie escribe mientras alguien lee.</p>
+<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red sin inhibidor, ordinaria o general, no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>`,
       },
       {
         title: 'Ejercicio de final resuelto: estación de carga',
@@ -1165,7 +1165,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
         refs: REFS.distribuidos.mutex,
         widget: 'distmutex-detail',
         html: `
-<p>El mismo problema de la sección crítica, sin memoria compartida. Hay que seguir garantizando lo mismo que en una sola máquina: <strong>a lo sumo un proceso en la sección crítica</strong> (safety), <strong>sin deadlock ni starvation</strong> (liveness) y, en lo posible, atendiendo los pedidos en orden.</p>
+<p>El mismo problema de la sección crítica, sin memoria compartida. Hay que seguir garantizando lo mismo que en una sola máquina: <strong>a lo sumo un proceso en la sección crítica</strong> y <strong>sin deadlock</strong> (safety), <strong>sin starvation</strong> (liveness) y, en lo posible, atendiendo los pedidos en orden.</p>
 <p><strong>Por qué es más difícil que en una sola computadora:</strong></p>
 <ul>
 <li><strong>No hay memoria compartida</strong>: no hay un lock ni una variable que todos puedan ver, ni instrucciones atómicas (test-and-set) que los coordinen. Todo acuerdo se arma con mensajes.</li>

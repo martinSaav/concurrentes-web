@@ -98,7 +98,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       title: 'Distributed mutual exclusion',
       widget: 'distmutex-detail',
       html: `
-<p>The same critical-section problem, without shared memory. You still have to guarantee the same as on a single machine: <strong>at most one process in the critical section</strong> (safety), <strong>no deadlock or starvation</strong> (liveness) and, if possible, serving requests in order.</p>
+<p>The same critical-section problem, without shared memory. You still have to guarantee the same as on a single machine: <strong>at most one process in the critical section</strong> and <strong>no deadlock</strong> (safety), <strong>no starvation</strong> (liveness) and, if possible, serving requests in order.</p>
 <p><strong>Why it's harder than on a single computer:</strong></p>
 <ul>
 <li><strong>No shared memory</strong>: there is no lock or variable everyone can see, and no atomic instructions (test-and-set) to coordinate them. Every agreement is built from messages.</li>
