@@ -71,10 +71,10 @@ const A = {
     `<p>N procesos ejecutan cada uno un <strong>loop infinito</strong>. Una parte de ese código accede a un recurso compartido: es la <strong>sección crítica</strong> (SC). El problema es diseñar un <strong>preprotocolo</strong> (lo que se ejecuta para entrar) y un <strong>postprotocolo</strong> (lo que se ejecuta al salir) que garanticen que el recurso se use de forma ordenada, sin race conditions.</p>
 <p><strong>Programa modelo:</strong></p>
 <span class="rust">loop
-    sección no crítica
-    preprotocolo
-    sección crítica
-    postprotocolo
+    non-critical section
+    pre-protocol
+    critical section
+    post-protocol
 end loop</span>
 <p><strong>Supuestos del modelo:</strong></p>
 <ul>
@@ -153,18 +153,18 @@ end loop</span>
 <li><strong>L</strong>: un <strong>conjunto</strong> de procesos bloqueados, inicialmente vacío.</li>
 </ul>
 <p>Y dos operaciones <strong>atómicas</strong> (lo garantiza el sistema operativo):</p>
-<span class="rust">wait(S):     // p(S): pedir un recurso
+<span class="rust">wait(S):     // p(S): ask for a resource
     if S.V &gt; 0
         S.V := S.V - 1
     else
         S.L := S.L ∪ {p}
         p.state := blocked
 
-signal(S):   // v(S): devolver un recurso
+signal(S):   // v(S): give a resource back
     if S.L = ∅
         S.V := S.V + 1
     else
-        sea q ∈ S.L (cualquiera)
+        let q ∈ S.L (any)
         S.L := S.L - {q}
         q.state := ready</span>
 <ul>
@@ -185,14 +185,14 @@ signal(S):   // v(S): devolver un recurso
 
   semUso: part(
     `<p><strong>Pool de conexiones a una base de datos.</strong> Un servidor atiende cientos de pedidos concurrentes, pero la base acepta <strong>10 conexiones</strong> a la vez. Con un semáforo inicializado en 10:</p>
-<span class="rust">conexiones := Semaphore(10)
+<span class="rust">connections := Semaphore(10)
 
-atender(pedido):
-    wait(conexiones)       // si ya hay 10 en uso, se bloquea
-    c := tomar una conexión libre del pool
-    consultar(c)
-    devolver c al pool
-    signal(conexiones)     // despierta a uno que esperaba</span>
+handle(request):
+    wait(connections)      // if 10 are in use, block
+    c := take a free connection from the pool
+    query(c)
+    return c to the pool
+    signal(connections)    // wake up one that was waiting</span>
 <p><strong>Por qué un semáforo:</strong> el problema es exactamente <strong>contar recursos idénticos</strong>. Un mutex deja pasar de a uno (desperdicia 9 conexiones); un monitor funcionaría, pero armando a mano lo que el semáforo ya trae (un contador y una cola de espera). Los que esperan quedan bloqueados sin busy waiting, y el invariante <span class="formula">en uso = 10 − V ≤ 10</span> garantiza que nunca se pasa el límite.</p>
 <p>Ojo: el semáforo cuenta conexiones pero no protege la estructura del pool; "tomar una conexión libre" necesita su propio mutex. Otros casos típicos: un estacionamiento con N lugares, limitar descargas simultáneas, el productor-consumidor con buffer acotado.</p>`,
     R.sem,
@@ -233,18 +233,18 @@ atender(pedido):
   monitorBuffer: part(
     `<p><strong>El buffer acotado con varios productores y consumidores.</strong> Hay dos condiciones distintas sobre el mismo estado (lleno, vacío) y además hace falta exclusión mutua sobre el buffer:</p>
 <span class="rust">monitor Buffer
-  buf: cola de N lugares
-  noLleno, noVacio: condition
+  buf: queue of N slots
+  notFull, notEmpty: condition
 
   operation append(d)
-    while buf lleno: waitC(noLleno)
-    agregar d a buf
-    signalC(noVacio)
+    while buf full: waitC(notFull)
+    add d to buf
+    signalC(notEmpty)
 
   operation take()
-    while buf vacío: waitC(noVacio)
-    d := sacar de buf
-    signalC(noLleno)
+    while buf empty: waitC(notEmpty)
+    d := remove from buf
+    signalC(notFull)
     return d</span>
 <p><strong>Justificación:</strong> con semáforos hacen falta tres (vacíos = N, llenos = 0, mutex = 1) y cada productor y consumidor tiene que hacer los wait <strong>en el orden correcto</strong>: si hace <code>wait(mutex)</code> antes de <code>wait(vacíos)</code> con el buffer lleno, se bloquea con el mutex tomado y nadie puede consumir: deadlock. Con el monitor esa lógica vive en un solo lugar y quien lo usa solo llama <code>append</code> y <code>take</code>: no puede equivocar el orden ni olvidarse de liberar la exclusión mutua.</p>`,
     R.monitor,
@@ -507,17 +507,17 @@ ${DG.cliSrvGrafo}
   socket: part(
     `<p>Un <strong>socket</strong> es la abstracción que da el sistema operativo para un <strong>extremo de una comunicación</strong> por red, identificado por <strong>dirección IP + puerto</strong> (y protocolo). Para el programa se usa como un archivo: se escribe y se lee. Es la interfaz entre la aplicación y la capa de transporte.</p>
 <p><strong>Modelo que implementa:</strong> <strong>pasaje de mensajes</strong> entre procesos que <strong>no comparten memoria</strong> (pueden estar en máquinas distintas), con el esquema <strong>cliente-servidor</strong>: el servidor hace <code>bind</code> a un puerto, <code>listen</code> y espera en <code>accept</code>; el cliente hace <code>connect</code>. Después los dos hacen <code>read</code> y <code>write</code> sobre la conexión.</p>
-<span class="rust">// servidor
+<span class="rust">// server
 let listener = TcpListener::bind("0.0.0.0:8080")?;
-for stream in listener.incoming() {         // accept: bloquea hasta que llega un cliente
+for stream in listener.incoming() {         // accept: blocks until a client arrives
     let stream = stream?;
-    thread::spawn(move || atender(stream)); // un thread por cliente
+    thread::spawn(move || handle(stream));  // one thread per client
 }
 
-// cliente
-let mut s = TcpStream::connect("servidor:8080")?;
-s.write_all(b"pedido")?;
-let n = s.read(&amp;mut buf)?;                 // bloquea hasta que llega la respuesta</span>
+// client
+let mut s = TcpStream::connect("server:8080")?;
+s.write_all(b"request")?;
+let n = s.read(&amp;mut buf)?;                 // blocks until the reply arrives</span>
 <p>Las operaciones son <strong>bloqueantes</strong> (accept, read), así que para atender a varios clientes a la vez el servidor usa un thread por conexión o un runtime async (Tokio).</p>`,
     R.sockets,
   ),

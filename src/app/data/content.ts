@@ -159,10 +159,10 @@ export const SECTIONS: Section[] = [
         html: `
 <p>La unidad básica: <code>std::thread</code>. Cada hilo tiene su stack propio; comparten el heap del proceso.</p>
 <span class="rust">let handle = thread::spawn(move || {
-    // corre en paralelo
-    trabajo_pesado()
+    // runs in parallel
+    heavy_work()
 });
-let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
+let result = handle.join().unwrap(); // waits and gets the value back</span>
 <ul>
 <li><code>spawn</code> recibe una <strong>closure <code>move</code></strong>: se lleva la propiedad de lo que captura (el hilo puede vivir más que la función que lo creó).</li>
 <li><code>join()</code> <strong>bloquea</strong> hasta que el hilo termine y devuelve <code>Result</code>: es <code>Err</code> si el hilo hizo panic; el panic <em>no</em> se propaga solo.</li>
@@ -239,10 +239,10 @@ let resultado = handle.join().unwrap(); // espera y recupera el valor</span>
         title: 'Rayon y MapReduce',
         html: `
 <p>Crear un hilo del SO por subtarea es caro y no escala (mergesort recursivo = miles de tareas). <strong>Rayon</strong> usa un <strong>pool de workers</strong> (≈ uno por core) con work stealing incorporado. Permite:</p>
-<span class="rust">// 2 tareas en paralelo
+<span class="rust">// 2 tasks in parallel
 let (v1, v2) = rayon::join(fn1, fn2);
 
-// N tareas en paralelo
+// N tasks in parallel
 vec.par_iter().for_each(|value| { do_something(value); });
 
 // map + reduce
@@ -395,9 +395,9 @@ let s = ['a','b','c','d','e'].par_iter()
         widget: 'mutex-detail',
         html: `
 <p><code>Mutex&lt;T&gt;</code> en Rust <strong>encierra al dato</strong>, no solo al código: la única forma de tocar la <code>T</code> es pasar por <code>lock()</code>, que devuelve un <code>MutexGuard</code>, un smart pointer que <strong>libera el lock automáticamente al salir de scope</strong> (RAII). Imposible olvidarse del unlock.</p>
-<span class="rust">let contador = Arc::new(Mutex::new(0));
+<span class="rust">let counter = Arc::new(Mutex::new(0));
 for _ in 0..N {
-    let c = Arc::clone(&amp;contador);
+    let c = Arc::clone(&amp;counter);
     thread::spawn(move || {
         *c.lock().unwrap() += 1;
     });
@@ -430,8 +430,8 @@ for _ in 0..N {
 <li>Regla: <em>muchos lectores</em> XOR <em>un escritor</em>. Espeja la regla de referencias del borrow checker (<code>&amp;T</code> múltiples XOR <code>&amp;mut T</code> única), pero chequeada en runtime.</li>
 <li>Riesgo: <strong>starvation del escritor</strong> si los lectores llegan sin parar. Las implementaciones suelen priorizar escritores encolados para evitarlo.</li>
 </ul>
-<span class="rust">fn read(&amp;self)  -&gt; LockResult&lt;RwLockReadGuard&lt;T&gt;&gt;   // bloquea hasta obtener acceso compartido
-fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // bloquea hasta obtener acceso exclusivo</span>
+<span class="rust">fn read(&amp;self)  -&gt; LockResult&lt;RwLockReadGuard&lt;T&gt;&gt;   // blocks until it gets shared access
+fn write(&amp;self) -&gt; LockResult&lt;RwLockWriteGuard&lt;T&gt;&gt;  // blocks until it gets exclusive access</span>
 <p>Ambos devuelven una guarda que libera el lock por <strong>RAII</strong> al salir de scope. Rust exige que <code>T</code> sea <strong><code>Send</code></strong> para compartirlo entre threads, y <strong><code>Sync</code></strong> para permitir acceso concurrente entre lectores.</p>
 <span class="warn"><strong>Locks envenenados</strong>: si un thread toma el lock de forma exclusiva (write) y mientras lo tiene ejecuta <code>panic!</code>, el lock queda <strong>envenenado</strong>: el dato pudo quedar a medio modificar. Todas las llamadas posteriores a <code>read()</code> y <code>write()</code> devuelven <code>Err</code>. Por eso el <code>.unwrap()</code> que ves en todos lados: está desenvolviendo ese Result.</span>`,
       },
@@ -568,7 +568,7 @@ else
         html: `
 <p>Problema: un hilo necesita esperar a que una <strong>condición sobre el estado compartido</strong> sea cierta ("hay trabajo", "arrancó el sistema"). Chequearla en un loop (<strong>busy-waiting</strong>) quema CPU y compite con el hilo que debe hacerla cierta.</p>
 <p>La <strong>condition variable</strong> permite <strong>dormir hasta que te avisen</strong>: <code>wait(guard)</code> <strong>suelta el lock y duerme, atómicamente</strong>; al despertar, <strong>re-adquiere el lock</strong> antes de devolver el control. <code>notify_one()</code> / <code>notify_all()</code> despiertan a quien espera.</p>
-<span class="rust">let (lock, cvar) = &amp;*par;
+<span class="rust">let (lock, cvar) = &amp;*pair;
 let mut started = lock.lock().unwrap();
 while !*started {
     started = cvar.wait(started).unwrap();
@@ -618,19 +618,19 @@ while !*started {
 </ul>
 <p><strong>Ejemplo: el buffer acotado como monitor.</strong> Todo el estado y toda la sincronización quedan adentro; el productor y el consumidor solo llaman <code>append</code> y <code>take</code>:</p>
 <span class="rust">monitor Buffer
-  buffer: cola de N lugares
+  buffer: queue with N slots
   notEmpty, notFull: condition
 
   operation append(d)
-    while buffer lleno
+    while buffer full
       waitC(notFull)
-    agregar d al buffer
+    add d to the buffer
     signalC(notEmpty)
 
   operation take()
-    while buffer vacío
+    while buffer empty
       waitC(notEmpty)
-    d &lt;- sacar del buffer
+    d &lt;- remove from the buffer
     signalC(notFull)
     return d</span>
 <p>Compará con la versión con semáforos de "Productor-consumidor": ahí cada productor y consumidor tiene que hacer los wait y signal <strong>en el orden correcto</strong> (semáforo primero, mutex después) o se cae en deadlock. Con el monitor, ese orden vive en un solo lugar y quien lo usa no puede equivocarse.</p>
@@ -647,10 +647,10 @@ while !*started {
         widget: 'barrier-detail',
         html: `
 <p><code>Barrier::new(n)</code>: permiten sincronizar varios threads en <strong>puntos determinados</strong> de un cálculo o algoritmo. Se usan para que se esperen entre sí hasta que todos alcancen cierto punto. En Rust son <strong>reutilizables</strong> automáticamente tras cada sincronización.</p>
-<span class="rust">let barrier = Barrier::new(n);       // n = threads a sincronizar
-let wait_result = barrier.wait();    // bloquea hasta que lleguen todos
+<span class="rust">let barrier = Barrier::new(n);       // n = threads to synchronize
+let wait_result = barrier.wait();    // blocks until everyone arrives
 if wait_result.is_leader() {
-    // este thread es el "líder" del grupo
+    // this thread is the group's "leader"
 }</span>
 <p>El método <code>wait()</code> devuelve un <code>BarrierWaitResult</code> cuyo <code>is_leader()</code> devuelve <strong>true para un solo hilo</strong> por ronda. La documentación dice que ese hilo es <strong>arbitrario</strong>; la implementación actual elige al último que llegó a la barrera, pero no conviene depender de eso. Los demás reciben false. Sirve para hacer un trabajo único entre fases (por ejemplo, consolidar resultados).</p>
 <p>Uso típico: algoritmos por <strong>fases/iteraciones</strong>: simulaciones por pasos, algoritmos paralelos por fases (multiplicación de matrices por bloques), motores de videojuegos donde las tareas (renderizado, física, IA) se sincronizan por frame. Es el "join" de fork-join pero <strong>reutilizable</strong> sin matar los hilos.</p>`,
@@ -850,7 +850,7 @@ or
 <p>Alternativa al estado compartido: los hilos se pasan <strong>mensajes</strong> por un canal. En Rust, <code>std::sync::mpsc</code>: <strong>multiple producer, single consumer</strong>. El <code>Sender</code> (<strong>tx</strong>) se clona para N productores; el <code>Receiver</code> (<strong>rx</strong>) es único.</p>
 <span class="rust">let (tx, rx) = mpsc::channel();
 thread::spawn(move || {
-    let val = String::from("Hola");
+    let val = String::from("Hello");
     tx.send(val).unwrap();
 });
 let received = rx.recv().unwrap();</span>
@@ -987,13 +987,13 @@ let received = rx.recv().unwrap();</span>
         html: `
 <p>Las <strong>tareas asincrónicas</strong> intercalan trabajo en un único thread (o en un pool chico). Son mucho más <strong>livianas</strong> que los threads, más rápidas de crear y con menos overhead de memoria → podés tener <strong>miles o decenas de miles</strong> en un programa.</p>
 <p>Lo lindo: el código async <strong>se parece</strong> al sincrónico. Es casi el mismo, salvo las operaciones que bloquean, que se manejan distinto. Compará el acceptor de un servidor:</p>
-<span class="rust">// sincrónico: un thread por conexión
+<span class="rust">// synchronous: one thread per connection
 for socket in listener.incoming() {
     let groups = chat_table.clone();
     thread::spawn(|| serve(socket?, groups));
 }
 
-// asincrónico: una TAREA por conexión
+// asynchronous: one TASK per connection
 let mut conns = listener.incoming();
 while let Some(socket) = conns.next().await {
     let groups = chat_table.clone();
@@ -1113,12 +1113,12 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p><strong>Sockets en UNIX</strong>: <code>STREAM</code> → TCP (entrega garantizada del flujo de bytes); <code>DATAGRAM</code> → UDP (entrega no garantizada, sin conexión); <code>RAW</code> → permite enviar paquetes IP; <code>SEQUENCED PACKET</code> → como stream pero preservando delimitadores de registro (SPP).</p>
 <p><strong>Secuencia del servidor</strong>: <code>socket()</code> reserva recursos → <code>bind()</code> le asigna una dirección local (imprescindible: el cliente necesita saber a dónde conectarse) → <code>listen()</code> lo convierte en <strong>socket pasivo</strong> (empieza a escuchar y encola las conexiones entrantes) → <code>accept()</code> extrae de la cola una conexión ya establecida y devuelve un file descriptor para comunicarse con ese cliente. <strong><code>accept()</code> es bloqueante</strong>: si no hay ninguna conexión, el programa queda a la espera.</p>
 <p><strong>Secuencia del cliente</strong>: <code>socket()</code> → <code>connect()</code>, que lanza la conexión TCP hacia el servidor (el handshake), también <strong>bloqueante</strong>. Después ambos usan <code>read()</code>/<code>write()</code> (o <code>send()</code>/<code>recv()</code> en stream, <code>sendto()</code>/<code>recvfrom()</code> en datagram) y cierran con <code>close()</code>.</p>
-<span class="rust">// Rust: crear el socket y hacer el bind es un solo paso
+<span class="rust">// Rust: creating the socket and binding it is a single step
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
-    let stream = stream.unwrap();   // cada stream = una conexión abierta
+    let stream = stream.unwrap();   // each stream = one open connection
 }
-// cliente
+// client
 let socket = TcpStream::connect("localhost:8080")?;</span>
 <span class="warn">El <strong>cierre de conexión en TCP es unilateral</strong>: cualquiera de los dos extremos puede enviar un mensaje de cierre, y cada parte decide cerrar la conexión de su lado. Por eso se hace close → se recibe close ACK ← se envía close ← y se envía un último ACK →. En Rust, la conexión se cierra cuando el <code>TcpStream</code> se dropea (<code>shutdown()</code> permite cerrar solo escritura, solo lectura, o ambas).</span>
 <p><strong>¿Qué es un socket?</strong> Una abstracción que da el sistema operativo para mandar y recibir datos entre procesos, en la misma máquina o por la red. Una conexión queda identificada por <em>(IP origen, puerto origen, IP destino, puerto destino, protocolo)</em>.</p>
@@ -1366,31 +1366,31 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Saldo inconsistente</strong>: dos compras del mismo cliente leen el mismo saldo y debitan una sola vez.</li>
 </ul>
 <p><strong>1 · La transacción con 2PL estricto</strong> (en un solo sistema, para empezar):</p>
-<span class="rust">comprar(cliente, vuelo, nro, precio):
+<span class="rust">buy(customer, flight, num, price):
   BEGIN TRANSACTION
 
-  // fase de expansión: se toman TODOS los locks, en orden global
-  write_lock(asiento[vuelo, nro])
-  write_lock(cuenta[cliente])
-  write_lock(cuenta[aerolinea])
-  // locked point: ya no se toma ningún lock más
+  // growing phase: ALL the locks are taken, in a global order
+  write_lock(seat[flight, num])
+  write_lock(account[customer])
+  write_lock(account[airline])
+  // locked point: no more locks are taken
 
-  if asiento[vuelo, nro].estado != LIBRE:  ABORT   // otro lo compró antes
-  if cuenta[cliente].saldo &lt; precio:       ABORT   // sin fondos
+  if seat[flight, num].status != FREE:      ABORT   // someone else bought it first
+  if account[customer].balance &lt; price:     ABORT   // insufficient funds
 
-  asiento[vuelo, nro].estado   = VENDIDO
-  asiento[vuelo, nro].pasajero = cliente
-  cuenta[cliente].saldo   -= precio
-  cuenta[aerolinea].saldo += precio
+  seat[flight, num].status    = SOLD
+  seat[flight, num].passenger = customer
+  account[customer].balance -= price
+  account[airline].balance  += price
 
-  END TRANSACTION   // commit: se escribe en el log (WAL)
+  END TRANSACTION   // commit: written to the log (WAL)
 
-  // fase de contracción: en 2PL ESTRICTO recién después del commit
-  unlock(asiento[vuelo, nro], cuenta[cliente], cuenta[aerolinea])</span>
+  // shrinking phase: in STRICT 2PL only after the commit
+  unlock(seat[flight, num], account[customer], account[airline])</span>
 <p>Si hay <code>ABORT</code>, se deshacen los cambios leyendo el log hacia atrás y se liberan los locks.</p>
 <p><strong>Por qué funciona:</strong></p>
 <ul>
-<li>Si dos clientes quieren el 12A, el segundo <strong>se bloquea</strong> en <code>write_lock</code> hasta que el primero hace commit. Al entrar ve el asiento <code>VENDIDO</code> y aborta: no hay overbooking. El chequeo de "está libre" se hace <strong>con el lock tomado</strong>, nunca antes.</li>
+<li>Si dos clientes quieren el 12A, el segundo <strong>se bloquea</strong> en <code>write_lock</code> hasta que el primero hace commit. Al entrar ve el asiento <code>SOLD</code> y aborta: no hay overbooking. El chequeo de "está libre" se hace <strong>con el lock tomado</strong>, nunca antes.</li>
 <li>2PL garantiza que las transacciones son <strong>serializables</strong>: el resultado es el mismo que si las compras se hubieran hecho de a una, en el orden de sus locked points.</li>
 <li>Ser <strong>estricto</strong> (liberar después del commit) evita que otra transacción lea un asiento "vendido" por una compra que después aborta, porque se le rechazó el pago. Así no hay lecturas sucias ni abortos en cascada.</li>
 <li>Se toma el <strong>write lock directamente</strong> sobre el asiento. Si dos transacciones tomaran un read lock para mirar y después quisieran pasarlo a write, se esperarían mutuamente: es el deadlock clásico de la conversión de locks.</li>
@@ -1410,34 +1410,34 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <span class="warn">El costo de combinarlos: entre el voto y la decisión, el asiento y la cuenta quedan <strong>bloqueados</strong>. Si el coordinador se cae en ese momento, el asiento queda trabado hasta que vuelva (2PC es bloqueante). Por eso las transacciones tienen que ser cortas, y en la práctica se agregan timeouts.</span>
 <span class="tip">Por qué 2PL y no optimista acá: en una venta con mucha demanda (un hot sale, un vuelo que se agota) muchos clientes pelean por los mismos asientos. Con control optimista casi todas las compras abortarían en la validación y se reintentarían. Con 2PL hacen fila y la que llega tarde se entera enseguida de que el asiento ya no está.</span>
 <p><strong>5 · Reserva temporal con vencimiento.</strong> Las variantes de final (pasajes de micro, mesas de restaurante) agregan un paso entre <em>elegir</em> y <em>pagar</em>: el asiento queda <strong>reservado provisoriamente</strong> mientras el usuario paga, con un plazo (por ejemplo, 5 minutos). No conviene tener un lock tomado durante esos minutos, porque el usuario puede tardar o irse. Se parte en <strong>transacciones cortas</strong>:</p>
-<span class="rust">reservar(cliente, asiento):              // transacción corta con 2PL estricto
-  write_lock(asiento)
-  if asiento.estado != LIBRE:  ABORT
-  asiento.estado = RESERVADO
-  asiento.cliente = cliente
-  asiento.vence = ahora + 5 min
-  COMMIT; unlock(asiento)
+<span class="rust">reserve(customer, seat):                 // short transaction with strict 2PL
+  write_lock(seat)
+  if seat.status != FREE:  ABORT
+  seat.status = RESERVED
+  seat.customer = customer
+  seat.expires = now + 5 min
+  COMMIT; unlock(seat)
 
-pagar(cliente, asiento):                 // 2PC entre asientos y pagos
-  PREPARE asientos: lock, ¿RESERVADO por este cliente y sin vencer?
-  PREPARE pagos:    lock de la cuenta, ¿hay fondos?
-  todos SÍ → COMMIT: asiento VENDIDO + cobro
-  alguno NO o timeout → ABORT
+pay(customer, seat):                     // 2PC between seats and payments
+  PREPARE seats:    lock, RESERVED by this customer and not expired?
+  PREPARE payments: account lock, are there funds?
+  all YES → COMMIT: seat SOLD + charge
+  any NO or timeout → ABORT
 
-liberar_vencidas():                      // periódico, también con el lock
-  for asiento in asientos:
-    write_lock(asiento)                    // sin lock compite con pagar()
-    if asiento.estado == RESERVADO and asiento.vence &lt; ahora:
-      asiento.estado = LIBRE
-    unlock(asiento)</span>
+release_expired():                       // periodic, also under the lock
+  for seat in seats:
+    write_lock(seat)                       // without it, it races with pay()
+    if seat.status == RESERVED and seat.expires &lt; now:
+      seat.status = FREE
+    unlock(seat)</span>
 <p><strong>Entidades y mensajes</strong>: el <em>cliente</em> habla con el <em>servicio de compras</em>, que es el coordinador del 2PC; los participantes son el <em>sistema de asientos</em> y el <em>sistema de pagos</em>. Mensajes: RESERVAR / OK o NO_DISPONIBLE, PAGAR, PREPARE, SÍ / NO, COMMIT / ABORT, ACK.</p>
 <p><strong>Casos de éxito y de falla</strong> (lo que piden explicar):</p>
 <div class="tablewrap"><table>
 <tr><th>Caso</th><th>Qué pasa</th></tr>
-<tr><td>✅ Compra normal</td><td>Reserva OK, paga dentro del plazo, los dos participantes votan SÍ, COMMIT: el asiento queda VENDIDO y el cobro hecho.</td></tr>
-<tr><td>✅ Dos usuarios quieren el último asiento</td><td>El primero que toma el lock lo reserva. El segundo se bloquea en el lock, después ve RESERVADO y recibe NO_DISPONIBLE. No hay overbooking.</td></tr>
-<tr><td>❌ Pago rechazado</td><td>Pagos vota NO, el coordinador manda ABORT a todos, y el asiento vuelve a LIBRE. No queda un asiento reservado sin pagar ni un cobro sin asiento.</td></tr>
-<tr><td>❌ Vence el plazo</td><td>El usuario no paga a tiempo: la reserva vence y el asiento vuelve a LIBRE. Si después intenta pagar, el chequeo "sin vencer" falla en el PREPARE y no se le cobra.</td></tr>
+<tr><td>✅ Compra normal</td><td>Reserva OK, paga dentro del plazo, los dos participantes votan SÍ, COMMIT: el asiento queda <code>SOLD</code> y el cobro hecho.</td></tr>
+<tr><td>✅ Dos usuarios quieren el último asiento</td><td>El primero que toma el lock lo reserva. El segundo se bloquea en el lock, después ve <code>RESERVED</code> y recibe NO_DISPONIBLE. No hay overbooking.</td></tr>
+<tr><td>❌ Pago rechazado</td><td>Pagos vota NO, el coordinador manda ABORT a todos, y el asiento vuelve a <code>FREE</code>. No queda un asiento reservado sin pagar ni un cobro sin asiento.</td></tr>
+<tr><td>❌ Vence el plazo</td><td>El usuario no paga a tiempo: la reserva vence y el asiento vuelve a <code>FREE</code>. Si después intenta pagar, el chequeo "sin vencer" falla en el PREPARE y no se le cobra.</td></tr>
 <tr><td>❌ Se cae el servidor de locks o el coordinador</td><td>Los locks y las reservas tienen <strong>vencimiento</strong>, así que no quedan tomados para siempre. Si el coordinador cae en medio del 2PC, los participantes que votaron SÍ esperan; al volver, el coordinador lee su <strong>log</strong> y reenvía la decisión. Para no depender de un solo nodo, el servicio se replica y, si cae el líder, se elige otro (bully o anillo).</td></tr>
 <tr><td>❌ Se cae un participante después de votar SÍ</td><td>Al volver lee su log, ve que estaba "preparado" y le pregunta la decisión al coordinador: no puede decidir solo.</td></tr>
 </table></div>`,
