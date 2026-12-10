@@ -1222,6 +1222,14 @@ ${DG.cancionesSeq}
 <tr><td>A delayed audit that doesn't serialize</td><td>The song sends it <code>ChangeConfirmed</code> with <code>do_send</code>, after confirming and without waiting for a reply. If the audit falls behind, the songs carry on; if needed, it becomes a pool (<code>SyncArbiter</code>).</td></tr>
 <tr><td>No guarantee on crashes</td><td>Whatever was in the audit's mailbox may be lost. The statement accepts that, so there's no need to persist it.</td></tr>
 </table></div>
+<p><strong>Why the coordinator is needed:</strong></p>
+<ul>
+<li>It isn't there to synchronize: each song's mailbox already makes its changes go one at a time and in order, and two different songs have nothing to synchronize with each other.</li>
+<li><strong>Finding the actor.</strong> An operation carries a <code>song_id</code>, not an address. Sending a message to an actor takes its <code>Addr</code>, so someone has to hold the map <code>id → Addr&lt;Song&gt;</code>.</li>
+<li><strong>Creating it exactly once.</strong> Songs appear while the system runs. If two editors opened the same song at once and each created its actor, there would be two actors with two copies of the state: changes would no longer go one at a time and the versions would diverge. Avoiding that without a coordinator means sharing the map behind a Mutex, which is the shared mutable memory the statement rules out. The coordinator keeps the map as private state and handles one message at a time, so "does it have an actor? if not, create one" can't be interleaved.</li>
+<li><strong>Without a coordinator</strong> it only works if the songs are fixed and known at startup: all the actors are created up front and each editor gets the map, which never changes and so can be shared.</li>
+<li><strong>It isn't a bottleneck:</strong> it serializes the routing, not the processing. For each message it only looks up the map and calls <code>do_send</code>, without waiting for the song. If needed, the editor can ask for the address once and then talk to the song directly (at the risk of it going stale if that actor is stopped or restarted), or the songs can be split among several coordinators by <code>hash(id) % N</code>.</li>
+</ul>
 ${sub('4.2 The Song actor')}
 <span class="rust">actor Song
   state (private):

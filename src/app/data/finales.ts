@@ -1226,6 +1226,14 @@ ${DG.cancionesSeq}
 <tr><td>Auditoría demorada que no serializa</td><td>La canción le manda <code>CambioConfirmado</code> con <code>do_send</code>, después de confirmar y sin esperar respuesta. Si la auditoría se atrasa, las canciones siguen; si hace falta, se usa un pool (<code>SyncArbiter</code>).</td></tr>
 <tr><td>Sin garantía ante caídas</td><td>Lo que estaba en el mailbox de la auditoría se puede perder. El enunciado lo acepta, así que no hace falta persistirlo.</td></tr>
 </table></div>
+<p><strong>Por qué hace falta el coordinador:</strong></p>
+<ul>
+<li>No está para sincronizar: el mailbox de cada canción ya hace que sus cambios vayan de a uno y en orden, y dos canciones distintas no tienen nada que sincronizar entre sí.</li>
+<li><strong>Encontrar el actor.</strong> La operación trae un <code>cancion_id</code>, no una dirección. Para mandarle un mensaje a un actor hace falta su <code>Addr</code>, así que alguien tiene que tener el mapa <code>id → Addr&lt;Canción&gt;</code>.</li>
+<li><strong>Crearlo una sola vez.</strong> Las canciones aparecen mientras el sistema corre. Si dos editores abrieran la misma canción a la vez y cada uno creara su actor, quedarían dos actores con dos copias del estado: los cambios ya no irían de a uno y las versiones divergirían. Evitarlo sin coordinador obliga a compartir el mapa protegido con un Mutex, que es la memoria mutable compartida que prohíbe el enunciado. El coordinador tiene el mapa como estado privado y procesa un mensaje por vez, así que "¿tiene actor? si no, lo creo" no se puede intercalar.</li>
+<li><strong>Sin coordinador</strong> solo se puede si las canciones son fijas y se conocen al arrancar: se crean todos los actores al principio y cada editor recibe el mapa, que como no cambia se puede compartir.</li>
+<li><strong>No es un cuello de botella:</strong> serializa el ruteo, no el procesamiento. Por cada mensaje solo busca en el mapa y hace <code>do_send</code>, sin esperar a la canción. Si hiciera falta, el editor puede pedirle la dirección una vez y después hablarle directo a la canción (con el riesgo de que quede vieja si ese actor se detiene o se reinicia), o se reparten las canciones entre varios coordinadores por <code>hash(id) % N</code>.</li>
+</ul>
 ${sub('4.2 El actor Canción')}
 <span class="rust">actor Canción
   estado (privado):
