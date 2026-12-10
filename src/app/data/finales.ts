@@ -43,6 +43,7 @@ const R = {
   em: L('distribuidos', 3, 'Exclusión mutua distribuida'),
   ricart: L('distribuidos', 4, 'Ricart-Agrawala'),
   eleccion: L('distribuidos', 5, 'Elección de líder'),
+  acid: L('distribuidos', 6, 'Transacciones: ACID'),
   impl: L('distribuidos', 7, 'Private workspace y write-ahead log'),
   twopl: L('distribuidos', 8, '2PL'),
   occ: L('distribuidos', 9, 'Optimista y timestamps'),
@@ -842,13 +843,38 @@ P1 recibe un probe que inició él  =&gt;  ciclo P1 -&gt; P2 -&gt; P3 -&gt; P1: 
     R.elegir,
   ),
 
-  walPw: part(
-    `<p>Son las dos formas de implementar transacciones para que se puedan <strong>abortar</strong> y sean <strong>atómicas</strong> frente a caídas:</p>
+  txAcid: part(
+    `<p>Una <strong>transacción</strong> es un conjunto de operaciones que se ejecutan como una <strong>unidad</strong>: o tienen efecto todas o ninguna. El programa marca dónde empieza y dónde termina, y el sistema garantiza que desde afuera nunca se la vea a medias.</p>
+<div class="tablewrap"><table>
+<tr><th>Primitiva</th><th>Qué hace</th></tr>
+<tr><td><code>BEGIN_TRANSACTION</code></td><td>Marca el inicio: lo que sigue forma parte de la transacción.</td></tr>
+<tr><td><code>END_TRANSACTION</code></td><td>Termina e <strong>intenta</strong> hacer commit. Puede no lograrlo, si cambiaron las condiciones (por ejemplo, un conflicto con otra transacción), y entonces se aborta.</td></tr>
+<tr><td><code>ABORT_TRANSACTION</code></td><td>Termina forzadamente: descarta los cambios y restaura los valores anteriores.</td></tr>
+<tr><td><code>READ</code></td><td>Lee datos de un archivo u otro objeto.</td></tr>
+<tr><td><code>WRITE</code></td><td>Escribe datos. Los cambios no son definitivos, ni deberían verlos otros, hasta el commit.</td></tr>
+</table></div>
+<p><strong>Propiedades ACID</strong>, y qué aporta cada una a la corrección:</p>
 <ul>
-<li><strong>Private workspace:</strong> al empezar, la transacción recibe un <strong>espacio de trabajo privado</strong> y todas sus lecturas y escrituras van ahí. Si hace commit, los cambios se instalan en la base; si aborta, se descarta el workspace y la base nunca se enteró. Para no copiar todo, se copian solo los <strong>índices</strong> (punteros a bloques) y un bloque se copia recién cuando se lo escribe (shadow blocks).</li>
-<li><strong>Write-ahead log</strong> (lista de intenciones): los datos se modifican <strong>en su lugar</strong>, pero <strong>antes</strong> de cada cambio se escribe en un log en almacenamiento estable un registro con la transacción, el dato, el valor viejo y el nuevo. Al confirmar se escribe un registro de commit; si aborta (o el sistema se cae antes), se recorre el log hacia atrás restaurando los valores viejos (<strong>rollback</strong>). Al recuperarse de una caída, se rehace lo confirmado y se deshace lo que no.</li>
-</ul>
-<p><strong>Comparación:</strong> el workspace hace barato el abort (se tira la copia) y más caro el commit (hay que instalar los cambios); el log hace barato el commit (los cambios ya están en su lugar) y más caro el abort (hay que deshacer).</p>`,
+<li><strong>Atomicidad:</strong> la transacción es indivisible: se confirma completa o no queda nada de ella. <em>Aporta</em> que nunca quede un estado intermedio, ni por un abort ni por una caída: en una transferencia, nunca se debita una cuenta sin acreditar la otra.</li>
+<li><strong>Consistencia:</strong> lleva el sistema de un estado válido a otro, respetando sus invariantes (en la transferencia, la suma total de dinero no cambia). <em>Aporta</em> la corrección de la aplicación misma; las otras tres propiedades son las que permiten sostenerla con concurrencia y con fallas.</li>
+<li><strong>Aislamiento</strong> (serializabilidad): las transacciones concurrentes no interfieren entre sí; el resultado es el mismo que si se hubieran ejecutado una después de otra. <em>Aporta</em> que no haya race conditions entre transacciones, como actualizaciones perdidas o lecturas de datos a medio escribir. Es lo que garantizan 2PL, timestamps y el control optimista.</li>
+<li><strong>Durabilidad:</strong> una vez confirmados, los cambios son permanentes, aunque después el sistema se caiga. <em>Aporta</em> que lo confirmado no se pierda; se apoya en almacenamiento estable, por ejemplo con un write-ahead log. La excepción son las transacciones anidadas: si la padre aborta, se deshacen también los cambios de la hija.</li>
+</ul>`,
+    R.acid,
+  ),
+
+  walPw: part(
+    `<p>Son las dos formas de implementar transacciones para que se puedan <strong>abortar</strong> y sean <strong>atómicas y durables</strong> frente a caídas.</p>
+<div class="tablewrap"><table>
+<tr><th></th><th>Write-ahead log</th><th>Private workspace</th></tr>
+<tr><td><strong>Antes del commit</strong></td><td>Los datos se modifican <strong>en su lugar</strong>, pero antes de cada cambio se escribe en un log, en almacenamiento estable, un registro con la transacción, el dato, el valor viejo y el nuevo: primero el log, después el dato.</td><td>La transacción recibe una <strong>copia privada</strong> de lo que usa, y todas sus lecturas y escrituras van ahí; el original no se toca. Para no copiar todo, se copian solo los <strong>índices</strong> (punteros a bloques) y un bloque se copia recién cuando se lo escribe (shadow blocks).</td></tr>
+<tr><td><strong>Al confirmar</strong></td><td>Se escribe un registro de <strong>commit</strong> en el log. Los datos ya están en su lugar: no queda nada más que hacer.</td><td>Se verifica que no haya conflictos con lo que cambiaron otras transacciones y se <strong>instalan</strong> los cambios: el índice del workspace reemplaza al original.</td></tr>
+<tr><td><strong>Al abortar</strong></td><td>Se recorre el log <strong>hacia atrás</strong> restaurando los valores viejos (rollback).</td><td>Se <strong>descarta</strong> el workspace: el original nunca se enteró.</td></tr>
+<tr><td><strong>Qué se conserva para recuperarse de una falla</strong></td><td>El <strong>log</strong>, en almacenamiento estable: los registros de cada escritura, con el valor viejo y el nuevo, y los de commit. Al reiniciar se <strong>rehacen</strong> las transacciones que tienen registro de commit y se <strong>deshacen</strong> las que no.</td><td>El original, que queda intacto hasta el commit, y el workspace (los bloques nuevos y su índice) en almacenamiento estable hasta terminar de instalarlo. Si el sistema se cae antes del commit, se descarta el workspace; si se cae mientras se instala, se termina de instalar.</td></tr>
+<tr><td><strong>Ventajas</strong></td><td>El commit es barato. Es robusto frente a fallas, como un corte de luz: con el log siempre se vuelve a un estado válido. Garantiza durabilidad y facilita la recuperación.</td><td>Aislamiento natural: nadie ve cambios a medio hacer. Abortar es gratis, y el original siempre está en un estado válido.</td></tr>
+<tr><td><strong>Desventajas</strong></td><td>Se escribe dos veces (el log y el dato). Abortar es más caro, porque hay que deshacer. Como los cambios están en su lugar antes del commit, hacen falta locks para que otros no lean valores sin confirmar.</td><td>Copiar es muy costoso salvo por las optimizaciones (índices y shadow blocks). El commit es más caro, porque hay que instalar los cambios, y los conflictos se descubren recién al final.</td></tr>
+</table></div>
+<p><strong>En resumen:</strong> el workspace hace barato el abort y más caro el commit; el log, al revés. PostgreSQL, por ejemplo, usa un write-ahead log.</p>`,
     R.impl,
   ),
 };
@@ -1197,6 +1223,156 @@ ${sub('5.2 · Las garantías')}
 <p><strong>Mensajes:</strong> <code>Pedido(id, dirección, items)</code> del router a la tienda; <code>Armar(pedido)</code> de la tienda a un robot; <code>Request</code>, <code>Grant</code> y <code>Release(unidades)</code> entre robot y stock; <code>PedidoListo(id)</code> del robot a la tienda.</p>`,
     R.em,
     R.actores,
+  ),
+
+  drones: part(
+    `<p><strong>Supuestos</strong> (conviene escribirlos): cada misión despega y aterriza como una unidad, así que hay un despegue y un aterrizaje por misión, también en el mapeo (sus 2 drones salen juntos). Como no se modela la identidad, los drones y las baterías en vuelo no tienen lugares propios: un token en <code>vueloR</code> representa 1 dron y 1 batería, y uno en <code>vueloM</code>, 2 y 2.</p>
+${sub('1.1 a) a c) Lugares, transiciones y marca inicial')}
+<div class="tablewrap"><table>
+<tr><th>Lugar</th><th>Significado</th><th>M₀</th></tr>
+<tr><td><code>drones</code></td><td>Drones disponibles en la base</td><td>3</td></tr>
+<tr><td><code>cargadas</code></td><td>Baterías cargadas, listas para asignar</td><td>3</td></tr>
+<tr><td><code>descargadas</code></td><td>Baterías descargadas, esperando un cargador</td><td>0</td></tr>
+<tr><td><code>recarga</code></td><td>Baterías recargándose</td><td>0</td></tr>
+<tr><td><code>cargadores</code></td><td>Cargadores libres</td><td>2</td></tr>
+<tr><td><code>pista</code></td><td>Pista libre</td><td>1</td></tr>
+<tr><td><code>vueloR</code></td><td>Misiones de reconocimiento en vuelo</td><td>0</td></tr>
+<tr><td><code>vueloM</code></td><td>Misiones de mapeo en vuelo</td><td>0</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Transición</th><th>Consume</th><th>Produce</th></tr>
+<tr><td><code>despegaR</code> · despega un reconocimiento</td><td>drones, cargadas, pista</td><td>vueloR, pista</td></tr>
+<tr><td><code>aterrizaR</code> · aterriza un reconocimiento</td><td>vueloR, pista</td><td>drones, descargadas, pista</td></tr>
+<tr><td><code>despegaM</code> · despega un mapeo</td><td><strong>2 de drones</strong> y <strong>2 de cargadas</strong> (arcos de peso 2), pista</td><td>vueloM, pista</td></tr>
+<tr><td><code>aterrizaM</code> · aterriza un mapeo</td><td>vueloM, pista</td><td><strong>2 en drones</strong> y <strong>2 en descargadas</strong> (peso 2), pista</td></tr>
+<tr><td><code>iniRecarga</code> · empieza una recarga</td><td>descargadas, cargadores</td><td>recarga</td></tr>
+<tr><td><code>finRecarga</code> · termina una recarga</td><td>recarga</td><td>cargadas, cargadores</td></tr>
+</table></div>
+<p>Los arcos sin aclaración tienen peso 1. Marca inicial: <span class="formula">M₀ = (drones 3, cargadas 3, descargadas 0, recarga 0, cargadores 2, pista 1, vueloR 0, vueloM 0)</span>.</p>
+<p>Es una red <strong>general</strong> por los arcos de peso 2: <code>despegaM</code> toma los 2 drones y las 2 baterías en un único disparo atómico, que es lo que pide "simultáneamente". Si los tomara de a uno habría retención y espera: tres mapeos con un dron y una batería cada uno se quedarían esperándose para siempre.</p>
+${sub('1.1 d) La pista y los cargadores')}
+<ul>
+<li><strong>Pista:</strong> un lugar con 1 token. Cada despegue y cada aterrizaje lo toma y lo devuelve en el mismo disparo (un arco de ida y uno de vuelta). Así nunca hay dos despegues o aterrizajes a la vez, pero la pista no queda tomada durante el vuelo. Si una misión se quedara con la pista hasta aterrizar, solo podría haber una misión en el aire: esa sería la exclusión mutua artificial que el enunciado prohíbe. Con disparos de a uno, la atomicidad ya alcanza; el lugar lo hace explícito y lo sigue garantizando aunque se disparen transiciones independientes a la vez.</li>
+<li><strong>Cargadores:</strong> un lugar con 2 tokens. <code>iniRecarga</code> toma uno y <code>finRecarga</code> lo devuelve; como el inicio y el fin son eventos distintos, el cargador sí queda ocupado entre los dos, y nunca hay más de 2 recargas a la vez.</li>
+<li>Las recargas no tocan la pista ni los lugares de vuelo, así que se puede recargar con misiones en el aire, y ningún lugar lo usan todas las transiciones: no hay un recurso ficticio que serialice el sistema. Una batería en <code>recarga</code> no está en <code>cargadas</code>, así que no se puede asignar a una misión.</li>
+</ul>
+<p><strong>Invariantes</strong>, que se cumplen en todo marcado alcanzable y sirven para lo que sigue:</p>
+<ul>
+<li>Drones: <span class="formula">drones + vueloR + 2·vueloM = 3</span></li>
+<li>Baterías: <span class="formula">cargadas + descargadas + recarga + vueloR + 2·vueloM = 3</span></li>
+<li>Cargadores: <span class="formula">cargadores + recarga = 2</span>, y pista: <span class="formula">pista = 1</span></li>
+</ul>
+${sub('1.2 a) ¿Puede quedar sin transiciones habilitadas?')}
+<p><strong>No.</strong> Supongamos un marcado sin ninguna transición habilitada:</p>
+<ol>
+<li><code>finRecarga</code> no está habilitada, así que <code>recarga = 0</code>, y por el invariante, <code>cargadores = 2</code>.</li>
+<li><code>iniRecarga</code> no está habilitada con 2 cargadores libres, así que <code>descargadas = 0</code>.</li>
+<li>La pista siempre está libre, así que si no se puede aterrizar es porque no hay nada en vuelo: <code>vueloR = vueloM = 0</code>.</li>
+<li>Entonces, por los invariantes, <code>drones = 3</code> y <code>cargadas = 3</code>, y <code>despegaR</code> está habilitada. Contradicción.</li>
+</ol>
+<p>Intuitivamente: todo recurso ocupado se libera sin necesitar nada más. Una misión en vuelo siempre puede aterrizar, porque la pista nunca queda tomada, y una recarga en curso siempre puede terminar. El grafo de alcance lo confirma: tiene 23 marcados, ninguno muerto, y desde todos se puede volver a M₀, así que la red es reversible y viva.</p>
+${sub('1.2 b) ¿Y la starvation del mapeo?')}
+<p><strong>No.</strong> La ausencia de deadlock es una propiedad de <strong>safety</strong>: dice que el sistema siempre puede hacer algo, no que cada misión progrese. Que un mapeo llegue a despegar es de <strong>liveness</strong> (ausencia de starvation). Un mapeo necesita 2 drones y 2 baterías cargadas <strong>al mismo tiempo</strong>, y los reconocimientos pueden impedirlo para siempre. Con los marcados como (drones, cargadas, descargadas, recarga · vueloR):</p>
+<span class="rust">M0  (3, 3, 0, 0 · 0)                  despegaM habilitada
+    -despegaR-&gt;   (2, 2, 0, 0 · 1)
+    -despegaR-&gt;   (1, 1, 0, 0 · 2)    dos reconocimientos en vuelo
+    -aterrizaR-&gt;  (2, 1, 1, 0 · 1)    hay 2 drones, pero 1 sola batería cargada
+    -despegaR-&gt;   (1, 0, 1, 0 · 2)
+    -iniRecarga-&gt; (1, 0, 0, 1 · 2)
+    -finRecarga-&gt; (1, 1, 0, 0 · 2)    igual al de la tercera línea: el ciclo se repite</span>
+<p>Desde el tercer marcado, <code>despegaM</code> no vuelve a estar habilitada: nunca hay a la vez 2 drones y 2 baterías cargadas. El sistema nunca se traba, pero el mapeo espera para siempre: <strong>starvation</strong>. Ni siquiera un planificador justo lo evita, porque <code>despegaM</code> no está habilitada en ninguno de esos marcados. Que la red sea viva solo dice que <code>despegaM</code> <em>puede</em> volver a dispararse desde cualquier marcado, no que vaya a hacerlo.</p>
+<span class="tip">Para evitarlo hace falta una política que el enunciado deja afuera del modelo: por ejemplo, un lugar "mapeo pendiente" con un arco inhibidor hacia <code>despegaR</code>, para que no despeguen reconocimientos nuevos mientras un mapeo espera.</span>`,
+    R.petri,
+    R.grafo,
+    R.carga,
+    R.correcto,
+  ),
+
+  canciones: part(
+    `${sub('4.1 El diseño')}
+<div class="tablewrap"><table>
+<tr><th>Actor</th><th>Responsabilidad</th><th>Estado interno</th></tr>
+<tr><td><strong>Coordinador</strong> (uno)</td><td>Recibe las operaciones de los editores y las reenvía al actor de la canción; si esa canción todavía no tiene actor, lo crea. Solo enruta: no aplica cambios ni espera respuestas.</td><td><code>canciones: id → Addr&lt;Canción&gt;</code> y la dirección de la auditoría.</td></tr>
+<tr><td><strong>Canción</strong> (uno por canción)</td><td>Único dueño del estado de su canción. Aplica, consulta y deshace cambios de a uno, en el orden en que llegan a su mailbox; responde al editor y le manda a la auditoría cada cambio confirmado.</td><td><code>id</code>, <code>pistas</code>, <code>metadatos</code>, <code>version</code>, <code>historial</code> (pila de cambios aplicados, para deshacer) y la dirección de la auditoría.</td></tr>
+<tr><td><strong>Auditoría</strong> (uno, o un pool)</td><td>Registra una copia de cada cambio confirmado. Nadie espera su respuesta: si se atrasa, solo se le acumulan mensajes en el mailbox.</td><td>El registro de cambios.</td></tr>
+<tr><td><strong>Editor</strong> (uno por usuario conectado)</td><td>Manda operaciones y recibe la confirmación o el rechazo.</td><td>Sus operaciones pendientes, por <code>op_id</code>.</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Mensaje</th><th>Campos</th><th>De → a</th></tr>
+<tr><td><code>AplicarCambio</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>datos</code>, <code>editor</code> (la dirección para responder)</td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>ConsultarVersión</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>DeshacerÚltimoCambio</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>Confirmación</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>Rechazo</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>motivo</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>Versión</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>CambioConfirmado</code></td><td><code>cancion_id</code>, <code>op_id</code>, <code>version</code>, <code>datos</code></td><td>Canción → Auditoría</td></tr>
+</table></div>
+<p>Dos editores cambian la misma canción casi a la vez:</p>
+<span class="rust">  Editores                 Coordinador                Canción 7                 Auditoría
+      |-- AplicarCambio(op1) --&gt;|                         |                         |  de A, sobre la canción 7
+      |-- AplicarCambio(op2) --&gt;|                         |                         |  de B, sobre la misma
+      |                         |-- AplicarCambio(op1) --&gt;|                         |  las reenvía sin esperar
+      |                         |-- AplicarCambio(op2) --&gt;|                         |
+      |                         |                       [v5]                        |  aplica op1: v4 -&gt; v5
+      |&lt;------------------------ Confirmación(op1, v5) ---|                         |  a A
+      |                         |                         |-- CambioConfirmado ----&gt;|  sin esperar respuesta
+      |                         |                       [v6]                        |  recién ahora aplica op2
+      |&lt;------------------------ Confirmación(op2, v6) ---|                         |  a B
+      |                         |                         |-- CambioConfirmado ----&gt;|
+      |                         |                         |                       [log]  registra más tarde, a su ritmo</span>
+<div class="tablewrap"><table>
+<tr><th>Regla</th><th>Cómo se cumple</th></tr>
+<tr><td>Cambios a una misma canción, de a uno y en orden de llegada</td><td>Hay un solo actor por canción, y un actor procesa un mensaje por vez, en el orden de su mailbox.</td></tr>
+<tr><td>Canciones distintas, en paralelo</td><td>Cada canción es otro actor. Se reparten entre varios Arbiters (hilos) para que corran en paralelo de verdad, y el coordinador solo reenvía, sin esperar a nadie.</td></tr>
+<tr><td>Sin memoria mutable compartida</td><td>Cada estado vive en un solo actor, y los mensajes llevan datos inmutables o se mueven (ownership).</td></tr>
+<tr><td>Confirmación o rechazo al editor</td><td>Cada operación lleva la dirección del editor, y la canción le responde directamente con su <code>op_id</code>.</td></tr>
+<tr><td>Auditoría demorada que no serializa</td><td>La canción le manda <code>CambioConfirmado</code> con <code>do_send</code>, después de confirmar y sin esperar respuesta. Si la auditoría se atrasa, las canciones siguen; si hace falta, se usa un pool (<code>SyncArbiter</code>).</td></tr>
+<tr><td>Sin garantía ante caídas</td><td>Lo que estaba en el mailbox de la auditoría se puede perder. El enunciado lo acepta, así que no hace falta persistirlo.</td></tr>
+</table></div>
+${sub('4.2 El actor Canción')}
+<span class="rust">actor Canción
+  estado (privado):
+    id, pistas, metadatos
+    version: entero = 0
+    historial: pila de (op_id, estado previo)      // para deshacer
+    auditoria: Addr&lt;Auditoría&gt;
+
+  al recibir AplicarCambio { op_id, datos, editor }:
+    si datos no se puede aplicar al estado actual:
+      editor.enviar(Rechazo { op_id, id, motivo })
+      terminar
+    historial.apilar((op_id, (pistas, metadatos)))
+    aplicar datos sobre pistas y metadatos
+    version := version + 1
+    editor.enviar(Confirmación { op_id, id, version })
+    auditoria.enviar(CambioConfirmado { id, op_id, version, datos })   // sin esperar
+
+  al recibir ConsultarVersión { op_id, editor }:
+    editor.enviar(Versión { op_id, id, version })
+
+  al recibir DeshacerÚltimoCambio { op_id, editor }:
+    si historial está vacío:
+      editor.enviar(Rechazo { op_id, id, motivo: "no hay cambios para deshacer" })
+      terminar
+    (deshecha, previo) := historial.desapilar()
+    (pistas, metadatos) := previo
+    version := version + 1                         // deshacer también es un cambio
+    editor.enviar(Confirmación { op_id, id, version })
+    auditoria.enviar(CambioConfirmado { id, op_id, version, datos: Deshace(deshecha) })</span>
+<ul>
+<li>Deshacer <strong>sube</strong> la versión en lugar de bajarla: si bajara, dos estados distintos tendrían el mismo número, y un editor que había consultado esa versión no se enteraría del cambio.</li>
+<li>Guardar el estado previo es lo más simple; si las canciones son grandes, se guarda el cambio inverso.</li>
+<li>Como cada operación trae un <code>op_id</code>, el actor puede recordar las últimas que procesó y, si llega una repetida (un editor que reintenta), reenviar la misma respuesta sin aplicarla dos veces.</li>
+</ul>
+<p><strong>Por qué no hace falta un Mutex:</strong></p>
+<ul>
+<li>El estado es <strong>privado</strong>: nadie más tiene una referencia a él. Los editores y el coordinador solo tienen la dirección del actor, y la única forma de tocar el estado es mandarle un mensaje.</li>
+<li>El actor procesa <strong>un mensaje por vez</strong>: un handler termina antes de que empiece el siguiente, así que nunca hay dos accesos simultáneos al estado ni race conditions. El mailbox hace de exclusión mutua implícita, y además en orden de llegada, que es justo lo que pide la primera regla.</li>
+<li>En Actix se ve en los tipos: el handler recibe <code>&amp;mut self</code>, y el framework nunca corre dos handlers del mismo actor a la vez. Los mensajes se mueven (ownership), así que tampoco se comparte memoria con quien los mandó.</li>
+</ul>
+<span class="warn">Esto vale mientras el handler haga todo el cambio de una vez. Si lanzara un futuro que toca el estado más tarde (por ejemplo con <code>ctx.spawn</code>), entre medio se podrían procesar otros mensajes.</span>`,
+    R.actores,
+    R.actix,
   ),
 };
 
@@ -1634,6 +1810,47 @@ const FINALES: Final[] = [
       },
     ],
   },
+  {
+    title: 'Final 1 · 2C 2026',
+    short: 'F1 2C26',
+    note: 'Es el final del 9/12/2026. Tuvo cuatro ejercicios, con dos de aplicación: una red de Petri y un diseño con actores.',
+    ejs: [
+      {
+        k: ['petriModelo'],
+        q: `Redes de Petri: base de drones. Una base de apoyo a expediciones científicas opera drones para dos tipos de misiones: <strong>reconocimiento</strong>, que requiere 1 dron y 1 batería cargada, y <strong>mapeo cooperativo</strong>, que requiere, simultáneamente, 2 drones y 2 baterías cargadas. La base tiene una única pista, que puede usarse para un solo despegue o aterrizaje a la vez; el despegue y el aterrizaje son acciones atómicas. Al terminar una misión, los drones vuelven a quedar disponibles y cada batería usada regresa descargada; las descargadas pueden recargarse y volver a usarse. Hay 2 cargadores independientes, y cada uno recarga una batería por vez; el inicio y el fin de una recarga son eventos distintos, y mientras una batería se recarga no puede asignarse a una misión. Al principio hay 3 drones disponibles, 3 baterías cargadas, ninguna descargada ni en recarga, 2 cargadores libres, la pista libre y ninguna misión en vuelo. El sistema funciona indefinidamente y las misiones pueden repetirse; no se modelan duraciones, prioridades, condiciones meteorológicas ni la identidad de cada dron o batería.${parts(
+          '1.1) Modelar el sistema con una red de Petri general: a) lugares, transiciones, arcos y pesos; b) la marca inicial; c) una tabla con el significado de cada lugar y transición; d) el tratamiento de la pista y de los cargadores como recursos compartidos. El modelo debe permitir toda la concurrencia compatible con las reglas: no puede introducir una exclusión mutua artificial que impida recargar baterías mientras hay misiones en vuelo, ni un único recurso ficticio que serialice todo el sistema.',
+          '1.2 a) ¿Puede la red alcanzar un estado sin ninguna transición habilitada? Analizar los estados posibles de los drones y las baterías.',
+          '1.2 b) ¿La ausencia de deadlock garantiza que toda misión de mapeo cooperativo que podría realizarse obtenga eventualmente los recursos para despegar?',
+        )}`,
+        a: ans(D.drones),
+      },
+      {
+        k: ['amb'],
+        q: `Ambientes distribuidos.${parts(
+          '1) Enumerar los tipos de eventos que se consideran en un ambiente distribuido.',
+          '2) Explicar cómo se calculan el costo y la complejidad de un algoritmo en un ambiente distribuido.',
+          '3) Explicar qué es el comportamiento de una entidad.',
+        )}`,
+        a: ans(sub('1) Tipos de eventos'), A.eventos, sub('2) Costo y complejidad'), A.costo, sub('3) Comportamiento'), A.reglas),
+      },
+      {
+        k: ['tx'],
+        q: `Transacciones.${parts(
+          'a) Explicar qué es una transacción y describir las primitivas BEGIN TRANSACTION, END TRANSACTION, ABORT TRANSACTION, READ y WRITE. Enunciar las propiedades ACID y explicar qué aporta cada una a la corrección del sistema.',
+          'b) Describir los mecanismos de implementación write-ahead log y private workspace. Para cada uno: cómo se hacen las modificaciones antes del commit; qué pasa al confirmar y al abortar; qué información hay que conservar para recuperarse de una falla; sus principales ventajas y desventajas.',
+        )}`,
+        a: ans(sub('a) Transacciones y ACID'), A.txAcid, sub('b) Write-ahead log y private workspace'), A.walPw),
+      },
+      {
+        k: ['actores', 'diseno'],
+        q: `Modelo de actores. Una plataforma permite editar canciones de forma colaborativa; cada canción tiene un conjunto de pistas, una versión y metadatos de edición. Reglas: las modificaciones sobre una misma canción se procesan de a una, en el orden en que las recibe la entidad responsable de esa canción; las modificaciones sobre canciones distintas deben poder procesarse concurrentemente; no se usa memoria mutable compartida entre los editores; cada operación tiene un identificador, la canción sobre la que se aplica y los datos de la modificación; el editor que envió una operación debe recibir una confirmación o un rechazo; un servicio de auditoría recibe una copia de cada cambio confirmado, puede estar demorado y no debe serializar el procesamiento de todas las canciones; no hace falta garantizar la entrega a la auditoría si el sistema se cae.${parts(
+          '4.1) Proponer un diseño basado en actores que considere, como mínimo, la coordinación, la edición de canciones y la auditoría. Describir las responsabilidades, el estado interno y los mensajes que recibe y envía cada actor, con sus campos relevantes.',
+          '4.2) Escribir en pseudocódigo el comportamiento del actor Canción al recibir <code>AplicarCambio</code>, <code>ConsultarVersión</code> y <code>DeshacerÚltimoCambio</code>, manteniendo la versión actualizada y enviando las respuestas. Explicar por qué no hace falta proteger el estado de la canción con un Mutex.',
+        )}`,
+        a: ans(D.canciones),
+      },
+    ],
+  },
 ];
 
 /* ================================================================ */
@@ -1756,7 +1973,7 @@ const TX: FinalesText = {
     em: 'Exclusión mutua distribuida',
     lider: 'Elección de líder',
     deadlock: 'Deadlock distribuido: detección y prevención',
-    tx: 'Commit en dos fases',
+    tx: 'Transacciones: ACID, implementación y commit en dos fases',
     cc: 'Control de concurrencia: 2PL, timestamps, optimista',
     diseno: 'Diseño de un sistema (reservas, actores)',
   },
@@ -1765,8 +1982,8 @@ const TX: FinalesText = {
 const GUIDE = {
   title: 'Cómo usar esta sección y qué se repite',
   before: `
-<p>Los finales de <strong>2C 2024 a 2C 2025</strong>, ejercicio por ejercicio, con una respuesta corregida contra el contenido de la materia. Cada respuesta está <strong>plegada</strong>: intentá contestar primero (en voz alta o en papel) y después abrí <strong>Ver respuesta</strong> para comparar. Al pie de cada una hay links a los temas del resumen que lo explican en detalle, y debajo de cada enunciado, los otros finales que tomaron lo mismo.</p>
-<p>Todos tienen la misma forma: <strong>cuatro ejercicios de teoría</strong> y un <strong>quinto de aplicación</strong> (un sistema de reservas con transacciones, un sistema con actores o una red de Petri). Y se repiten muchísimo. Este cuadro cuenta cuántas veces se tomó cada tema y en qué finales:</p>`,
+<p>Los finales de <strong>2C 2024 a 2C 2026</strong>, ejercicio por ejercicio, con una respuesta corregida contra el contenido de la materia. Cada respuesta está <strong>plegada</strong>: intentá contestar primero (en voz alta o en papel) y después abrí <strong>Ver respuesta</strong> para comparar. Al pie de cada una hay links a los temas del resumen que lo explican en detalle, y debajo de cada enunciado, los otros finales que tomaron lo mismo.</p>
+<p>Casi todos tienen la misma forma: <strong>cuatro ejercicios de teoría</strong> y un <strong>quinto de aplicación</strong> (un sistema de reservas con transacciones, un sistema con actores o una red de Petri). El de diciembre de 2026 tuvo cuatro, con dos de aplicación. Y se repiten muchísimo. Este cuadro cuenta cuántas veces se tomó cada tema y en qué finales:</p>`,
   after: `
 <p><strong>Cómo encarar el ejercicio 5 de reservas</strong> (entradas, pasajes, hotel, restaurante, vehículos, turnos). Es siempre el mismo problema: muchos usuarios compiten por un recurso que se reserva, se paga con un servicio externo y no se puede vender dos veces. Una receta que cubre lo que piden:</p>
 <ol>
@@ -1788,6 +2005,6 @@ export const FINALES_SECTION: Section = {
   icon: '📝',
   color: '#a3e635',
   tag: 'Práctica',
-  tagline: 'Los finales de 2024 y 2025 resueltos ejercicio por ejercicio, y qué temas se repiten.',
+  tagline: 'Los finales de 2024 a 2026 resueltos ejercicio por ejercicio, y qué temas se repiten.',
   topics: finalesTopics(GUIDE, FINALES, EXTRA, TX),
 };
