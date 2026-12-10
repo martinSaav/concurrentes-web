@@ -86,6 +86,25 @@ code {
 :root:lang(en) .topic-body .tip::before { content: '🎯 Key point: '; }
 :root:lang(en) .topic-body .warn::before { content: '⚠️ Pitfall: '; }
 
+/* Pistas y soluciones que se abren con un click (ejercicios) */
+.topic-body details:not(.ej-a) {
+  background: #10151f;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 0 14px;
+}
+.topic-body details:not(.ej-a)[open] { padding-bottom: 4px; }
+.topic-body details:not(.ej-a) > summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 700;
+  color: var(--accent);
+}
+.topic-body details:not(.ej-a) > summary:hover { color: #fff; }
+.topic-body summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.topic-body details:not(.ej-a)[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+
 .topic-body .rust {
   display: block;
   background: #0b0f19;
@@ -201,6 +220,59 @@ code {
 @media (max-width: 720px) {
   .topic-body .ej-also, .topic-body .ej-a { margin-left: 0; }
 }
+
+/* Diagramas en SVG dentro del contenido (data/diagrams.ts). k-* es el tipo: neutro,
+   ok, error, espera, activo, apagado; usa los mismos colores de estado que los widgets. */
+.topic-body .dg { margin: 14px 0; }
+.topic-body .dg-scroll {
+  overflow-x: auto;
+  background: var(--w-stage);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+}
+.topic-body .dg svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+.topic-body .dg figcaption { margin-top: 6px; font-size: 0.85em; color: var(--text-dim); text-align: center; }
+.dg text { font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; fill: var(--text); }
+.dg .lane { fill: var(--panel-2); stroke: var(--border); }
+.dg .lane-t { font-weight: 700; fill: #fff; }
+.dg .life { stroke: var(--st-idle-line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.dg .msg, .dg .edge, .dg .arc { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
+.dg .edge.dash { stroke-dasharray: 5 4; }
+.dg .chip { fill: var(--w-stage); }
+.dg .note { fill: var(--text-dim); }
+.dg .grp { fill: none; stroke: var(--border); stroke-width: 1.3; stroke-dasharray: 5 4; }
+.dg .gtl { fill: var(--text-dim); font-size: 11px; }
+.dg .nm { fill: var(--text-dim); }
+.dg .ns { fill: var(--text-dim); font-size: 11px; }
+.dg .nl { font-weight: 600; }
+.dg .state, .dg .node { fill: var(--panel); stroke: #4a5670; stroke-width: 1.3; }
+.dg .place { fill: var(--panel); stroke: #c9d1e3; stroke-width: 1.6; }
+.dg .trans { fill: #c9d1e3; }
+.dg .tok { fill: var(--yellow); }
+.dg .tok-n { font-weight: 700; fill: var(--yellow); }
+.dg .inh { fill: var(--w-stage); stroke: var(--text-dim); stroke-width: 1.5; }
+.dg .ah { stroke: none; fill: var(--text-dim); }
+.dg .ah.k-ok { fill: var(--st-ok); }
+.dg .ah.k-err { fill: var(--st-dead); }
+.dg .ah.k-warn { fill: var(--st-wait); }
+.dg .ah.k-act { fill: var(--st-act); }
+.dg .ah.k-dim { fill: var(--st-idle); }
+.dg .k-ok:is(.msg, .edge) { stroke: var(--st-ok); }
+.dg .k-err:is(.msg, .edge) { stroke: var(--st-dead); }
+.dg .k-warn:is(.msg, .edge) { stroke: var(--st-wait); }
+.dg .k-act:is(.msg, .edge) { stroke: var(--st-act); }
+.dg .k-dim:is(.msg, .edge) { stroke: var(--st-idle); }
+.dg .k-ok:is(.state, .node) { fill: var(--st-ok-bg); stroke: var(--st-ok); }
+.dg .k-err:is(.state, .node) { fill: var(--st-dead-bg); stroke: var(--st-dead); }
+.dg .k-warn:is(.state, .node) { fill: var(--st-wait-bg); stroke: var(--st-wait); }
+.dg .k-act:is(.state, .node) { fill: var(--st-act-bg); stroke: var(--st-act); }
+.dg .k-dim:is(.state, .node) { fill: var(--w-card); stroke: var(--st-idle-line); }
+.dg text.k-ok { fill: var(--st-ok-fg); }
+.dg text.k-err { fill: var(--st-dead-fg); }
+.dg text.k-warn { fill: var(--st-wait-fg); }
+.dg text.k-act { fill: var(--st-act-fg); }
+.dg text.k-dim { fill: var(--st-idle); }
 
 /* ====== Kit de los widgets ======
    El "chrome" de todas las animaciones (encabezado, botones, velocidad, paneles,

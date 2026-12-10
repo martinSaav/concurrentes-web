@@ -1,5 +1,6 @@
 import type { Section } from '../content';
 import { Final, FinalesText, answerWith, finalesTopics, part, parts, sub, topicLink as L } from '../finales-kit';
+import { finalesDiagrams } from '../finales-diagrams';
 
 /*
  * Solved finals, English version. Same shape as ../finales.ts: the same finals, the
@@ -8,6 +9,9 @@ import { Final, FinalesText, answerWith, finalesTopics, part, parts, sub, topicL
  */
 
 const ans = answerWith('📖 In the summary:');
+
+/** los diagramas (SVG), con los rótulos en este idioma */
+const DG = finalesDiagrams('en');
 
 /** summary topics the answers link to */
 const R = {
@@ -419,10 +423,7 @@ ${sub('Why not a single task queue?')}
 <li><strong>Liveness</strong> and <strong>reversibility</strong>: whether every transition can fire again, and whether M₀ can always be reached again.</li>
 </ul>
 <p><strong>Example: mutual exclusion between A and B</strong> (the simulator's "Mutex" preset). Markings <span class="formula">(P0 A outside, P1 B outside, P2 lock free, P3 A in CS, P4 B in CS)</span>; T0 A enters, T2 A leaves, T1 B enters, T3 B leaves.</p>
-<span class="rust">M0 (1,1,1,0,0) -T0-&gt; M1 (0,1,0,1,0)      A in the CS
-M1             -T2-&gt; M0
-M0             -T1-&gt; M2 (1,0,0,0,1)      B in the CS
-M2             -T3-&gt; M0</span>
+${DG.grafoMutex}
 <p>There are only <strong>3 markings</strong>. None has P3 and P4 marked at once: <strong>mutual exclusion is proved</strong>. None is dead: <strong>no deadlock</strong>. What the graph doesn't guarantee is fairness: in M0 both T0 and T1 are enabled, and nothing prevents always choosing T0 (B starves).</p>`,
     R.grafo,
   ),
@@ -438,10 +439,7 @@ M2             -T3-&gt; M0</span>
 <tr><td><code>p3</code></td><td>Consumer ready to take</td><td>1</td></tr>
 <tr><td><code>p4</code></td><td>Consumer holding a taken item, ready to consume it</td><td>0</td></tr>
 </table></div>
-<span class="rust">p1 --&gt; t1 (produce) --&gt; p2
-p2 --&gt; t2 (deposit) --&gt; p1      and also   p6 --&gt; t2 --&gt; p5
-p3 --&gt; t3 (take)    --&gt; p4      and also   p5 --&gt; t3 --&gt; p6
-p4 --&gt; t4 (consume) --&gt; p3</span>
+${DG.prodCons}
 <ul>
 <li><code>t2</code> (deposit) needs a token in <code>p6</code>: with the buffer full (p6 = 0) the producer blocks.</li>
 <li><code>t3</code> (take) needs a token in <code>p5</code>: with the buffer empty (p5 = 0) the consumer blocks.</li>
@@ -474,18 +472,14 @@ p4 --&gt; t4 (consume) --&gt; p3</span>
 <tr><td><code>t1</code> · use the reply and start over</td><td>p3</td><td>p1</td></tr>
 <tr><td><code>t6</code> · become idle again</td><td>p8</td><td>p6</td></tr>
 </table></div>
+${DG.cliSrv}
 <p><strong>Step by step:</strong> the client fires <code>t2</code>: it starts waiting (p2) and leaves a request on the channel (p4). The idle server (p6) takes it with <code>t4</code> and starts processing it (p7). When it finishes it fires <code>t5</code>: it leaves the reply on the return channel (p5) and moves to p8. The client, waiting in p2, receives it with <code>t3</code>, which needs p2 <em>and</em> p5 (no reply, no progress), and ends up in p3. With <code>t1</code> it goes back to p1, and the server becomes idle again with <code>t6</code>.</p>`,
     R.petri,
   ),
 
   cliSrvGrafo: part(
     `<p><strong>Reachability graph</strong> of the client-server net (each marking as the set of places holding a token):</p>
-<span class="rust">M0 {p1,p6} -t2-&gt; M1 {p2,p4,p6} -t4-&gt; M2 {p2,p7} -t5-&gt; M3 {p2,p5,p8}
-M3 -t3-&gt; M4 {p3,p8}        M3 -t6-&gt; M5 {p2,p5,p6}
-M4 -t1-&gt; M6 {p1,p8}        M4 -t6-&gt; M7 {p3,p6}
-M5 -t3-&gt; M7                M7 -t1-&gt; M0
-M6 -t6-&gt; M0                M6 -t2-&gt; M8 {p2,p4,p8}
-M8 -t6-&gt; M1</span>
+${DG.cliSrvGrafo}
 <p>There are <strong>9 markings</strong> and none is dead: the net is <strong>live</strong> (no deadlock), <strong>safe</strong> (no place exceeds 1 token) and <strong>reversible</strong> (M0 can always be reached again). Invariants: <span class="formula">p1 + p2 + p3 = 1</span> (the client is in exactly one state), <span class="formula">p6 + p7 + p8 = 1</span> (so is the server) and <span class="formula">p2 = p4 + p7 + p5</span> (the client waits if and only if its request is somewhere in the loop).</p>`,
     R.grafo,
   ),
@@ -624,9 +618,7 @@ ${sub('Rust channels vs Unix sockets')}
   /* ---------- Distributed mutual exclusion ---------- */
   emCentral: part(
     `<p><strong>Centralized:</strong> one process is the <strong>coordinator</strong>. To enter, you send it REQUEST; if the CS is free it answers OK, otherwise it queues the request and doesn't answer. On leaving you send RELEASE and the coordinator gives OK to the head of the queue. It takes <strong>3 messages</strong> per entry, is fair (FIFO) and simple.</p>
-<span class="rust">P1 --REQUEST--&gt; C        C --OK--&gt; P1        P1 enters
-P2 --REQUEST--&gt; C        C queues P2, no reply
-P1 --RELEASE--&gt; C        C --OK--&gt; P2        P2 enters</span>`,
+${DG.emCentral}`,
     R.em,
   ),
 
@@ -650,24 +642,14 @@ P1 --RELEASE--&gt; C        C --OK--&gt; P2        P2 enters</span>`,
 
   emRicartDiagrama: part(
     `<p>Three processes: A asks with ts = 10 and C with ts = 15, almost at the same time; B doesn't want to enter.</p>
-<span class="rust"> A (ts 10)                    B                    C (ts 15)
-     |-- REQ(10,A) ----------&gt;|                        |
-     |-- REQ(10,A) -----------------------------------&gt;|  C asks with 15 &gt; 10: says OK
-     |&lt;---------------------------------- REQ(15,C) ---|  A asks with 10 &lt; 15: queues it
-     |                        |&lt;--------- REQ(15,C) ---|
-     |&lt;---------------- OK ---|                        |  B does not want in: OK to all
-     |                        |-- OK -----------------&gt;|
-     |&lt;----------------------------------------- OK ---|
-  [ SC ]                      |                        |  A has 2 OKs: enters. C has 1: waits
-     |                        |                        |
-     |-- OK ------------------------------------------&gt;|  A leaves and answers its queue
-     |                        |                     [ SC ]  C has 2 OKs: enters</span>
+${DG.emRicart}
 <p>Total: 8 messages, 4 per entry (<span class="formula">2(n − 1)</span> with n = 3). C doesn't enter until A leaves, because its request has the larger timestamp.</p>`,
     R.ricart,
   ),
 
   emToken: part(
-    `<p><strong>Token ring:</strong> the processes form a <strong>logical ring</strong> and a single <strong>token</strong> circulates; only its holder may enter the CS, and if it doesn't want to enter it passes the token on. It is fair (the token visits everyone), but it circulates even when nobody wants in, and if it is lost (or its holder dies) it must be detected and regenerated without duplicating it.</p>`,
+    `<p><strong>Token ring:</strong> the processes form a <strong>logical ring</strong> and a single <strong>token</strong> circulates; only its holder may enter the CS, and if it doesn't want to enter it passes the token on. It is fair (the token visits everyone), but it circulates even when nobody wants in, and if it is lost (or its holder dies) it must be detected and regenerated without duplicating it.</p>
+${DG.emToken}`,
     R.em,
   ),
 
@@ -710,12 +692,8 @@ P1 --RELEASE--&gt; C        C --OK--&gt; P2        P2 enters</span>`,
 
   liderDiagrama: part(
     `<p>Ring <strong>3 → 9 → 5 → 2 → 3</strong>. The leader was 9 and it crashed; 3 notices by timeout.</p>
-<span class="rust">  [3] ----------&gt; [9] (down)
-   ^                 |
-   |                 v
-  [2] &lt;---------- [5]
-
-1. 3 starts:              3 -&gt; 5 : ELECTION[3]           (9 doesn't answer: skipped)
+${DG.lider}
+<span class="rust">1. 3 starts:              3 -&gt; 5 : ELECTION[3]           (9 doesn't answer: skipped)
 2. 5 appends its id:      5 -&gt; 2 : ELECTION[3, 5]
 3. 2 appends its id:      2 -&gt; 3 : ELECTION[3, 5, 2]
 4. Back at 3, which sees its id in the list:   leader = max(3, 5, 2) = 5
@@ -740,18 +718,14 @@ P1 --RELEASE--&gt; C        C --OK--&gt; P2        P2 enters</span>`,
   ),
 
   dlCentral: part(
-    `<p><strong>Centralized detection:</strong> a <strong>coordinator</strong> builds the <strong>global wait-for graph</strong> by merging the local graphs the nodes send it (whenever an edge changes, periodically, or when it asks). If it finds a <strong>cycle</strong> (by traversing the graph, for example with Tarjan's algorithm), there is a deadlock and it picks a victim. The problem: if messages arrive out of order (a "released" arriving after a "requested"), it may see a cycle that doesn't exist, a <strong>phantom deadlock</strong>. Lamport timestamps, or confirming the cycle before aborting, mitigate it.</p>`,
+    `<p><strong>Centralized detection:</strong> a <strong>coordinator</strong> builds the <strong>global wait-for graph</strong> by merging the local graphs the nodes send it (whenever an edge changes, periodically, or when it asks). If it finds a <strong>cycle</strong> (by traversing the graph, for example with Tarjan's algorithm), there is a deadlock and it picks a victim. The problem: if messages arrive out of order (a "released" arriving after a "requested"), it may see a cycle that doesn't exist, a <strong>phantom deadlock</strong>. Lamport timestamps, or confirming the cycle before aborting, mitigate it.</p>
+${DG.dlCentral}`,
     R.dl,
   ),
 
   dlProbe: part(
     `<p><strong>Distributed detection</strong> (Chandy-Misra-Haas, probes or <em>edge chasing</em>): there is no coordinator. When a process blocks waiting for a resource held by another, it sends that process a <strong>probe</strong> message with three ids: <span class="formula">(blocked, sender, receiver)</span>. A process that receives a probe and is also waiting <strong>forwards</strong> it to the processes blocking it, updating sender and receiver but keeping the first id. If a probe <strong>gets back to the process that started it</strong>, there is a cycle: deadlock.</p>
-<span class="rust">P1 waits for P2 (node A), P2 waits for P3 (node B), P3 waits for P1 (node C)
-
-P1 blocks:              P1 --probe(1, 1, 2)--&gt; P2
-P2 is waiting too:      P2 --probe(1, 2, 3)--&gt; P3
-P3 is waiting too:      P3 --probe(1, 3, 1)--&gt; P1
-P1 receives a probe it started  =&gt;  cycle P1 -&gt; P2 -&gt; P3 -&gt; P1: deadlock</span>
+${DG.dlProbe}
 <p>A process that isn't waiting for anyone drops the probe: if it is active, there is no cycle that way.</p>`,
     R.dl,
   ),
@@ -796,16 +770,7 @@ P1 receives a probe it started  =&gt;  cycle P1 -&gt; P2 -&gt; P3 -&gt; P1: dead
 <li><strong>Phase 1, voting:</strong> the coordinator sends PREPARE. Each participant checks whether it can commit (it holds the locks, the data is valid, its changes are in the log): if so, it records "ready" and votes <strong>YES</strong>; if not, it votes <strong>NO</strong> and aborts.</li>
 <li><strong>Phase 2, decision:</strong> if everyone voted YES, the coordinator records COMMIT in its log and sends it to all; if someone voted NO (or didn't answer in time), it sends ABORT. Each participant applies the decision, releases its locks and answers ACK.</li>
 </ol>
-<span class="rust"> Coordinator              Participant 1             Participant 2
-      |-- PREPARE -------------&gt;|                         |
-      |-- PREPARE ---------------------------------------&gt;|
-      |&lt;---------------- YES ---|                         |  log: ready
-      |&lt;------------------------------------------ YES ---|  log: ready
-[log: COMMIT]                   |                         |
-      |-- COMMIT --------------&gt;|                         |
-      |-- COMMIT ----------------------------------------&gt;|  apply and release locks
-      |&lt;---------------- ACK ---|                         |
-      |&lt;------------------------------------------ ACK ---|</span>
+${DG.twoPC}
 <p><strong>Advantages:</strong> atomicity across nodes; simple (two rounds of messages); together with locks it gives strong consistency; thanks to the log it recovers from crashes.</p>
 <p><strong>Disadvantages:</strong></p>
 <ul>
@@ -888,20 +853,7 @@ const D = {
 <li><strong>Checkout (2PC):</strong> the orders service coordinates a two-phase commit with two participants: seats (votes YES if the hold is still valid and belongs to this user) and payments (votes YES if it authorizes the charge). All YES: COMMIT, the seats become SOLD, the charge is captured and the tickets are issued. Any NO: ABORT, the authorization is voided and the seats go back to FREE.</li>
 <li><strong>Expiry:</strong> the worker moves expired holds back to FREE. It and the confirmation both use a <strong>conditional</strong> update (<code>… WHERE state = HELD AND expires &gt; now</code>), so if payment and expiry race, exactly one wins. A hold that has already voted YES in a running 2PC doesn't expire.</li>
 </ol>
-<span class="rust">  User                 Orders                 Seats               Payments
-    |-- picks A1, A2 ----&gt;|                     |                     |
-    |                     |-- hold ------------&gt;|                     |  lock A1, A2 in id order
-    |                     |                  [HELD]                   |  expires in 10 min; commit, locks released
-    |                     |&lt;------------- ok ---|                     |
-    |&lt;-- pay within 10 ---|                     |                     |
-    |-- pay -------------&gt;|                     |                     |
-    |                     |-- PREPARE ---------&gt;|                     |
-    |                     |-- PREPARE -------------------------------&gt;|
-    |                     |&lt;------------ YES ---|                     |  the hold is still valid
-    |                     |&lt;---------------------------------- YES ---|  charge authorized
-    |                     |-- COMMIT ----------&gt;|                     |  HELD -&gt; SOLD
-    |                     |-- COMMIT --------------------------------&gt;|  captures the charge
-    |&lt;-------- tickets ---|                     |                     |</span>
+${DG.conciertos}
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
 <tr><td>✅ Normal purchase</td><td>The diagram's flow: hold, payment within the deadline, 2PC with two YES votes, seats SOLD and tickets issued.</td></tr>
@@ -931,17 +883,7 @@ const D = {
 <li><strong>Expiry</strong> with a worker and conditional updates, as with the concert tickets.</li>
 </ol>
 <p>Failure case: a seat with an extra fee, and the extra fee is declined.</p>
-<span class="rust">   Orders                   Seats                 Base fare                VIP fee
-      |-- PREPARE -----------&gt;|                       |                       |
-      |-- PREPARE -----------------------------------&gt;|                       |
-      |-- PREPARE -----------------------------------------------------------&gt;|
-      |&lt;-------------- YES ---|                       |                       |
-      |&lt;-------------------------------------- YES ---|                       |  fare authorized
-      |&lt;--------------------------------------------------------------- NO ---|  extra fee declined
-   [ABORT]                    |                       |                       |  one NO is enough
-      |-- ABORT -------------&gt;|                       |                       |  the seat goes back to FREE
-      |-- ABORT -------------------------------------&gt;|                       |  the authorization is voided
-      |-- ABORT -------------------------------------------------------------&gt;|</span>
+${DG.aviones}
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
 <tr><td>✅ Regular seat</td><td>2PC with two participants (seats, fare): two YES → COMMIT, seat SOLD, ticket issued.</td></tr>
@@ -963,20 +905,7 @@ const D = {
 <li><strong>Expiry:</strong> the worker frees expired PENDING nights with a conditional update.</li>
 </ol>
 <p>Success flow:</p>
-<span class="rust">  User                  Bookings                Inventory               Payments
-    |-- room 12, 10-12 ----&gt;|                       |                       |
-    |                       |-- hold 10, 11 -------&gt;|                       |  lock (12,10) and (12,11), in order
-    |                       |                   [PENDING]                   |  both nights or none; expires in 15 min
-    |                       |&lt;--------------- ok ---|                       |
-    |&lt;---- pay within 15 ---|                       |                       |
-    |-- pay ---------------&gt;|                       |                       |
-    |                       |-- PREPARE -----------&gt;|                       |
-    |                       |-- PREPARE -----------------------------------&gt;|
-    |                       |&lt;-------------- YES ---|                       |
-    |                       |&lt;-------------------------------------- YES ---|
-    |                       |-- COMMIT ------------&gt;|                       |  nights -&gt; CONFIRMED
-    |                       |-- COMMIT ------------------------------------&gt;|  captures the charge
-    |&lt;-------- confirmed ---|                       |                       |</span>
+${DG.hotel}
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
 <tr><td>✅ Normal booking</td><td>The diagram's flow: nights PENDING, 2PC with two YES votes, booking CONFIRMED and charge captured.</td></tr>
@@ -997,14 +926,7 @@ const D = {
 <li>If they don't pay in time, the worker frees the seat.</li>
 </ol>
 <p>Two passengers on the same trip:</p>
-<span class="rust">Passenger A                  Seats                  Passenger B
-     |-- hold 14 -------------&gt;|                         |
-     |                         |&lt;------------ hold 14 ---|  B waits for the lock on row 14
-     |                  [14: HELD BY A]                  |  commit: lock released
-     |&lt;------ ok, pay in 10 ---|                         |
-     |                         |-- taken ---------------&gt;|  B gets the lock and sees HELD
-     |                         |&lt;------------ hold 15 ---|
-     |                         |-- ok ------------------&gt;|</span>
+${DG.colectivos}
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
 <tr><td>✅ Normal purchase</td><td>Hold, 2PC with two YES votes, seat SOLD and ticket issued.</td></tr>
@@ -1031,9 +953,7 @@ ${sub('2. Solution')}
 <li><strong>Confirm:</strong> with the payment approved, a conditional update <code>PENDING → CONFIRMED … WHERE owner = c AND expires &gt; now</code>. If no row is updated, the booking already expired: the payment is refunded.</li>
 <li><strong>Expire:</strong> a worker moves expired PENDING bookings to FREE, with the opposite condition. Confirm and expire compete for the same row: exactly one wins.</li>
 </ol>
-<span class="rust">FREE       --book (short lock)----------------------&gt; PENDING (expires in 5 min)
-PENDING    --payment approved before expiry---------&gt; CONFIRMED
-PENDING    --expires, or payment declined-----------&gt; FREE</span>
+${DG.restaurante}
 ${sub('3. Cases')}
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
@@ -1078,17 +998,9 @@ ${sub('The three situations')}
 <li><strong>PaymentGateway:</strong> talks to the external payment processor, with timeouts, retries and a <strong>circuit breaker</strong> (if the external service keeps failing, it stops calling it for a while instead of waiting on it).</li>
 <li><strong>Persistence:</strong> stores every state change of the order on stable storage (an event log) before moving on.</li>
 </ul>
+${DG.tiendaActores}
 <p>The client sends <code>NewOrder(7, items)</code> to the supervisor:</p>
-<span class="rust">   Supervisor                 Order #7                  Inventory                 Payments
-        |-- spawn ---------------&gt;|                         |                         |
-        |                     [CREATED]                     |                         |  persisted
-        |                         |-- Reserve(7, items) ---&gt;|                         |
-        |                         |&lt;-------- Reserved(7) ---|                         |
-        |                    [RESERVED]                     |                         |
-        |                         |-- Charge(7, $, key) -----------------------------&gt;|
-        |                         |&lt;--------------------------------- PaymentOk(7) ---|
-        |                         |-- Confirm(7) ----------&gt;|                         |
-        |                    [CONFIRMED]                    |                         |  persists and notifies the client</span>
+${DG.tiendaSeq}
 <p><strong>Messages:</strong> <code>NewOrder(id, items)</code>; <code>Reserve(id, items)</code> → <code>Reserved(id)</code> or <code>OutOfStock(id)</code>; <code>Charge(id, amount, key)</code> → <code>PaymentOk(id)</code> or <code>PaymentDeclined(id)</code>; <code>Confirm(id)</code>; <code>Release(id)</code> (compensation); <code>Save(id, state)</code>.</p>
 <p><strong>Resilience:</strong></p>
 <ul>
@@ -1150,9 +1062,9 @@ ${sub('5.1 · The model')}
 <tr><td><code>take</code></td><td>1 from avail</td><td>1 in free</td></tr>
 <tr><td><code>restock</code> (the truck)</td><td><strong>3 from free</strong> (weight-3 arc) · <strong>inhibitor arc from avail</strong></td><td><strong>3 in avail</strong> (weight-3 arc)</td></tr>
 </table></div>
+${DG.bicis}
 <p>It's a <strong>general</strong> net (weight-3 arcs) with an <strong>inhibitor arc</strong>. Each action in the statement is a transition, and firing is atomic. Reachability graph, with markings (avail, free):</p>
-<span class="rust">M0 (5,0) -take-&gt; (4,1) -take-&gt; (3,2) -take-&gt; (2,3) -take-&gt; (1,4) -take-&gt; (0,5)
-(0,5) -restock-&gt; (3,2)          with avail = 0, take is disabled and restock is enabled</span>
+${DG.bicisGrafo}
 <p>There are 6 markings and none is dead; after the first restock the net cycles through (3,2), (2,3), (1,4) and (0,5). It is bounded (avail ≤ 5) and live, but not reversible: without returns it never has 5 bikes again.</p>
 ${sub('5.2 · The guarantees')}
 <ul>
@@ -1181,6 +1093,7 @@ ${sub('5.2 · The guarantees')}
 <tr><td><code>t2</code> · finish charging</td><td>chg</td><td>wait, free, done</td></tr>
 <tr><td><code>t3</code> · maintenance</td><td><strong>4 from done</strong> (weight 4) · <strong>inhibitor from chg</strong></td><td><strong>4 in quota</strong> (weight 4)</td></tr>
 </table></div>
+${DG.carga}
 <p><strong>5.2</strong> · One execution, with markings (wait, free, chg, quota, done):</p>
 <span class="rust">M0 (3,2,0,4,0) -t1-&gt; (2,1,1,3,0) -t1-&gt; (1,0,2,2,0)   free = 0: t1 disabled
    -t2-&gt; (2,1,1,2,1) -t2-&gt; (3,2,0,2,2)
@@ -1201,16 +1114,9 @@ ${sub('5.2 · The guarantees')}
 <li><strong>Robot</strong> (actor, several per store): assembles an order; for each product it has to enter that product's stock.</li>
 <li><strong>Stock of a product</strong> (actor, one per product and store): the shared resource, and also the <strong>coordinator</strong> of its own mutual exclusion.</li>
 </ul>
+${DG.robotsActores}
 <p><strong>Mutual exclusion: centralized algorithm</strong>, with the Stock actor as its product's coordinator. The robot sends REQUEST; if nobody is inside, Stock answers GRANT; otherwise it queues the request. When done, the robot sends RELEASE and Stock gives GRANT to the head of the queue (FIFO: no starvation). That's 3 messages per access.</p>
-<span class="rust">  Robot 1                 Stock(milk)                 Robot 2
-     |-- REQUEST -------------&gt;|                         |
-     |&lt;-------------- GRANT ---|                         |  free: granted to R1
-     |                         |&lt;------------ REQUEST ---|  busy: R2 is queued
-   [SC]                        |                         |  R1 takes its units
-     |-- RELEASE -------------&gt;|                         |
-     |                         |-- GRANT ---------------&gt;|  head of the queue
-     |                         |                       [SC]
-     |                         |&lt;------------ RELEASE ---|</span>
+${DG.robotsSeq}
 <ul>
 <li><strong>Why centralized:</strong> the coordinator comes naturally (a product's stock lives in one place), there are few robots per store on a local network, and it costs 3 messages per access versus 2(n − 1) for Ricart-Agrawala. Each product has its own coordinator, so two robots with different products don't wait for each other.</li>
 <li><strong>Deadlock:</strong> if a robot needs several products, it asks for them <strong>in id order</strong> and releases them at the end, so there's no circular wait. Simpler still: the robot asks to "take k units" in a single message and Stock handles it in one go; the mailbox already serializes requests, and the actor model itself provides the mutual exclusion.</li>
@@ -1244,6 +1150,7 @@ ${sub('1.1 a) to c) Places, transitions and initial marking')}
 <tr><td><code>startCharge</code> · a recharge starts</td><td>flat, chargers</td><td>charging</td></tr>
 <tr><td><code>endCharge</code> · a recharge ends</td><td>charging</td><td>charged, chargers</td></tr>
 </table></div>
+${DG.drones}
 <p>Arcs without a weight have weight 1. Initial marking: <span class="formula">M₀ = (drones 3, charged 3, flat 0, charging 0, chargers 2, runway 1, flightR 0, flightM 0)</span>.</p>
 <p>It is a <strong>general</strong> net because of the weight-2 arcs: <code>takeoffM</code> takes the 2 drones and the 2 batteries in a single atomic firing, which is what "simultaneously" asks for. If it took them one at a time there would be hold and wait: three mapping missions with one drone and one battery each would wait for each other forever.</p>
 ${sub('1.1 d) The runway and the chargers')}
@@ -1303,19 +1210,9 @@ ${sub('1.2 b) And starvation of mapping?')}
 <tr><td><code>Version</code></td><td><code>op_id</code>, <code>song_id</code>, <code>version</code></td><td>Song → Editor</td></tr>
 <tr><td><code>ChangeConfirmed</code></td><td><code>song_id</code>, <code>op_id</code>, <code>version</code>, <code>data</code></td><td>Song → Audit</td></tr>
 </table></div>
+${DG.cancionesActores}
 <p>Two editors change the same song almost at once:</p>
-<span class="rust">   Editors                 Coordinator                 Song 7                     Audit
-      |-- ApplyChange(op1) ----&gt;|                         |                         |  from A, on song 7
-      |-- ApplyChange(op2) ----&gt;|                         |                         |  from B, on the same song
-      |                         |-- ApplyChange(op1) ----&gt;|                         |  forwards them, no waiting
-      |                         |-- ApplyChange(op2) ----&gt;|                         |
-      |                         |                       [v5]                        |  applies op1: v4 -&gt; v5
-      |&lt;--------------------------- Confirmed(op1, v5) ---|                         |  to A
-      |                         |                         |-- ChangeConfirmed -----&gt;|  no reply awaited
-      |                         |                       [v6]                        |  only now applies op2
-      |&lt;--------------------------- Confirmed(op2, v6) ---|                         |  to B
-      |                         |                         |-- ChangeConfirmed -----&gt;|
-      |                         |                         |                       [log]  records later, at its own pace</span>
+${DG.cancionesSeq}
 <div class="tablewrap"><table>
 <tr><th>Rule</th><th>How it's met</th></tr>
 <tr><td>Changes to one song, one at a time and in arrival order</td><td>There is a single actor per song, and an actor handles one message at a time, in its mailbox's order.</td></tr>

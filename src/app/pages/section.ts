@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { I18n } from '../i18n';
 import { RaceDetail } from '../components/detail/race-detail';
@@ -90,7 +91,7 @@ import { Refs } from '../components/refs';
         @for (t of sec.topics; track $index; let i = $index) {
           <article class="topic" [id]="'t' + i">
             <h2><span class="num">{{ i + 1 }}</span> {{ t.title }}</h2>
-            <div class="topic-body" [innerHTML]="t.html" (click)="follow($event)"></div>
+            <div class="topic-body" [innerHTML]="bodies()[i]" (click)="follow($event)"></div>
             @switch (t.widget) {
               @case ('race-detail') {
                 @defer (on viewport; prefetch on idle) { <app-race-detail /> }
@@ -333,6 +334,18 @@ export class SectionPage {
   );
 
   readonly section = computed(() => this.i18n.sections().find((s) => s.slug === this.slug()));
+
+  /**
+   * El HTML de cada tema. Pasa por el sanitizer de Angular, que borra los <svg> en línea;
+   * los temas con diagramas (ver data/diagrams.ts) se marcan como confiables, porque el
+   * contenido es estático y lo escribimos nosotros, nunca viene del usuario ni de la red.
+   */
+  private readonly sanitizer = inject(DomSanitizer);
+  readonly bodies = computed<(string | SafeHtml)[]>(() =>
+    (this.section()?.topics ?? []).map((t) =>
+      t.html.includes('<svg') ? this.sanitizer.bypassSecurityTrustHtml(t.html) : t.html,
+    ),
+  );
 
   readonly prev = computed(() => {
     const all = this.i18n.sections();

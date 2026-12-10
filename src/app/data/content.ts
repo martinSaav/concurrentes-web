@@ -1,5 +1,9 @@
 import { REFS, Ref } from './refs';
 import { FINALES_SECTION } from './finales';
+import { ejerciciosDiagrams } from './ejercicios-diagrams';
+
+/** los diagramas (SVG) de los ejercicios tipo final */
+const EJD = ejerciciosDiagrams('es');
 
 export interface Topic {
   title: string;
@@ -1553,6 +1557,269 @@ liberar_vencidas():                      // periódico, también con el lock
   },
   /* ================================================================ */
   FINALES_SECTION,
+  /* ================================================================ */
+  {
+    slug: 'ejercicios',
+    title: 'Ejercicios tipo final',
+    short: 'Ejercicios',
+    icon: '✍️',
+    color: '#2dd4bf',
+    tag: 'Práctica',
+    tagline: 'Problemas como los del final, con pistas y la solución explicada paso a paso.',
+    topics: [
+      {
+        title: 'Puente de una sola mano (semáforos)',
+        html: `
+<p><strong>Enunciado.</strong> Un puente angosto cruza un río y solo deja pasar autos <strong>en un sentido a la vez</strong>. Llegan autos desde el norte y desde el sur. Escribí con semáforos el código que ejecuta cada auto para cruzar, de modo que:</p>
+<ol>
+<li>Nunca haya autos cruzando en sentidos opuestos al mismo tiempo.</li>
+<li>Varios autos del mismo sentido puedan estar en el puente a la vez, pero <strong>como máximo 3</strong>.</li>
+<li>Si el puente está vacío, un auto que llega pase sin esperar.</li>
+</ol>
+<p>Contás con una función <code>cross()</code> que hace cruzar al auto. Intentalo en papel antes de abrir las pistas.</p>
+<details>
+<summary>Pista 1: ¿a qué problema clásico se parece?</summary>
+<p>A <strong>lectores y escritores</strong>, pero con dos grupos que se excluyen entre sí: los autos del mismo sentido comparten el puente como los lectores comparten el dato. El <strong>primero</strong> de un grupo en llegar toma el puente para todo su grupo, y el <strong>último</strong> en salir lo devuelve. Al patrón a veces se lo llama <em>lightswitch</em>: el primero que entra prende la luz y el último que sale la apaga.</p>
+</details>
+<details>
+<summary>Pista 2: ¿qué semáforos hacen falta?</summary>
+<ul>
+<li>Un contador por sentido (<code>northCount</code>, <code>southCount</code>) y un mutex para cada uno (<code>mutexN</code>, <code>mutexS</code>), porque varios autos los modifican.</li>
+<li>Un semáforo binario <code>bridge</code>: lo tiene el sentido que está cruzando.</li>
+<li>Un semáforo general <code>slots</code> inicializado en 3, para el límite de autos arriba del puente.</li>
+</ul>
+</details>
+<details>
+<summary>Solución</summary>
+<span class="rust">bridge     = Semaphore(1)   // owned by one direction at a time
+slots      = Semaphore(3)   // at most 3 cars on the bridge
+mutexN     = Semaphore(1)   // protects northCount
+mutexS     = Semaphore(1)   // protects southCount
+northCount = 0
+southCount = 0</span>
+<p>Auto del norte (el del sur es igual, con <code>mutexS</code> y <code>southCount</code>):</p>
+<span class="rust">// enter: the first car of the group takes the bridge
+wait(mutexN)
+northCount := northCount + 1
+if northCount = 1
+    wait(bridge)
+signal(mutexN)
+
+// cross: at most 3 at a time
+wait(slots)
+cross()
+signal(slots)
+
+// leave: the last car of the group gives the bridge back
+wait(mutexN)
+northCount := northCount - 1
+if northCount = 0
+    signal(bridge)
+signal(mutexN)</span>
+<p><strong>Por qué funciona:</strong></p>
+<ul>
+<li><strong>Exclusión entre sentidos</strong>: un sentido entra al puente recién cuando su primer auto consigue <code>bridge</code>, y lo suelta cuando su contador vuelve a 0. Mientras tanto, el primer auto del otro sentido queda bloqueado en <code>wait(bridge)</code>.</li>
+<li><strong>Los demás autos del mismo sentido</strong>: si el primero está esperando <code>bridge</code>, todavía tiene <code>mutexN</code>, así que los que llegan atrás se frenan en <code>wait(mutexN)</code> y pasan todos cuando el puente se libera. Si el sentido ya tiene el puente, el contador es mayor que 0 y pasan directo.</li>
+<li><strong>Capacidad</strong>: <code>slots</code> deja a lo sumo 3 autos entre <code>wait(slots)</code> y <code>signal(slots)</code>, es decir, arriba del puente.</li>
+<li><strong>Puente vacío</strong>: <code>bridge</code> vale 1 y <code>slots</code> vale 3, así que el primer auto no se bloquea en ningún lado.</li>
+</ul>
+<span class="warn">El orden importa: primero el sentido (<code>bridge</code>), después el lugar (<code>slots</code>). Si un auto tomara <code>slots</code> antes de tener el sentido, tres autos del sur podrían ocupar los 3 lugares mientras esperan <code>bridge</code>. Un auto del norte que ya sumó su contador necesita un lugar para cruzar y nunca lo consigue, así que el norte nunca suelta el puente: deadlock.</span>
+</details>
+<details>
+<summary>Para pensar: ¿es justa esta solución?</summary>
+<p>No. Si siguen llegando autos del norte sin parar, <code>northCount</code> nunca vuelve a 0 y los del sur esperan para siempre: hay <strong>inanición</strong>, igual que con los escritores en lectores y escritores.</p>
+<p>Una forma de arreglarlo es un <strong>molinete</strong>: un semáforo más, <code>turnstile = Semaphore(1)</code>, por el que pasa cada auto al llegar. La entrada del auto del norte queda así:</p>
+<span class="rust">wait(turnstile)
+wait(mutexN)
+northCount := northCount + 1
+if northCount = 1
+    wait(bridge)
+signal(mutexN)
+signal(turnstile)</span>
+<p>Cuando el primer auto del sur se queda esperando <code>bridge</code>, todavía tiene el molinete: los autos nuevos del norte ya no pueden sumarse a su grupo, el grupo del norte se vacía y el puente pasa al sur. Esto supone que los semáforos despiertan en orden de llegada (FIFO). Con la definición general, que despierta a uno cualquiera, la inanición sigue siendo posible en teoría.</p>
+</details>`,
+      },
+      {
+        title: 'Pool de GPUs (monitores)',
+        html: `
+<p><strong>Enunciado.</strong> Un servidor tiene <strong>10 GPUs</strong> iguales. Cada trabajo pide <strong>k GPUs juntas</strong> (con 1 ≤ k ≤ 10), las usa y después las devuelve todas. Escribí un monitor <code>GpuPool</code> con dos operaciones, <code>acquire(k)</code> y <code>release(k)</code>, de modo que:</p>
+<ol>
+<li>Nunca se entreguen más GPUs de las que hay libres.</li>
+<li>Un trabajo que no tiene suficientes GPUs libres espere bloqueado, sin consumir CPU.</li>
+<li>Cuando se liberan GPUs, todo trabajo que ahora entre pueda seguir.</li>
+</ol>
+<p>Usá la notación de monitores del resumen (<code>waitC</code>, <code>signalC</code>). Intentalo en papel antes de abrir las pistas.</p>
+<details>
+<summary>Pista 1: ¿por qué no alcanza con un semáforo contador?</summary>
+<p>La idea obvia es <code>gpus = Semaphore(10)</code> y que cada trabajo haga <code>wait(gpus)</code> k veces. Pensá qué pasa si llegan a la vez dos trabajos que piden 8: cada uno puede llevarse 5 y quedarse esperando las 3 que le faltan, que tiene el otro. Es <strong>hold and wait</strong>: deadlock. Hace falta tomar las k GPUs <strong>de una vez</strong>, y eso es una condición sobre el estado ("hay al menos k libres"), justo lo que resuelve un monitor.</p>
+</details>
+<details>
+<summary>Pista 2: ¿a quién hay que despertar en release?</summary>
+<p>Los trabajos que esperan piden cantidades <strong>distintas</strong>. Si <code>release</code> despierta a uno solo y ese pide más de lo que hay, vuelve a dormirse, y uno más chico que sí entraba sigue dormido con GPUs libres. Hace falta despertar a todos y que cada uno revise su propia condición. Para eso usá <code>signalAllC(c)</code>: despierta a todos los que esperan en <code>c</code>, como <code>notify_all()</code> en Rust.</p>
+</details>
+<details>
+<summary>Solución</summary>
+<span class="rust">monitor GpuPool
+  free: integer := 10
+  enough: condition
+
+  operation acquire(k)
+    while free &lt; k
+      waitC(enough)
+    free := free - k
+
+  operation release(k)
+    free := free + k
+    signalAllC(enough)</span>
+<p><strong>Por qué funciona:</strong></p>
+<ul>
+<li><strong>Sin mutex a mano</strong>: las operaciones del monitor se ejecutan de a una, así que <code>free</code> nunca se lee y se escribe a la vez desde dos trabajos.</li>
+<li><strong>Todo de una vez</strong>: un trabajo resta las k GPUs en un solo paso, recién cuando hay k libres. Nadie retiene una parte mientras espera el resto, así que el deadlock de la pista 1 no puede pasar.</li>
+<li><strong><code>while</code> y no <code>if</code></strong>: el que hace la señal sigue adentro del monitor hasta salir, y otro trabajo puede entrar antes que el despertado y llevarse las GPUs. Al volver, el despertado tiene que chequear de nuevo.</li>
+<li><strong><code>signalAllC</code> y no <code>signalC</code></strong>: cada uno espera una cantidad distinta, así que despertar al primero de la cola no alcanza (pista 2).</li>
+</ul>
+<span class="warn">Con <code>signalC</code> la solución parece andar en las pruebas y falla en un caso puntual: quedan 4 GPUs libres, el primero de la cola pide 6 y vuelve a dormirse, y un trabajo de 2 se queda esperando aunque entraba. Si nadie más llama a <code>release</code>, espera para siempre.</span>
+</details>
+<details>
+<summary>Para pensar: ¿es justa esta solución?</summary>
+<p>No. Un trabajo que pide las 10 GPUs puede esperar para siempre si siguen llegando trabajos chicos: casi nunca quedan las 10 libres a la vez. Es <strong>inanición</strong>.</p>
+<p>Se arregla atendiendo <strong>por orden de llegada</strong>, con números como en una fila. Se agregan <code>next := 0</code> y <code>serving := 0</code> al monitor, y <code>acquire</code> queda así:</p>
+<span class="rust">  operation acquire(k)
+    my := next
+    next := next + 1
+    while my != serving or free &lt; k
+      waitC(enough)
+    free := free - k
+    serving := serving + 1
+    signalAllC(enough)   // the next in line may fit too</span>
+<p>El precio: un trabajo de 1 GPU espera detrás de uno de 10 aunque haya 9 libres. Se gana justicia y se pierde aprovechamiento: es el mismo compromiso que aparece en lectores y escritores.</p>
+</details>`,
+      },
+      {
+        title: 'Impresora y escáner (redes de Petri)',
+        html: `
+<p><strong>Enunciado.</strong> Dos procesos comparten una <strong>impresora</strong> y un <strong>escáner</strong>. Cada uno repite esto para siempre:</p>
+<ul>
+<li><strong>P1</strong> toma la impresora, después el escáner, usa los dos y los libera juntos.</li>
+<li><strong>P2</strong> toma el escáner, después la impresora, usa los dos y los libera juntos.</li>
+</ul>
+<ol>
+<li>Modelá el sistema con una red de Petri: lugares, transiciones, funciones I y O, y el marcado inicial M₀.</li>
+<li>Construí el grafo de alcance.</li>
+<li>¿Hay deadlock? Si lo hay, mostrá el marcado muerto y una secuencia de disparos que llega a él.</li>
+<li>Modificá la red para que no haya deadlock y verificalo con el nuevo grafo de alcance.</li>
+</ol>
+<details>
+<summary>Pista 1: ¿qué es un lugar en este sistema?</summary>
+<p>Cada recurso libre es un lugar con un token: tomar el recurso consume ese token y liberarlo lo devuelve. Cada proceso tiene un lugar por etapa: sin nada, con el primer recurso, con los dos. El token del proceso marca en qué etapa está.</p>
+</details>
+<details>
+<summary>Pista 2: ¿dónde buscar el deadlock?</summary>
+<p>Un deadlock es un <strong>marcado muerto</strong>: un nodo del grafo sin aristas de salida. Pensá qué pasa si cada proceso alcanza a tomar su primer recurso antes de que el otro tome el segundo.</p>
+</details>
+<details>
+<summary>Solución</summary>
+<p><strong>1. La red.</strong> Lugares: <code>p1</code>, <code>p2</code>, <code>p3</code> (P1 sin nada, con la impresora, con los dos), <code>p4</code>, <code>p5</code>, <code>p6</code> (P2 sin nada, con el escáner, con los dos), <code>printer</code> y <code>scanner</code> (el recurso está libre).</p>
+<div class="tablewrap"><table>
+<tr><th>Transición</th><th>I(t)</th><th>O(t)</th><th>Qué hace</th></tr>
+<tr><td>t1</td><td>{p1, printer}</td><td>{p2}</td><td>P1 toma la impresora</td></tr>
+<tr><td>t2</td><td>{p2, scanner}</td><td>{p3}</td><td>P1 toma el escáner</td></tr>
+<tr><td>t3</td><td>{p3}</td><td>{p1, printer, scanner}</td><td>P1 libera los dos</td></tr>
+<tr><td>t4</td><td>{p4, scanner}</td><td>{p5}</td><td>P2 toma el escáner</td></tr>
+<tr><td>t5</td><td>{p5, printer}</td><td>{p6}</td><td>P2 toma la impresora</td></tr>
+<tr><td>t6</td><td>{p6}</td><td>{p4, printer, scanner}</td><td>P2 libera los dos</td></tr>
+</table></div>
+${EJD.impresoraRed}
+<p>Con el orden <code>(p1, p2, p3, p4, p5, p6, printer, scanner)</code>, el marcado inicial es <span class="formula">M₀ = (1,0,0,1,0,0,1,1)</span>.</p>
+<p><strong>2. El grafo de alcance</strong> tiene 6 marcados:</p>
+${EJD.impresoraGrafo}
+<p><strong>3. Sí, hay deadlock</strong>: <code>M4</code> es un marcado muerto. Se llega con <code>t1, t4</code> (o <code>t4, t1</code>): P1 tiene la impresora y espera el escáner, P2 tiene el escáner y espera la impresora. Están las 4 condiciones de Coffman, con la espera circular a la vista.</p>
+<p><strong>4. Arreglo: el mismo orden para los dos.</strong> P2 también toma primero la impresora: <code>t4</code> pasa a tener <code>I = {p4, printer}</code> y <code>t5</code> pasa a tener <code>I = {p5, scanner}</code>. El nuevo grafo tiene 5 marcados y ninguno muerto:</p>
+${EJD.impresoraGrafoArreglado}
+<p>Quien toma la impresora primero se queda con los dos recursos: el otro no puede empezar sin ella. Se rompe la espera circular.</p>
+<span class="tip">Otro arreglo válido: que cada proceso tome los dos recursos en <strong>una sola transición</strong> (por ejemplo, <code>I = {p1, printer, scanner}</code>). Eso rompe el hold and wait: nadie se queda con un recurso mientras espera el otro.</span>
+</details>
+<details>
+<summary>Para pensar: ¿la red corregida es viva? ¿Es acotada?</summary>
+<p><strong>Viva</strong>: sí. Desde cualquier marcado alcanzable se vuelve a M₀ (todos los caminos terminan en <code>t3</code> o <code>t6</code>), y desde M₀ cada transición puede volver a dispararse. Ojo: lo que la hace viva es eso, no solamente que no haya marcados muertos.</p>
+<p><strong>Acotada</strong>: es 1-acotada, porque ningún lugar llega a tener más de un token en ningún marcado del grafo. Se ve también con invariantes: <code>p1 + p2 + p3 = 1</code> (P1 está en una sola etapa) y lo mismo para P2.</p>
+</details>`,
+      },
+      {
+        title: 'Transferencias que se cuelgan (Rust)',
+        html: `
+<p><strong>Enunciado.</strong> Este programa compila, pero al correrlo casi siempre se queda colgado para siempre. Las veces que termina, imprime <code>100 100</code>. Explicá por qué y arreglalo <strong>sin</strong> reemplazar los dos locks por uno global.</p>
+<span class="rust">use std::sync::{Arc, Mutex};
+use std::thread;
+
+struct Account {
+    id: u32,
+    balance: Mutex&lt;i64&gt;,
+}
+
+fn transfer(from: &amp;Account, to: &amp;Account, amount: i64) {
+    let mut a = from.balance.lock().unwrap();
+    let mut b = to.balance.lock().unwrap();
+    *a -= amount;
+    *b += amount;
+}
+
+fn main() {
+    let x = Arc::new(Account { id: 1, balance: Mutex::new(100) });
+    let y = Arc::new(Account { id: 2, balance: Mutex::new(100) });
+
+    let (x1, y1) = (Arc::clone(&amp;x), Arc::clone(&amp;y));
+    let t1 = thread::spawn(move || {
+        for _ in 0..10_000 {
+            transfer(&amp;x1, &amp;y1, 1);
+        }
+    });
+    let (x2, y2) = (Arc::clone(&amp;x), Arc::clone(&amp;y));
+    let t2 = thread::spawn(move || {
+        for _ in 0..10_000 {
+            transfer(&amp;y2, &amp;x2, 1);
+        }
+    });
+
+    t1.join().unwrap();
+    t2.join().unwrap();
+    println!("{} {}", x.balance.lock().unwrap(), y.balance.lock().unwrap());
+}</span>
+<details>
+<summary>Pista 1: ¿qué tiene cada hilo justo antes de colgarse?</summary>
+<p>Fijate en qué orden toma los locks cada hilo. <code>t1</code> llama <code>transfer(x, y)</code> y <code>t2</code> llama <code>transfer(y, x)</code>: buscá un entrelazado en el que cada uno tenga un lock y espere el otro.</p>
+</details>
+<details>
+<summary>Pista 2: ¿cuál de las condiciones de Coffman podés romper?</summary>
+<p>Exclusión mutua, hold and wait, sin desalojo y espera circular. Con dos locks, la más fácil de romper es la <strong>espera circular</strong>: si todos los hilos toman los locks en el mismo orden, nadie puede esperar en círculo. ¿Qué orden global tenés a mano en cada cuenta?</p>
+</details>
+<details>
+<summary>Solución</summary>
+<p><strong>Por qué se cuelga:</strong> <code>t1</code> toma el lock de <code>x</code> y, antes de tomar el de <code>y</code>, <code>t2</code> toma el de <code>y</code>. Ahora <code>t1</code> espera a <code>y</code> y <code>t2</code> espera a <code>x</code>, para siempre. Están las 4 condiciones de Coffman: el <code>Mutex</code> es exclusivo, cada hilo retiene un lock mientras espera el otro, nadie le saca un lock a otro, y la espera es circular. Que pase depende del entrelazado: con pocas transferencias, un hilo puede terminar antes de que arranque el otro y el programa termina bien. Con 10.000 por hilo, casi siempre se cruzan.</p>
+<p><strong>Arreglo:</strong> tomar siempre primero el lock de la cuenta con <code>id</code> menor. Así los dos hilos los piden en el mismo orden y no hay espera circular:</p>
+<span class="rust">fn transfer(from: &amp;Account, to: &amp;Account, amount: i64) {
+    // always lock the account with the lower id first
+    let (first, second) = if from.id &lt; to.id { (from, to) } else { (to, from) };
+    let mut f = first.balance.lock().unwrap();
+    let mut s = second.balance.lock().unwrap();
+    if first.id == from.id {
+        *f -= amount;
+        *s += amount;
+    } else {
+        *s -= amount;
+        *f += amount;
+    }
+} // both guards are dropped here: the locks are released</span>
+<span class="tip">Rust te protege de las <strong>data races</strong> (no compila si dos hilos pueden tocar el mismo dato sin sincronizar), pero <strong>no de los deadlocks</strong>: este programa es Rust seguro y se cuelga igual.</span>
+</details>
+<details>
+<summary>Para pensar: ¿y si soltás el primer lock antes de tomar el segundo?</summary>
+<p>Ya no hay deadlock, porque nadie retiene un lock mientras espera otro. Pero la transferencia deja de ser <strong>atómica</strong>: entre los dos pasos, otro hilo que sume los dos saldos ve 199 en vez de 200, con un peso "en el aire". Hacer el cambio con los dos locks tomados es lo que mantiene el invariante de que la suma es 200.</p>
+<p>Otro caso: ¿qué pasa con <code>transfer(&amp;x, &amp;x, 1)</code>? El mismo hilo pide dos veces el mismo <code>Mutex</code>, y según la documentación de <code>std</code> eso puede colgarse o entrar en pánico. Conviene empezar con <code>if from.id == to.id { return; }</code>.</p>
+</details>`,
+      },
+    ],
+  },
   /* ================================================================ */
   {
     slug: 'quiz',
