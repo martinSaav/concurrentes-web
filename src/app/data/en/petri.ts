@@ -1,4 +1,5 @@
 import { Section } from '../content';
+import { WORKED, topicLink } from '../finales-kit';
 
 export const PETRI: Section = {
   slug: 'petri',
@@ -54,57 +55,8 @@ export const PETRI: Section = {
 </ul>
 <p><strong>Readers-writers with unboundedly many readers needs more power</strong>: "the writer enters only if there are NO readers" is a <em>zero</em> test, and classic nets can only test "there are at least W(p,t)". The net is extended with the <strong>inhibitor arc</strong> (it ends in a small circle): it enables the transition only if its place is <strong>empty</strong>.</p>
 <p>If there are known to be <strong>at most k readers</strong>, the inhibitor isn't needed: a <strong>general</strong> net (with weights) is enough. A place with k tokens, each reader takes 1 and gives it back, and the writer takes all k at once with an arc of weight k. That way nobody reads while someone writes and nobody writes while someone reads.</p>
-<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. A net without inhibitor arcs, ordinary or general, can't test for empty; that's why, without a bound on the number of readers, readers-writers can't be done without an inhibitor.</span>`,
-    },
-    {
-      title: 'Solved exam exercise: charging station',
-      widget: 'reach-carga',
-      html: `
-<p><strong>Problem statement</strong> (exam of 3/2/2026): an electric-vehicle charging station works under these rules:</p>
-<ol>
-<li>Up to <strong>2 vehicles</strong> can charge at the same time.</li>
-<li>Once the station has completed <strong>4 charges in a row</strong>, a technician must do <strong>maintenance</strong> before new charges are allowed.</li>
-<li>Maintenance can only be done if <strong>no vehicle is charging</strong>.</li>
-<li>"Start charge", "finish charge" and "do maintenance" are <strong>atomic</strong>.</li>
-</ol>
-<p>You're asked to model it with a Petri net, show a reachability graph and explain how the model guarantees rule 3.</p>
-<p><strong>5.1 · The model.</strong> Atomic actions are transitions and the statement's "counters" are places with tokens. I use 3 vehicles, so the 2-charger rule is actually put to the test:</p>
-<div class="tablewrap"><table>
-<tr><th>Place</th><th>Meaning</th><th>M₀</th></tr>
-<tr><td><code>wait</code></td><td>Vehicles waiting to charge</td><td>3</td></tr>
-<tr><td><code>free</code></td><td>Free chargers (rule 1)</td><td>2</td></tr>
-<tr><td><code>chg</code></td><td>Vehicles charging</td><td>0</td></tr>
-<tr><td><code>quota</code></td><td>Charges that can still start before maintenance (rule 2)</td><td>4</td></tr>
-<tr><td><code>done</code></td><td>Charges finished since the last maintenance</td><td>0</td></tr>
-</table></div>
-<div class="tablewrap"><table>
-<tr><th>Transition</th><th>Consumes</th><th>Produces</th></tr>
-<tr><td><code>t1</code> · start charge</td><td>1 from wait, 1 from free, 1 from quota</td><td>1 in chg</td></tr>
-<tr><td><code>t2</code> · finish charge</td><td>1 from chg</td><td>1 in wait (the vehicle leaves and may come back), 1 in free, 1 in done</td></tr>
-<tr><td><code>t3</code> · do maintenance</td><td><strong>4 from done</strong> (arc of weight 4) · <strong>inhibitor arc from chg</strong></td><td><strong>4 in quota</strong> (arc of weight 4)</td></tr>
-</table></div>
-<p>It is a <strong>general</strong> net, because it has weights, with an <strong>inhibitor arc</strong>. It is also loaded in the simulator of the first topic (preset "Charging station"), with full names.</p>
-<p><strong>Interpreting "4 charges in a row":</strong> the <code>quota</code> place lets at most 4 charges <strong>start</strong> between two maintenances. Without it, with 3 finished charges and 1 in progress a fifth one could start, and the station would go past 4 charges before maintenance. It's worth stating this decision in the exam.</p>
-<p><strong>5.2 · Reachability graph.</strong> One possible run, with markings <span class="formula">(wait, free, chg, quota, done)</span>:</p>
-<span class="rust">M0 (3,2,0,4,0) -t1-> (2,1,1,3,0) -t1-> (1,0,2,2,0)   free = 0: t1 disabled
-   -t2-> (2,1,1,2,1) -t2-> (3,2,0,2,2)
-   -t1-> (2,1,1,1,2) -t1-> (1,0,2,0,2)                 quota = 0: no more charges start
-   -t2-> (2,1,1,0,3) -t2-> (3,2,0,0,4)                 only t3 enabled
-   -t3-> (3,2,0,4,0) = M0</span>
-<p>The widget's <strong>BFS</strong> button shows the full graph: <strong>12 markings</strong>, none of them dead. The net is <strong>live</strong>, <strong>bounded</strong> (no place goes above 4 tokens) and <strong>reversible</strong>, because M₀ can always be reached again.</p>
-<p><strong>5.3 · Why maintenance only happens with no vehicles charging.</strong> There are two guarantees:</p>
-<ul>
-<li><strong>The inhibitor arc</strong> from <code>chg</code> to <code>t3</code>: t3 is only enabled if <span class="formula">M(chg) = 0</span>. It's rule 3 written straight into the net.</li>
-<li><strong>The invariants</strong>, visible in every marking of the graph:
-<ul>
-<li><span class="formula">free + chg = 2</span>: never more than 2 charging (rule 1).</li>
-<li><span class="formula">quota + chg + done = 4</span>: t3 needs <span class="formula">done = 4</span>, and that forces <span class="formula">chg = 0</span> and <span class="formula">quota = 0</span>. When maintenance is due, the station is already empty and no new charges can start (rule 2).</li>
-<li><span class="formula">wait + chg = 3</span>: vehicles are neither created nor lost.</li>
-</ul></li>
-</ul>
-<p>Because firing is atomic, no t1 can sneak in between t3 "looking at" <code>chg</code> and firing. It's the same guarantee as rule 4 of the statement.</p>
-<p><strong>Variant from another exam:</strong> technicians run diagnostics on a database, up to <strong>3 at a time</strong>; after <strong>3 diagnostics</strong> an engineer has to apply a patch, and can't patch while technicians are working (nor vice versa). It's <strong>the same net</strong> with other numbers: <code>free</code> = 3 free slots on the database, <code>quota</code> = 3, arcs of <strong>weight 3</strong> on "apply patch" and the same inhibitor from "diagnosing". The "vice versa" comes for free: the patch requires nobody to be diagnosing, and until it's applied <code>quota</code> = 0, so no diagnostic can start. If the patch took time, you'd split it into "start patch" → place "patching" → "finish patch", and "start diagnostic" gets an inhibitor from "patching".</p>
-<span class="tip">Recipe for these exercises: (1) each <strong>atomic action</strong> is a transition; (2) each <strong>resource or counter</strong> is a place with tokens: chargers, quota; (3) "wait for N" is modelled with an <strong>arc of weight N</strong>; (4) "only if nobody is there" is modelled with an <strong>inhibitor arc</strong>; (5) verify with the reachability graph and write down the <strong>invariants</strong>, which are the best justification.</span>`,
+<span class="warn">The inhibitor arc is not a detail: it gives Petri nets Turing power and makes general verification undecidable. A net without inhibitor arcs, ordinary or general, can't test for empty; that's why, without a bound on the number of readers, readers-writers can't be done without an inhibitor.</span>
+<p>For practice: a final-exam exercise that brings together weighted arcs, an inhibitor arc and the reachability graph, the charging station, is solved step by step in ${topicLink('finales', WORKED.carga, 'Solved finals')}.</p>`,
     },
   ],
 };

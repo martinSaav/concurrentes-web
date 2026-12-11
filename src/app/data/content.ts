@@ -751,57 +751,8 @@ if wait_result.is_leader() {
 </ul>
 <p><strong>Lector-escritor con lectores ilimitados necesita más poder</strong>: "el escritor entra solo si NO hay lectores" es una condición de <em>cero</em>, y las redes clásicas solo testean "hay al menos W(p,t)". Se extiende con el <strong>arco inhibidor</strong> (termina en un circulito): habilita la transición solo si su lugar está <strong>vacío</strong>.</p>
 <p>Si se sabe que hay <strong>a lo sumo k lectores</strong>, no hace falta el inhibidor: alcanza con una red <strong>general</strong> (con pesos). Un lugar con k tokens, cada lector toma 1 y lo devuelve, y el escritor toma los k de una vez con un arco de peso k. Así nadie lee mientras escribe y nadie escribe mientras alguien lee.</p>
-<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red sin inhibidor, ordinaria o general, no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>`,
-      },
-      {
-        title: 'Ejercicio de final resuelto: estación de carga',
-        widget: 'reach-carga',
-        html: `
-<p><strong>Enunciado</strong> (final del 3/2/2026): una estación de carga de vehículos eléctricos opera con estas reglas:</p>
-<ol>
-<li>Hasta <strong>2 vehículos</strong> pueden cargarse a la vez.</li>
-<li>Si la estación completó <strong>4 cargas seguidas</strong>, un técnico debe hacer un <strong>mantenimiento</strong> antes de permitir nuevas cargas.</li>
-<li>El mantenimiento solo puede hacerse si <strong>ningún vehículo está cargando</strong>.</li>
-<li>"Iniciar carga", "finalizar carga" y "realizar mantenimiento" son <strong>atómicas</strong>.</li>
-</ol>
-<p>Se pide modelarlo con una red de Petri, mostrar un grafo de alcance y explicar cómo el modelo garantiza la regla 3.</p>
-<p><strong>5.1 · El modelo.</strong> Las acciones atómicas son transiciones y los "contadores" del enunciado son lugares con tokens. Uso 3 vehículos, así la regla de los 2 surtidores efectivamente se pone a prueba:</p>
-<div class="tablewrap"><table>
-<tr><th>Lugar</th><th>Significado</th><th>M₀</th></tr>
-<tr><td><code>esp</code></td><td>Vehículos esperando para cargar</td><td>3</td></tr>
-<tr><td><code>lib</code></td><td>Surtidores libres (regla 1)</td><td>2</td></tr>
-<tr><td><code>carg</code></td><td>Vehículos cargando</td><td>0</td></tr>
-<tr><td><code>cupo</code></td><td>Cargas que todavía se pueden iniciar antes del mantenimiento (regla 2)</td><td>4</td></tr>
-<tr><td><code>fin</code></td><td>Cargas finalizadas desde el último mantenimiento</td><td>0</td></tr>
-</table></div>
-<div class="tablewrap"><table>
-<tr><th>Transición</th><th>Consume</th><th>Produce</th></tr>
-<tr><td><code>t1</code> · iniciar carga</td><td>1 de esp, 1 de lib, 1 de cupo</td><td>1 en carg</td></tr>
-<tr><td><code>t2</code> · finalizar carga</td><td>1 de carg</td><td>1 en esp (el vehículo se va y puede volver), 1 en lib, 1 en fin</td></tr>
-<tr><td><code>t3</code> · realizar mantenimiento</td><td><strong>4 de fin</strong> (arco de peso 4) · <strong>arco inhibidor desde carg</strong></td><td><strong>4 en cupo</strong> (arco de peso 4)</td></tr>
-</table></div>
-<p>Es una red <strong>general</strong>, porque tiene pesos, y con <strong>arco inhibidor</strong>. También está cargada en el simulador del primer tema (preset "Estación de carga"), con nombres completos.</p>
-<p><strong>Interpretación de "4 cargas seguidas":</strong> el lugar <code>cupo</code> hace que se puedan <strong>iniciar</strong> como mucho 4 cargas entre dos mantenimientos. Sin él, con 3 cargas finalizadas y 1 en curso podría arrancar una quinta, y la estación pasaría las 4 cargas antes del mantenimiento. Conviene aclarar esta decisión en el examen.</p>
-<p><strong>5.2 · Grafo de alcance.</strong> Una ejecución posible, con marcados <span class="formula">(esp, lib, carg, cupo, fin)</span>:</p>
-<span class="rust">M0 (3,2,0,4,0) -t1-> (2,1,1,3,0) -t1-> (1,0,2,2,0)   lib = 0: t1 deshabilitada
-   -t2-> (2,1,1,2,1) -t2-> (3,2,0,2,2)
-   -t1-> (2,1,1,1,2) -t1-> (1,0,2,0,2)                 cupo = 0: no se inician más cargas
-   -t2-> (2,1,1,0,3) -t2-> (3,2,0,0,4)                 solo t3 habilitada
-   -t3-> (3,2,0,4,0) = M0</span>
-<p>Con el botón <strong>BFS</strong> del widget se ve el grafo completo: <strong>12 marcados</strong>, ninguno muerto. La red es <strong>viva</strong>, está <strong>acotada</strong> (ningún lugar pasa de 4 tokens) y es <strong>reversible</strong>, porque siempre se puede volver a M₀.</p>
-<p><strong>5.3 · Por qué el mantenimiento solo ocurre sin vehículos cargando.</strong> Hay dos garantías:</p>
-<ul>
-<li><strong>El arco inhibidor</strong> de <code>carg</code> a <code>t3</code>: t3 solo está habilitada si <span class="formula">M(carg) = 0</span>. Es la regla 3 escrita directamente en la red.</li>
-<li><strong>Los invariantes</strong>, que se ven en todos los marcados del grafo:
-<ul>
-<li><span class="formula">lib + carg = 2</span>: nunca hay más de 2 cargando (regla 1).</li>
-<li><span class="formula">cupo + carg + fin = 4</span>: t3 necesita <span class="formula">fin = 4</span>, y eso fuerza <span class="formula">carg = 0</span> y <span class="formula">cupo = 0</span>. Cuando hay que hacer mantenimiento, la estación ya está vacía y no se pueden iniciar cargas nuevas (regla 2).</li>
-<li><span class="formula">esp + carg = 3</span>: los vehículos no se crean ni se pierden.</li>
-</ul></li>
-</ul>
-<p>Por la atomicidad del disparo, entre que t3 "mira" <code>carg</code> y lo ejecuta no puede colarse un t1. Es la misma garantía que la regla 4 del enunciado.</p>
-<p><strong>Variante de otro final:</strong> técnicos que hacen diagnósticos sobre una base de datos, hasta <strong>3 a la vez</strong>; después de <strong>3 diagnósticos</strong> un ingeniero tiene que aplicar un parche, y no puede parchear mientras haya técnicos trabajando (ni viceversa). Es <strong>la misma red</strong> con otros números: <code>lib</code> = 3 lugares libres en la base, <code>cupo</code> = 3, arcos de <strong>peso 3</strong> en "aplicar parche" y el mismo inhibidor desde "diagnosticando". El "y viceversa" sale gratis: el parche exige que no haya nadie diagnosticando, y hasta que se aplica <code>cupo</code> = 0, así que no se puede iniciar ningún diagnóstico. Si el parche tuviera duración, se lo parte en "iniciar parche" → lugar "parcheando" → "terminar parche", y "iniciar diagnóstico" lleva un inhibidor desde "parcheando".</p>
-<span class="tip">Receta para estos ejercicios: (1) cada <strong>acción atómica</strong> es una transición; (2) cada <strong>recurso o contador</strong> es un lugar con tokens: surtidores, cupo; (3) "esperar N" se modela con un <strong>arco de peso N</strong>; (4) "solo si no hay nadie" se modela con un <strong>arco inhibidor</strong>; (5) verificá con el grafo de alcance y escribí los <strong>invariantes</strong>, que son la mejor justificación.</span>`,
+<span class="warn">El arco inhibidor no es un detalle: le da a las redes de Petri poder de Turing y hace la verificación general indecidible. Una red sin inhibidor, ordinaria o general, no puede testear vacío; por eso, sin una cota para la cantidad de lectores, lector-escritor no sale sin inhibidor.</span>
+<p>Para practicar: un ejercicio de final que junta arcos con peso, un arco inhibidor y el grafo de alcance, la estación de carga, está resuelto paso a paso en ${topicLink('finales', WORKED.carga, 'Finales resueltos')}.</p>`,
       },
     ],
   },
@@ -1414,7 +1365,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li>El que votó SÍ queda <strong>en estado incierto</strong>: ya no puede decidir solo, y tiene los locks tomados.</li>
 </ul>
 <span class="warn">La debilidad famosa: 2PC es <strong>BLOQUEANTE</strong>. Si el coordinador muere después de juntar los votos y antes de comunicar la decisión, los participantes inciertos quedan clavados (con locks) hasta que vuelva. Por eso existen 3PC y los protocolos de consenso (Paxos/Raft). Probalo en la simulación.</span>
-<p>Para practicar: un ejercicio de final que junta 2PL, deadlocks y 2PC, la compra de pasajes de avión, está resuelto paso a paso en ${topicLink('finales', WORKED, 'Finales resueltos')}.</p>`,
+<p>Para practicar: un ejercicio de final que junta 2PL, deadlocks y 2PC, la compra de pasajes de avión, está resuelto paso a paso en ${topicLink('finales', WORKED.pasajes, 'Finales resueltos')}.</p>`,
       },
       {
         title: 'Deadlock distribuido',

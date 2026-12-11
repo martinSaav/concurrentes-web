@@ -29,7 +29,7 @@ const R = {
   petri: L('petri', 0, 'Petri nets (with simulator)'),
   grafo: L('petri', 1, 'Reachability graph'),
   inhib: L('petri', 2, 'Lab models: inhibitor arc'),
-  carga: L('petri', 3, 'Solved exercise: charging station'),
+  carga: L('finales', WORKED.carga, 'Solved exercise: charging station'),
   mensajes: L('mensajes', 0, 'Classifying communication'),
   mpsc: L('mensajes', 1, 'Channels'),
   actores: L('mensajes', 3, 'Actor model'),
@@ -49,7 +49,7 @@ const R = {
   occ: L('distribuidos', 12, 'Optimistic and timestamps'),
   elegir: L('distribuidos', 13, 'Which one to choose'),
   twopc: L('distribuidos', 14, 'Two-phase commit'),
-  pasajes: L('finales', WORKED, 'Solved exercise: plane tickets'),
+  pasajes: L('finales', WORKED.pasajes, 'Solved exercise: plane tickets'),
   dl: L('distribuidos', 15, 'Distributed deadlock'),
   waitdie: L('distribuidos', 16, 'Wait-die and wound-wait'),
   entidades: L('distribuidos', 0, 'Entities and behaviour'),
@@ -1281,8 +1281,8 @@ ${sub('4.2 The Song actor')}
 /* The finals                                                       */
 /* ================================================================ */
 
-/** the step-by-step solved exercise, before the finals: the model for the booking exercises */
-const WORKED_EJ: Final = {
+/** the step-by-step solved exercises, before the finals: a booking one with transactions and one with a Petri net */
+const PASAJES: Final = {
   title: 'Solved exercise: buying plane tickets with 2PL',
   short: 'Tickets',
   note: 'A final-exam style exercise solved step by step. It brings together two-phase locking, deadlocks and two-phase commit, and it is the basis of the booking exercises that come up in almost every final.',
@@ -1378,6 +1378,70 @@ release_expired():                       // periodic, also under the lock
           R.dl,
           R.waitdie,
           R.twopc,
+        ),
+      ),
+    },
+  ],
+};
+
+const CARGA: Final = {
+  title: 'Solved exercise: a charging station as a Petri net',
+  short: 'Charging station',
+  note: 'Exercise 5 of a final, solved step by step: weighted arcs, an inhibitor arc, the reachability graph and the invariants. At the foot of the topic is the reachability graph of the solution, to walk through by firing transitions.',
+  widget: 'reach-carga',
+  ejs: [
+    {
+      k: ['petriModelo'],
+      q: `<p>An electric-vehicle charging station works under these rules:</p>
+<ol>
+<li>Up to <strong>2 vehicles</strong> can charge at the same time.</li>
+<li>Once the station has completed <strong>4 charges in a row</strong>, a technician must do <strong>maintenance</strong> before new charges are allowed.</li>
+<li>Maintenance can only be done if <strong>no vehicle is charging</strong>.</li>
+<li>"Start charge", "finish charge" and "do maintenance" are <strong>atomic</strong>.</li>
+</ol>
+<p>You're asked to model it with a Petri net, show a reachability graph and explain how the model guarantees rule 3.</p>`,
+      a: ans(
+        part(
+          `<p><strong>5.1 · The model.</strong> Atomic actions are transitions and the statement's "counters" are places with tokens. I use 3 vehicles, so the 2-charger rule is actually put to the test:</p>
+<div class="tablewrap"><table>
+<tr><th>Place</th><th>Meaning</th><th>M₀</th></tr>
+<tr><td><code>wait</code></td><td>Vehicles waiting to charge</td><td>3</td></tr>
+<tr><td><code>free</code></td><td>Free chargers (rule 1)</td><td>2</td></tr>
+<tr><td><code>chg</code></td><td>Vehicles charging</td><td>0</td></tr>
+<tr><td><code>quota</code></td><td>Charges that can still start before maintenance (rule 2)</td><td>4</td></tr>
+<tr><td><code>done</code></td><td>Charges finished since the last maintenance</td><td>0</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Transition</th><th>Consumes</th><th>Produces</th></tr>
+<tr><td><code>t1</code> · start charge</td><td>1 from wait, 1 from free, 1 from quota</td><td>1 in chg</td></tr>
+<tr><td><code>t2</code> · finish charge</td><td>1 from chg</td><td>1 in wait (the vehicle leaves and may come back), 1 in free, 1 in done</td></tr>
+<tr><td><code>t3</code> · do maintenance</td><td><strong>4 from done</strong> (arc of weight 4) · <strong>inhibitor arc from chg</strong></td><td><strong>4 in quota</strong> (arc of weight 4)</td></tr>
+</table></div>
+<p>It is a <strong>general</strong> net, because it has weights, with an <strong>inhibitor arc</strong>. It is also loaded, with full names, in the simulator of the Petri nets section (preset "Charging station").</p>
+<p><strong>Interpreting "4 charges in a row":</strong> the <code>quota</code> place lets at most 4 charges <strong>start</strong> between two maintenances. Without it, with 3 finished charges and 1 in progress a fifth one could start, and the station would go past 4 charges before maintenance. It's worth stating this decision in the exam.</p>
+<p><strong>5.2 · Reachability graph.</strong> One possible run, with markings <span class="formula">(wait, free, chg, quota, done)</span>:</p>
+<span class="rust">M0 (3,2,0,4,0) -t1-> (2,1,1,3,0) -t1-> (1,0,2,2,0)   free = 0: t1 disabled
+   -t2-> (2,1,1,2,1) -t2-> (3,2,0,2,2)
+   -t1-> (2,1,1,1,2) -t1-> (1,0,2,0,2)                 quota = 0: no more charges start
+   -t2-> (2,1,1,0,3) -t2-> (3,2,0,0,4)                 only t3 enabled
+   -t3-> (3,2,0,4,0) = M0</span>
+<p>The <strong>BFS</strong> button of the simulator at the foot of this topic shows the full graph: <strong>12 markings</strong>, none of them dead. The net is <strong>live</strong>, <strong>bounded</strong> (no place goes above 4 tokens) and <strong>reversible</strong>, because M₀ can always be reached again.</p>
+<p><strong>5.3 · Why maintenance only happens with no vehicles charging.</strong> There are two guarantees:</p>
+<ul>
+<li><strong>The inhibitor arc</strong> from <code>chg</code> to <code>t3</code>: t3 is only enabled if <span class="formula">M(chg) = 0</span>. It's rule 3 written straight into the net.</li>
+<li><strong>The invariants</strong>, visible in every marking of the graph:
+<ul>
+<li><span class="formula">free + chg = 2</span>: never more than 2 charging (rule 1).</li>
+<li><span class="formula">quota + chg + done = 4</span>: t3 needs <span class="formula">done = 4</span>, and that forces <span class="formula">chg = 0</span> and <span class="formula">quota = 0</span>. When maintenance is due, the station is already empty and no new charges can start (rule 2).</li>
+<li><span class="formula">wait + chg = 3</span>: vehicles are neither created nor lost.</li>
+</ul></li>
+</ul>
+<p>Because firing is atomic, no t1 can sneak in between t3 "looking at" <code>chg</code> and firing. It's the same guarantee as rule 4 of the statement.</p>
+<p><strong>Variant from another exam:</strong> technicians run diagnostics on a database, up to <strong>3 at a time</strong>; after <strong>3 diagnostics</strong> an engineer has to apply a patch, and can't patch while technicians are working (nor vice versa). It's <strong>the same net</strong> with other numbers: <code>free</code> = 3 free slots on the database, <code>quota</code> = 3, arcs of <strong>weight 3</strong> on "apply patch" and the same inhibitor from "diagnosing". The "vice versa" comes for free: the patch requires nobody to be diagnosing, and until it's applied <code>quota</code> = 0, so no diagnostic can start. If the patch took time, you'd split it into "start patch" → place "patching" → "finish patch", and "start diagnostic" gets an inhibitor from "patching".</p>
+<span class="tip">Recipe for these exercises: (1) each <strong>atomic action</strong> is a transition; (2) each <strong>resource or counter</strong> is a place with tokens: chargers, quota; (3) "wait for N" is modelled with an <strong>arc of weight N</strong>; (4) "only if nobody is there" is modelled with an <strong>inhibitor arc</strong>; (5) verify with the reachability graph and write down the <strong>invariants</strong>, which are the best justification.</span>`,
+          R.petri,
+          R.grafo,
+          R.inhib,
         ),
       ),
     },
@@ -1998,7 +2062,7 @@ const GUIDE = {
 <li><strong>Expiry:</strong> the worker frees expired holds with a conditional update, just like the confirmation: between payment and expiry only one wins.</li>
 <li>A <strong>diagram</strong> of the messages between the entities and a <strong>table of cases</strong>: success, two users for the same resource, payment declined, timeout, a server crash.</li>
 </ol>
-<p>The next topic solves a complete one, step by step: buying plane tickets.</p>
+<p>The next topic solves a complete one, step by step: buying plane tickets. The one after it does the same with the second most common kind of exercise 5, modelling with a Petri net: the charging station.</p>
 <span class="tip">The theory questions almost always ask the same: define, compare (a table helps a lot), give an example and justify. If they ask you to "draw", do the diagram even if it's in text: columns with arrows for messages, or the list of places and transitions of the net.</span>
 <p class="ej-teo">Source: the finals study notes passed around among students. Some statements were reconstructed from memory. Where the notes' answer doesn't match the course, this section follows the course and says so.</p>`,
 };
@@ -2011,5 +2075,5 @@ export const FINALES: Section = {
   color: '#a3e635',
   tag: 'Practice',
   tagline: 'The finals from 2024 to 2026 solved exercise by exercise, and which topics keep coming back.',
-  topics: finalesTopics(GUIDE, WORKED_EJ, FINALS, EXTRA, TX),
+  topics: finalesTopics(GUIDE, { pasajes: PASAJES, carga: CARGA }, FINALS, EXTRA, TX),
 };

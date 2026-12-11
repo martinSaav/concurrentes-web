@@ -332,7 +332,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li>One that voted YES is left <strong>in an uncertain state</strong>: it can no longer decide on its own, and it still holds its locks.</li>
 </ul>
 <span class="warn">The famous weakness: 2PC is <strong>BLOCKING</strong>. If the coordinator dies after collecting the votes and before communicating the decision, the uncertain participants are stuck (holding locks) until it comes back. That's why 3PC and consensus protocols (Paxos/Raft) exist. Try it in the simulation.</span>
-<p>For practice: a final-exam exercise that brings together 2PL, deadlocks and 2PC, buying plane tickets, is solved step by step in ${topicLink('finales', WORKED, 'Solved finals')}.</p>`,
+<p>For practice: a final-exam exercise that brings together 2PL, deadlocks and 2PC, buying plane tickets, is solved step by step in ${topicLink('finales', WORKED.pasajes, 'Solved finals')}.</p>`,
     },
     {
       title: 'Distributed deadlock',

@@ -44,6 +44,8 @@ export interface Final {
   short: string;
   /** aclaración sobre el enunciado (HTML), si hace falta */
   note?: string;
+  /** simulador al pie del tema (en los ejercicios resueltos paso a paso) */
+  widget?: Topic['widget'];
   ejs: Ej[];
 }
 
@@ -96,19 +98,20 @@ export function topicLink(slug: string, idx: number, text: string): string {
   return `<a href="/s/${slug}#t${idx}">${text}</a>`;
 }
 
-/** posición del ejercicio resuelto paso a paso entre los temas de la sección (antes va la guía) */
-export const WORKED = 1;
-/** posición del primer final (después de la guía y del ejercicio resuelto) */
-const FIRST = 2;
+/** posición de cada ejercicio resuelto paso a paso entre los temas de la sección: van en este orden, después de la guía */
+export const WORKED = { pasajes: 1, carga: 2 } as const;
+/** posición del primer final (después de la guía y de los ejercicios resueltos) */
+const FIRST = 1 + Object.keys(WORKED).length;
 
 /**
- * Los temas de la sección: la guía (con el cuadro de repetidos), un tema por final y,
+ * Los temas de la sección: la guía (con el cuadro de repetidos), los ejercicios resueltos
+ * paso a paso, un tema por final y,
  * al final, los temas extra. Los extra (preguntas sueltas, situaciones para practicar) se
  * arman igual que un final y linkean a los finales por tema, pero no suman al cuadro.
  */
 export function finalesTopics(
   guide: { title: string; before: string; after: string },
-  worked: Final,
+  worked: Record<keyof typeof WORKED, Final>,
   finales: Final[],
   extra: Final[],
   tx: FinalesText,
@@ -147,7 +150,7 @@ ${rows}
 ${guide.after}`,
   };
 
-  /** un tema con sus ejercicios; fi es la posición entre los finales (-1 para el ejercicio resuelto y los extra) */
+  /** un tema con sus ejercicios; fi es la posición entre los finales (-1 para los ejercicios resueltos y los extra) */
   const render = (f: Final, fi: number): Topic => {
     const blocks = f.ejs.map((ej, ei) => {
       const others = new Set<number>();
@@ -162,8 +165,10 @@ ${ej.a}
 </div></details>
 </div>`;
     });
-    return { title: f.title, html: (f.note ? `<p class="ej-note">${f.note}</p>\n` : '') + blocks.join('\n') };
+    return { title: f.title, html: (f.note ? `<p class="ej-note">${f.note}</p>\n` : '') + blocks.join('\n'), widget: f.widget };
   };
 
-  return [guideTopic, render(worked, -1), ...finales.map((f, fi) => render(f, fi)), ...extra.map((f) => render(f, -1))];
+  const solved = (Object.keys(WORKED) as (keyof typeof WORKED)[]).map((k) => render(worked[k], -1));
+
+  return [guideTopic, ...solved, ...finales.map((f, fi) => render(f, fi)), ...extra.map((f) => render(f, -1))];
 }

@@ -33,7 +33,7 @@ const R = {
   petri: L('petri', 0, 'Redes de Petri (con simulador)'),
   grafo: L('petri', 1, 'Grafo de alcance'),
   inhib: L('petri', 2, 'Modelos de la práctica: arco inhibidor'),
-  carga: L('petri', 3, 'Ejercicio resuelto: estación de carga'),
+  carga: L('finales', WORKED.carga, 'Ejercicio resuelto: estación de carga'),
   mensajes: L('mensajes', 0, 'Clasificación de la comunicación'),
   mpsc: L('mensajes', 1, 'Channels'),
   actores: L('mensajes', 3, 'Modelo de actores'),
@@ -53,7 +53,7 @@ const R = {
   occ: L('distribuidos', 12, 'Optimista y timestamps'),
   elegir: L('distribuidos', 13, 'Cuál elegir'),
   twopc: L('distribuidos', 14, 'Commit en dos fases'),
-  pasajes: L('finales', WORKED, 'Ejercicio resuelto: pasajes'),
+  pasajes: L('finales', WORKED.pasajes, 'Ejercicio resuelto: pasajes'),
   dl: L('distribuidos', 15, 'Deadlock distribuido'),
   waitdie: L('distribuidos', 16, 'Wait-die y wound-wait'),
   entidades: L('distribuidos', 0, 'Entidades y comportamiento'),
@@ -1285,8 +1285,8 @@ ${sub('4.2 El actor Canción')}
 /* Los finales                                                      */
 /* ================================================================ */
 
-/** el ejercicio resuelto paso a paso, antes de los finales: el modelo de los ejercicios de reservas */
-const WORKED_EJ: Final = {
+/** los ejercicios resueltos paso a paso, antes de los finales: uno de reservas con transacciones y uno con una red de Petri */
+const PASAJES: Final = {
   title: 'Ejercicio resuelto: compra de pasajes con 2PL',
   short: 'Pasajes',
   note: 'Un ejercicio tipo final resuelto paso a paso. Junta two-phase locking, deadlocks y commit en dos fases, y es la base de los ejercicios de reservas que se toman en casi todos los finales.',
@@ -1382,6 +1382,70 @@ release_expired():                       // periodic, also under the lock
           R.dl,
           R.waitdie,
           R.twopc,
+        ),
+      ),
+    },
+  ],
+};
+
+const CARGA: Final = {
+  title: 'Ejercicio resuelto: estación de carga con una red de Petri',
+  short: 'Estación de carga',
+  note: 'El ejercicio 5 de un final, resuelto paso a paso: arcos con peso, un arco inhibidor, el grafo de alcance y los invariantes. Al pie del tema está el grafo de alcance de la solución, para recorrerlo disparando transiciones.',
+  widget: 'reach-carga',
+  ejs: [
+    {
+      k: ['petriModelo'],
+      q: `<p>Una estación de carga de vehículos eléctricos opera con estas reglas:</p>
+<ol>
+<li>Hasta <strong>2 vehículos</strong> pueden cargarse a la vez.</li>
+<li>Si la estación completó <strong>4 cargas seguidas</strong>, un técnico debe hacer un <strong>mantenimiento</strong> antes de permitir nuevas cargas.</li>
+<li>El mantenimiento solo puede hacerse si <strong>ningún vehículo está cargando</strong>.</li>
+<li>"Iniciar carga", "finalizar carga" y "realizar mantenimiento" son <strong>atómicas</strong>.</li>
+</ol>
+<p>Se pide modelarlo con una red de Petri, mostrar un grafo de alcance y explicar cómo el modelo garantiza la regla 3.</p>`,
+      a: ans(
+        part(
+          `<p><strong>5.1 · El modelo.</strong> Las acciones atómicas son transiciones y los "contadores" del enunciado son lugares con tokens. Uso 3 vehículos, así la regla de los 2 surtidores efectivamente se pone a prueba:</p>
+<div class="tablewrap"><table>
+<tr><th>Lugar</th><th>Significado</th><th>M₀</th></tr>
+<tr><td><code>esp</code></td><td>Vehículos esperando para cargar</td><td>3</td></tr>
+<tr><td><code>lib</code></td><td>Surtidores libres (regla 1)</td><td>2</td></tr>
+<tr><td><code>carg</code></td><td>Vehículos cargando</td><td>0</td></tr>
+<tr><td><code>cupo</code></td><td>Cargas que todavía se pueden iniciar antes del mantenimiento (regla 2)</td><td>4</td></tr>
+<tr><td><code>fin</code></td><td>Cargas finalizadas desde el último mantenimiento</td><td>0</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Transición</th><th>Consume</th><th>Produce</th></tr>
+<tr><td><code>t1</code> · iniciar carga</td><td>1 de esp, 1 de lib, 1 de cupo</td><td>1 en carg</td></tr>
+<tr><td><code>t2</code> · finalizar carga</td><td>1 de carg</td><td>1 en esp (el vehículo se va y puede volver), 1 en lib, 1 en fin</td></tr>
+<tr><td><code>t3</code> · realizar mantenimiento</td><td><strong>4 de fin</strong> (arco de peso 4) · <strong>arco inhibidor desde carg</strong></td><td><strong>4 en cupo</strong> (arco de peso 4)</td></tr>
+</table></div>
+<p>Es una red <strong>general</strong>, porque tiene pesos, y con <strong>arco inhibidor</strong>. También está cargada, con nombres completos, en el simulador de la sección de redes de Petri (preset "Estación de carga").</p>
+<p><strong>Interpretación de "4 cargas seguidas":</strong> el lugar <code>cupo</code> hace que se puedan <strong>iniciar</strong> como mucho 4 cargas entre dos mantenimientos. Sin él, con 3 cargas finalizadas y 1 en curso podría arrancar una quinta, y la estación pasaría las 4 cargas antes del mantenimiento. Conviene aclarar esta decisión en el examen.</p>
+<p><strong>5.2 · Grafo de alcance.</strong> Una ejecución posible, con marcados <span class="formula">(esp, lib, carg, cupo, fin)</span>:</p>
+<span class="rust">M0 (3,2,0,4,0) -t1-> (2,1,1,3,0) -t1-> (1,0,2,2,0)   lib = 0: t1 deshabilitada
+   -t2-> (2,1,1,2,1) -t2-> (3,2,0,2,2)
+   -t1-> (2,1,1,1,2) -t1-> (1,0,2,0,2)                 cupo = 0: no se inician más cargas
+   -t2-> (2,1,1,0,3) -t2-> (3,2,0,0,4)                 solo t3 habilitada
+   -t3-> (3,2,0,4,0) = M0</span>
+<p>Con el botón <strong>BFS</strong> del simulador al pie de este tema se ve el grafo completo: <strong>12 marcados</strong>, ninguno muerto. La red es <strong>viva</strong>, está <strong>acotada</strong> (ningún lugar pasa de 4 tokens) y es <strong>reversible</strong>, porque siempre se puede volver a M₀.</p>
+<p><strong>5.3 · Por qué el mantenimiento solo ocurre sin vehículos cargando.</strong> Hay dos garantías:</p>
+<ul>
+<li><strong>El arco inhibidor</strong> de <code>carg</code> a <code>t3</code>: t3 solo está habilitada si <span class="formula">M(carg) = 0</span>. Es la regla 3 escrita directamente en la red.</li>
+<li><strong>Los invariantes</strong>, que se ven en todos los marcados del grafo:
+<ul>
+<li><span class="formula">lib + carg = 2</span>: nunca hay más de 2 cargando (regla 1).</li>
+<li><span class="formula">cupo + carg + fin = 4</span>: t3 necesita <span class="formula">fin = 4</span>, y eso fuerza <span class="formula">carg = 0</span> y <span class="formula">cupo = 0</span>. Cuando hay que hacer mantenimiento, la estación ya está vacía y no se pueden iniciar cargas nuevas (regla 2).</li>
+<li><span class="formula">esp + carg = 3</span>: los vehículos no se crean ni se pierden.</li>
+</ul></li>
+</ul>
+<p>Por la atomicidad del disparo, entre que t3 "mira" <code>carg</code> y lo ejecuta no puede colarse un t1. Es la misma garantía que la regla 4 del enunciado.</p>
+<p><strong>Variante de otro final:</strong> técnicos que hacen diagnósticos sobre una base de datos, hasta <strong>3 a la vez</strong>; después de <strong>3 diagnósticos</strong> un ingeniero tiene que aplicar un parche, y no puede parchear mientras haya técnicos trabajando (ni viceversa). Es <strong>la misma red</strong> con otros números: <code>lib</code> = 3 lugares libres en la base, <code>cupo</code> = 3, arcos de <strong>peso 3</strong> en "aplicar parche" y el mismo inhibidor desde "diagnosticando". El "y viceversa" sale gratis: el parche exige que no haya nadie diagnosticando, y hasta que se aplica <code>cupo</code> = 0, así que no se puede iniciar ningún diagnóstico. Si el parche tuviera duración, se lo parte en "iniciar parche" → lugar "parcheando" → "terminar parche", y "iniciar diagnóstico" lleva un inhibidor desde "parcheando".</p>
+<span class="tip">Receta para estos ejercicios: (1) cada <strong>acción atómica</strong> es una transición; (2) cada <strong>recurso o contador</strong> es un lugar con tokens: surtidores, cupo; (3) "esperar N" se modela con un <strong>arco de peso N</strong>; (4) "solo si no hay nadie" se modela con un <strong>arco inhibidor</strong>; (5) verificá con el grafo de alcance y escribí los <strong>invariantes</strong>, que son la mejor justificación.</span>`,
+          R.petri,
+          R.grafo,
+          R.inhib,
         ),
       ),
     },
@@ -2002,7 +2066,7 @@ const GUIDE = {
 <li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, igual que la confirmación: entre el pago y el vencimiento gana uno solo.</li>
 <li><strong>Diagrama</strong> de mensajes entre las entidades y una <strong>tabla de casos</strong>: éxito, dos usuarios por el mismo recurso, pago rechazado, timeout, caída de un servidor.</li>
 </ol>
-<p>El tema que sigue resuelve uno completo, paso a paso: la compra de pasajes de avión.</p>
+<p>El tema que sigue resuelve uno completo, paso a paso: la compra de pasajes de avión. El siguiente hace lo mismo con el segundo tipo de ejercicio 5 más frecuente, modelar con una red de Petri: la estación de carga.</p>
 <span class="tip">En los de teoría piden casi siempre lo mismo: definir, comparar (una tabla ayuda mucho), dar un ejemplo y justificar. Si piden "graficar", hacé el diagrama aunque sea en texto: columnas con flechas para los mensajes, o la lista de lugares y transiciones de la red.</span>
 <p class="ej-teo">Fuente: el apunte de finales que circula entre estudiantes. Algunos enunciados se reconstruyeron de memoria. Donde la respuesta del apunte no coincide con la materia, acá se sigue a la materia y se avisa.</p>`,
 };
@@ -2015,5 +2079,5 @@ export const FINALES_SECTION: Section = {
   color: '#a3e635',
   tag: 'Práctica',
   tagline: 'Los finales de 2024 a 2026 resueltos ejercicio por ejercicio, y qué temas se repiten.',
-  topics: finalesTopics(GUIDE, WORKED_EJ, FINALES, EXTRA, TX),
+  topics: finalesTopics(GUIDE, { pasajes: PASAJES, carga: CARGA }, FINALES, EXTRA, TX),
 };
