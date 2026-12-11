@@ -1,5 +1,5 @@
 import type { Section } from '../content';
-import { Final, FinalesText, answerWith, finalesTopics, part, parts, sub, topicLink as L } from '../finales-kit';
+import { Final, FinalesText, WORKED, answerWith, finalesTopics, part, parts, sub, topicLink as L } from '../finales-kit';
 import { finalesDiagrams } from '../finales-diagrams';
 
 /*
@@ -37,24 +37,24 @@ const R = {
   asyncT: L('async', 0, 'Async vs threads'),
   executor: L('async', 4, 'Executors'),
   largos: L('async', 5, 'Long computations'),
-  dist: L('distribuidos', 0, 'What changes when distributing'),
-  sockets: L('distribuidos', 1, 'Sockets and the OSI model'),
-  lamport: L('distribuidos', 2, 'Lamport clocks'),
-  em: L('distribuidos', 3, 'Distributed mutual exclusion'),
-  ricart: L('distribuidos', 4, 'Ricart-Agrawala'),
-  eleccion: L('distribuidos', 5, 'Leader election'),
-  acid: L('distribuidos', 6, 'Transactions: ACID'),
-  impl: L('distribuidos', 7, 'Private workspace and write-ahead log'),
-  twopl: L('distribuidos', 8, '2PL'),
-  occ: L('distribuidos', 9, 'Optimistic and timestamps'),
-  elegir: L('distribuidos', 10, 'Which one to choose'),
-  twopc: L('distribuidos', 11, 'Two-phase commit'),
-  pasajes: L('distribuidos', 12, 'Solved exercise: plane tickets'),
-  dl: L('distribuidos', 13, 'Distributed deadlock'),
-  waitdie: L('distribuidos', 14, 'Wait-die and wound-wait'),
-  entidades: L('distribuidos', 15, 'Entities and behaviour'),
-  axiomas: L('distribuidos', 16, 'Axioms, restrictions and complexity'),
-  eventos: L('distribuidos', 17, 'Time, events and knowledge'),
+  dist: L('distribuidos', 3, 'What changes when distributing'),
+  sockets: L('distribuidos', 4, 'Sockets and the OSI model'),
+  lamport: L('distribuidos', 5, 'Lamport clocks'),
+  em: L('distribuidos', 6, 'Distributed mutual exclusion'),
+  ricart: L('distribuidos', 7, 'Ricart-Agrawala'),
+  eleccion: L('distribuidos', 8, 'Leader election'),
+  acid: L('distribuidos', 9, 'Transactions: ACID'),
+  impl: L('distribuidos', 10, 'Private workspace and write-ahead log'),
+  twopl: L('distribuidos', 11, '2PL'),
+  occ: L('distribuidos', 12, 'Optimistic and timestamps'),
+  elegir: L('distribuidos', 13, 'Which one to choose'),
+  twopc: L('distribuidos', 14, 'Two-phase commit'),
+  pasajes: L('finales', WORKED, 'Solved exercise: plane tickets'),
+  dl: L('distribuidos', 15, 'Distributed deadlock'),
+  waitdie: L('distribuidos', 16, 'Wait-die and wound-wait'),
+  entidades: L('distribuidos', 0, 'Entities and behaviour'),
+  axiomas: L('distribuidos', 1, 'Axioms, restrictions and complexity'),
+  eventos: L('distribuidos', 2, 'Time, events and knowledge'),
 };
 
 /* ================================================================ */
@@ -1281,6 +1281,109 @@ ${sub('4.2 The Song actor')}
 /* The finals                                                       */
 /* ================================================================ */
 
+/** the step-by-step solved exercise, before the finals: the model for the booking exercises */
+const WORKED_EJ: Final = {
+  title: 'Solved exercise: buying plane tickets with 2PL',
+  short: 'Tickets',
+  note: 'A final-exam style exercise solved step by step. It brings together two-phase locking, deadlocks and two-phase commit, and it is the basis of the booking exercises that come up in almost every final.',
+  ejs: [
+    {
+      k: ['diseno'],
+      q: 'An airline sells tickets online. Buying one means <strong>reserving the seat</strong> in the flights system and <strong>charging the customer</strong> in the payments system, which debits their account and credits the airline. Many customers buy at the same time. Propose a solution with a transaction model using <strong>two-phase locking</strong>.',
+      a: ans(
+        part(
+          `<p><strong>What can go wrong without concurrency control:</strong></p>
+<ul>
+<li><strong>Overbooking</strong>: two customers see seat 12A free, both buy it and the last one overwrites the first (a <em>lost update</em>).</li>
+<li><strong>Half-done state</strong>: the seat is reserved but the charge fails, or the customer is charged and there's no seat.</li>
+<li><strong>Inconsistent balance</strong>: two purchases by the same customer read the same balance and debit only once.</li>
+</ul>
+<p><strong>1 · The transaction with strict 2PL</strong> (on a single system, to start with):</p>
+<span class="rust">buy(customer, flight, num, price):
+  BEGIN TRANSACTION
+
+  // growing phase: ALL the locks are taken, in a global order
+  write_lock(seat[flight, num])
+  write_lock(account[customer])
+  write_lock(account[airline])
+  // locked point: no more locks are taken
+
+  if seat[flight, num].status != FREE:      ABORT   // someone else bought it first
+  if account[customer].balance &lt; price:     ABORT   // insufficient funds
+
+  seat[flight, num].status    = SOLD
+  seat[flight, num].passenger = customer
+  account[customer].balance -= price
+  account[airline].balance  += price
+
+  END TRANSACTION   // commit: written to the log (WAL)
+
+  // shrinking phase: in STRICT 2PL only after the commit
+  unlock(seat[flight, num], account[customer], account[airline])</span>
+<p>If there's an <code>ABORT</code>, the changes are undone by reading the log backwards and the locks are released.</p>
+<p><strong>Why it works:</strong></p>
+<ul>
+<li>If two customers want 12A, the second one <strong>blocks</strong> on <code>write_lock</code> until the first one commits. When it gets in it sees the seat <code>SOLD</code> and aborts: no overbooking. The "is it free" check is done <strong>with the lock held</strong>, never before.</li>
+<li>2PL guarantees that transactions are <strong>serializable</strong>: the result is the same as if the purchases had been made one at a time, in the order of their locked points.</li>
+<li>Being <strong>strict</strong> (releasing after the commit) prevents another transaction from reading a seat "sold" by a purchase that later aborts because its payment was rejected. So there are no dirty reads or cascading aborts.</li>
+<li>The <strong>write lock is taken directly</strong> on the seat. If two transactions took a read lock to look and then wanted to upgrade it to write, they would wait for each other: the classic lock-conversion deadlock.</li>
+</ul>
+<p><strong>2 · Deadlocks.</strong> 2PL doesn't prevent them. If one family buys 12A and 12B while another buys 12B and 12A, each takes one seat and waits for the other. There are three ways to handle it:</p>
+<ul>
+<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and accounts by id. That breaks Coffman's circular wait.</li>
+<li><strong>Wait-die or wound-wait</strong> with timestamps, if you can't know in advance which locks will be needed.</li>
+<li><strong>Timeout</strong>: if a lock is waited on for too long, abort and retry.</li>
+</ul>
+<p><strong>3 · Granularity.</strong> You lock <strong>each seat</strong>, not the whole flight: one lock per flight would serialize every purchase on that flight even for different seats. Queries like "show the seat map" can read without a lock, or with shared read locks. What matters is that the purchase <strong>checks again</strong> with the write lock held.</p>
+<p><strong>4 · Payment lives in another system: 2PL + 2PC.</strong> If flights and payments are separate systems, each applies 2PL to its own data. So that the seat and the charge are confirmed <strong>both or neither</strong>, the purchasing service coordinates with <strong>two-phase commit</strong>:</p>
+<ol>
+<li><strong>PREPARE</strong> to both. Flights takes the seat lock, checks it's free, writes the reservation to its log and votes YES. Payments takes the account lock, checks the funds, writes it to its log and votes YES. Both <strong>keep the locks</strong>.</li>
+<li>If both voted YES → <strong>COMMIT</strong>: each applies the changes and only then releases the locks (strict 2PL). If either voted NO or didn't reply → <strong>ABORT</strong>: both undo and release.</li>
+</ol>
+<span class="warn">The cost of combining them: between the vote and the decision, the seat and the account are <strong>locked</strong>. If the coordinator crashes at that moment, the seat stays stuck until it comes back (2PC is blocking). That's why transactions have to be short, and in practice timeouts are added.</span>
+<span class="tip">Why 2PL and not optimistic here: in a high-demand sale (a big sale event, a flight that sells out) many customers fight over the same seats. With optimistic control almost every purchase would abort at validation and retry. With 2PL they queue up and the one arriving late finds out right away that the seat is gone.</span>
+<p><strong>5 · Temporary hold with expiry.</strong> The final-exam variants (bus tickets, restaurant tables) add a step between <em>choosing</em> and <em>paying</em>: the seat is <strong>provisionally reserved</strong> while the user pays, with a deadline (for example, 5 minutes). It's not a good idea to hold a lock for those minutes, because the user may take long or leave. It's split into <strong>short transactions</strong>:</p>
+<span class="rust">reserve(customer, seat):                 // short transaction with strict 2PL
+  write_lock(seat)
+  if seat.status != FREE:  ABORT
+  seat.status = RESERVED
+  seat.customer = customer
+  seat.expires = now + 5 min
+  COMMIT; unlock(seat)
+
+pay(customer, seat):                     // 2PC between seats and payments
+  PREPARE seats:    lock, RESERVED by this customer and not expired?
+  PREPARE payments: account lock, are there funds?
+  all YES → COMMIT: seat SOLD + charge
+  any NO or timeout → ABORT
+
+release_expired():                       // periodic, also under the lock
+  for seat in seats:
+    write_lock(seat)                       // without it, it races with pay()
+    if seat.status == RESERVED and seat.expires &lt; now:
+      seat.status = FREE
+    unlock(seat)</span>
+<p><strong>Entities and messages</strong>: the <em>customer</em> talks to the <em>purchasing service</em>, which is the 2PC coordinator; the participants are the <em>seats system</em> and the <em>payments system</em>. Messages: RESERVE / OK or UNAVAILABLE, PAY, PREPARE, YES / NO, COMMIT / ABORT, ACK.</p>
+<p><strong>Success and failure cases</strong> (what they ask you to explain):</p>
+<div class="tablewrap"><table>
+<tr><th>Case</th><th>What happens</th></tr>
+<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is SOLD and the charge is made.</td></tr>
+<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees RESERVED and gets UNAVAILABLE. No overbooking.</td></tr>
+<tr><td>❌ Payment rejected</td><td>Payments votes NO, the coordinator sends ABORT to everyone, and the seat goes back to FREE. There's no seat reserved without payment and no charge without a seat.</td></tr>
+<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to FREE. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
+<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. If the coordinator crashes in the middle of 2PC, the participants that voted YES wait; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
+<tr><td>❌ A participant crashes after voting YES</td><td>When it comes back it reads its log, sees it was "prepared" and asks the coordinator for the decision: it can't decide on its own.</td></tr>
+</table></div>`,
+          R.twopl,
+          R.dl,
+          R.waitdie,
+          R.twopc,
+        ),
+      ),
+    },
+  ],
+};
+
 const FINALS: Final[] = [
   {
     title: 'Final 1 · 2nd term 2024',
@@ -1895,6 +1998,7 @@ const GUIDE = {
 <li><strong>Expiry:</strong> the worker frees expired holds with a conditional update, just like the confirmation: between payment and expiry only one wins.</li>
 <li>A <strong>diagram</strong> of the messages between the entities and a <strong>table of cases</strong>: success, two users for the same resource, payment declined, timeout, a server crash.</li>
 </ol>
+<p>The next topic solves a complete one, step by step: buying plane tickets.</p>
 <span class="tip">The theory questions almost always ask the same: define, compare (a table helps a lot), give an example and justify. If they ask you to "draw", do the diagram even if it's in text: columns with arrows for messages, or the list of places and transitions of the net.</span>
 <p class="ej-teo">Source: the finals study notes passed around among students. Some statements were reconstructed from memory. Where the notes' answer doesn't match the course, this section follows the course and says so.</p>`,
 };
@@ -1907,5 +2011,5 @@ export const FINALES: Section = {
   color: '#a3e635',
   tag: 'Practice',
   tagline: 'The finals from 2024 to 2026 solved exercise by exercise, and which topics keep coming back.',
-  topics: finalesTopics(GUIDE, FINALS, EXTRA, TX),
+  topics: finalesTopics(GUIDE, WORKED_EJ, FINALS, EXTRA, TX),
 };

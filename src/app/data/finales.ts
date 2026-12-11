@@ -1,5 +1,5 @@
 import type { Section } from './content';
-import { Final, FinalesText, answerWith, finalesTopics, part, parts, sub, topicLink as L } from './finales-kit';
+import { Final, FinalesText, WORKED, answerWith, finalesTopics, part, parts, sub, topicLink as L } from './finales-kit';
 import { finalesDiagrams } from './finales-diagrams';
 
 /*
@@ -41,24 +41,24 @@ const R = {
   asyncT: L('async', 0, 'Async vs threads'),
   executor: L('async', 4, 'Executors'),
   largos: L('async', 5, 'Cómputos largos'),
-  dist: L('distribuidos', 0, 'Qué cambia al distribuir'),
-  sockets: L('distribuidos', 1, 'Sockets y modelo OSI'),
-  lamport: L('distribuidos', 2, 'Relojes de Lamport'),
-  em: L('distribuidos', 3, 'Exclusión mutua distribuida'),
-  ricart: L('distribuidos', 4, 'Ricart-Agrawala'),
-  eleccion: L('distribuidos', 5, 'Elección de líder'),
-  acid: L('distribuidos', 6, 'Transacciones: ACID'),
-  impl: L('distribuidos', 7, 'Private workspace y write-ahead log'),
-  twopl: L('distribuidos', 8, '2PL'),
-  occ: L('distribuidos', 9, 'Optimista y timestamps'),
-  elegir: L('distribuidos', 10, 'Cuál elegir'),
-  twopc: L('distribuidos', 11, 'Commit en dos fases'),
-  pasajes: L('distribuidos', 12, 'Ejercicio resuelto: pasajes'),
-  dl: L('distribuidos', 13, 'Deadlock distribuido'),
-  waitdie: L('distribuidos', 14, 'Wait-die y wound-wait'),
-  entidades: L('distribuidos', 15, 'Entidades y comportamiento'),
-  axiomas: L('distribuidos', 16, 'Axiomas, restricciones y complejidad'),
-  eventos: L('distribuidos', 17, 'Tiempo, eventos y conocimiento'),
+  dist: L('distribuidos', 3, 'Qué cambia al distribuir'),
+  sockets: L('distribuidos', 4, 'Sockets y modelo OSI'),
+  lamport: L('distribuidos', 5, 'Relojes de Lamport'),
+  em: L('distribuidos', 6, 'Exclusión mutua distribuida'),
+  ricart: L('distribuidos', 7, 'Ricart-Agrawala'),
+  eleccion: L('distribuidos', 8, 'Elección de líder'),
+  acid: L('distribuidos', 9, 'Transacciones: ACID'),
+  impl: L('distribuidos', 10, 'Private workspace y write-ahead log'),
+  twopl: L('distribuidos', 11, '2PL'),
+  occ: L('distribuidos', 12, 'Optimista y timestamps'),
+  elegir: L('distribuidos', 13, 'Cuál elegir'),
+  twopc: L('distribuidos', 14, 'Commit en dos fases'),
+  pasajes: L('finales', WORKED, 'Ejercicio resuelto: pasajes'),
+  dl: L('distribuidos', 15, 'Deadlock distribuido'),
+  waitdie: L('distribuidos', 16, 'Wait-die y wound-wait'),
+  entidades: L('distribuidos', 0, 'Entidades y comportamiento'),
+  axiomas: L('distribuidos', 1, 'Axiomas, restricciones y complejidad'),
+  eventos: L('distribuidos', 2, 'Tiempo, eventos y conocimiento'),
 };
 
 /* ================================================================ */
@@ -1285,6 +1285,109 @@ ${sub('4.2 El actor Canción')}
 /* Los finales                                                      */
 /* ================================================================ */
 
+/** el ejercicio resuelto paso a paso, antes de los finales: el modelo de los ejercicios de reservas */
+const WORKED_EJ: Final = {
+  title: 'Ejercicio resuelto: compra de pasajes con 2PL',
+  short: 'Pasajes',
+  note: 'Un ejercicio tipo final resuelto paso a paso. Junta two-phase locking, deadlocks y commit en dos fases, y es la base de los ejercicios de reservas que se toman en casi todos los finales.',
+  ejs: [
+    {
+      k: ['diseno'],
+      q: 'Una aerolínea vende pasajes online. Comprar implica <strong>reservar el asiento</strong> en el sistema de vuelos y <strong>cobrarle al cliente</strong> en el sistema de pagos, que debita su cuenta y acredita a la aerolínea. Muchos clientes compran al mismo tiempo. Proponer una solución con un modelo de transacciones usando <strong>two-phase locking</strong>.',
+      a: ans(
+        part(
+          `<p><strong>Qué puede salir mal sin control de concurrencia:</strong></p>
+<ul>
+<li><strong>Overbooking</strong>: dos clientes ven el asiento 12A libre, los dos lo compran y el último pisa al primero (un <em>lost update</em>).</li>
+<li><strong>Estado a medias</strong>: se reserva el asiento pero el cobro falla, o se cobra y no queda asiento.</li>
+<li><strong>Saldo inconsistente</strong>: dos compras del mismo cliente leen el mismo saldo y debitan una sola vez.</li>
+</ul>
+<p><strong>1 · La transacción con 2PL estricto</strong> (en un solo sistema, para empezar):</p>
+<span class="rust">buy(customer, flight, num, price):
+  BEGIN TRANSACTION
+
+  // growing phase: ALL the locks are taken, in a global order
+  write_lock(seat[flight, num])
+  write_lock(account[customer])
+  write_lock(account[airline])
+  // locked point: no more locks are taken
+
+  if seat[flight, num].status != FREE:      ABORT   // someone else bought it first
+  if account[customer].balance &lt; price:     ABORT   // insufficient funds
+
+  seat[flight, num].status    = SOLD
+  seat[flight, num].passenger = customer
+  account[customer].balance -= price
+  account[airline].balance  += price
+
+  END TRANSACTION   // commit: written to the log (WAL)
+
+  // shrinking phase: in STRICT 2PL only after the commit
+  unlock(seat[flight, num], account[customer], account[airline])</span>
+<p>Si hay <code>ABORT</code>, se deshacen los cambios leyendo el log hacia atrás y se liberan los locks.</p>
+<p><strong>Por qué funciona:</strong></p>
+<ul>
+<li>Si dos clientes quieren el 12A, el segundo <strong>se bloquea</strong> en <code>write_lock</code> hasta que el primero hace commit. Al entrar ve el asiento <code>SOLD</code> y aborta: no hay overbooking. El chequeo de "está libre" se hace <strong>con el lock tomado</strong>, nunca antes.</li>
+<li>2PL garantiza que las transacciones son <strong>serializables</strong>: el resultado es el mismo que si las compras se hubieran hecho de a una, en el orden de sus locked points.</li>
+<li>Ser <strong>estricto</strong> (liberar después del commit) evita que otra transacción lea un asiento "vendido" por una compra que después aborta, porque se le rechazó el pago. Así no hay lecturas sucias ni abortos en cascada.</li>
+<li>Se toma el <strong>write lock directamente</strong> sobre el asiento. Si dos transacciones tomaran un read lock para mirar y después quisieran pasarlo a write, se esperarían mutuamente: es el deadlock clásico de la conversión de locks.</li>
+</ul>
+<p><strong>2 · Deadlocks.</strong> 2PL no los evita. Si una familia compra 12A y 12B mientras otra compra 12B y 12A, cada una toma un asiento y espera el otro. Hay tres formas de manejarlo:</p>
+<ul>
+<li><strong>Orden global de locks</strong>, la más simple: siempre asientos antes que cuentas, los asientos ordenados por número y las cuentas por id. Así se rompe la espera circular de Coffman.</li>
+<li><strong>Wait-die o wound-wait</strong> con timestamps, si no se puede saber de antemano qué locks se van a necesitar.</li>
+<li><strong>Timeout</strong>: si se espera un lock demasiado tiempo, se aborta y se reintenta.</li>
+</ul>
+<p><strong>3 · Granularidad.</strong> Se lockea <strong>cada asiento</strong>, no el vuelo entero: un lock por vuelo serializaría todas las compras de ese vuelo aunque sean asientos distintos. Las consultas del tipo "mostrar el mapa de asientos" pueden leer sin lock, o con read locks compartidos. Lo importante es que la compra <strong>vuelve a chequear</strong> con el write lock tomado.</p>
+<p><strong>4 · El pago está en otro sistema: 2PL + 2PC.</strong> Si vuelos y pagos son sistemas distintos, cada uno aplica 2PL sobre sus propios datos. Para que el asiento y el cobro se confirmen <strong>los dos o ninguno</strong>, el servicio de compras coordina con <strong>two-phase commit</strong>:</p>
+<ol>
+<li><strong>PREPARE</strong> a los dos. Vuelos toma el lock del asiento, chequea que esté libre, deja la reserva escrita en su log y vota SÍ. Pagos toma el lock de la cuenta, chequea los fondos, lo escribe en su log y vota SÍ. Los dos <strong>se quedan con los locks</strong>.</li>
+<li>Si los dos votaron SÍ → <strong>COMMIT</strong>: cada uno aplica los cambios y recién ahí libera los locks (2PL estricto). Si alguno votó NO o no respondió → <strong>ABORT</strong>: los dos deshacen y liberan.</li>
+</ol>
+<span class="warn">El costo de combinarlos: entre el voto y la decisión, el asiento y la cuenta quedan <strong>bloqueados</strong>. Si el coordinador se cae en ese momento, el asiento queda trabado hasta que vuelva (2PC es bloqueante). Por eso las transacciones tienen que ser cortas, y en la práctica se agregan timeouts.</span>
+<span class="tip">Por qué 2PL y no optimista acá: en una venta con mucha demanda (un hot sale, un vuelo que se agota) muchos clientes pelean por los mismos asientos. Con control optimista casi todas las compras abortarían en la validación y se reintentarían. Con 2PL hacen fila y la que llega tarde se entera enseguida de que el asiento ya no está.</span>
+<p><strong>5 · Reserva temporal con vencimiento.</strong> Las variantes de final (pasajes de micro, mesas de restaurante) agregan un paso entre <em>elegir</em> y <em>pagar</em>: el asiento queda <strong>reservado provisoriamente</strong> mientras el usuario paga, con un plazo (por ejemplo, 5 minutos). No conviene tener un lock tomado durante esos minutos, porque el usuario puede tardar o irse. Se parte en <strong>transacciones cortas</strong>:</p>
+<span class="rust">reserve(customer, seat):                 // short transaction with strict 2PL
+  write_lock(seat)
+  if seat.status != FREE:  ABORT
+  seat.status = RESERVED
+  seat.customer = customer
+  seat.expires = now + 5 min
+  COMMIT; unlock(seat)
+
+pay(customer, seat):                     // 2PC between seats and payments
+  PREPARE seats:    lock, RESERVED by this customer and not expired?
+  PREPARE payments: account lock, are there funds?
+  all YES → COMMIT: seat SOLD + charge
+  any NO or timeout → ABORT
+
+release_expired():                       // periodic, also under the lock
+  for seat in seats:
+    write_lock(seat)                       // without it, it races with pay()
+    if seat.status == RESERVED and seat.expires &lt; now:
+      seat.status = FREE
+    unlock(seat)</span>
+<p><strong>Entidades y mensajes</strong>: el <em>cliente</em> habla con el <em>servicio de compras</em>, que es el coordinador del 2PC; los participantes son el <em>sistema de asientos</em> y el <em>sistema de pagos</em>. Mensajes: RESERVAR / OK o NO_DISPONIBLE, PAGAR, PREPARE, SÍ / NO, COMMIT / ABORT, ACK.</p>
+<p><strong>Casos de éxito y de falla</strong> (lo que piden explicar):</p>
+<div class="tablewrap"><table>
+<tr><th>Caso</th><th>Qué pasa</th></tr>
+<tr><td>✅ Compra normal</td><td>Reserva OK, paga dentro del plazo, los dos participantes votan SÍ, COMMIT: el asiento queda <code>SOLD</code> y el cobro hecho.</td></tr>
+<tr><td>✅ Dos usuarios quieren el último asiento</td><td>El primero que toma el lock lo reserva. El segundo se bloquea en el lock, después ve <code>RESERVED</code> y recibe NO_DISPONIBLE. No hay overbooking.</td></tr>
+<tr><td>❌ Pago rechazado</td><td>Pagos vota NO, el coordinador manda ABORT a todos, y el asiento vuelve a <code>FREE</code>. No queda un asiento reservado sin pagar ni un cobro sin asiento.</td></tr>
+<tr><td>❌ Vence el plazo</td><td>El usuario no paga a tiempo: la reserva vence y el asiento vuelve a <code>FREE</code>. Si después intenta pagar, el chequeo "sin vencer" falla en el PREPARE y no se le cobra.</td></tr>
+<tr><td>❌ Se cae el servidor de locks o el coordinador</td><td>Los locks y las reservas tienen <strong>vencimiento</strong>, así que no quedan tomados para siempre. Si el coordinador cae en medio del 2PC, los participantes que votaron SÍ esperan; al volver, el coordinador lee su <strong>log</strong> y reenvía la decisión. Para no depender de un solo nodo, el servicio se replica y, si cae el líder, se elige otro (bully o anillo).</td></tr>
+<tr><td>❌ Se cae un participante después de votar SÍ</td><td>Al volver lee su log, ve que estaba "preparado" y le pregunta la decisión al coordinador: no puede decidir solo.</td></tr>
+</table></div>`,
+          R.twopl,
+          R.dl,
+          R.waitdie,
+          R.twopc,
+        ),
+      ),
+    },
+  ],
+};
+
 const FINALES: Final[] = [
   {
     title: 'Final 1 · 2C 2024',
@@ -1899,6 +2002,7 @@ const GUIDE = {
 <li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, igual que la confirmación: entre el pago y el vencimiento gana uno solo.</li>
 <li><strong>Diagrama</strong> de mensajes entre las entidades y una <strong>tabla de casos</strong>: éxito, dos usuarios por el mismo recurso, pago rechazado, timeout, caída de un servidor.</li>
 </ol>
+<p>El tema que sigue resuelve uno completo, paso a paso: la compra de pasajes de avión.</p>
 <span class="tip">En los de teoría piden casi siempre lo mismo: definir, comparar (una tabla ayuda mucho), dar un ejemplo y justificar. Si piden "graficar", hacé el diagrama aunque sea en texto: columnas con flechas para los mensajes, o la lista de lugares y transiciones de la red.</span>
 <p class="ej-teo">Fuente: el apunte de finales que circula entre estudiantes. Algunos enunciados se reconstruyeron de memoria. Donde la respuesta del apunte no coincide con la materia, acá se sigue a la materia y se avisa.</p>`,
 };
@@ -1911,5 +2015,5 @@ export const FINALES_SECTION: Section = {
   color: '#a3e635',
   tag: 'Práctica',
   tagline: 'Los finales de 2024 a 2026 resueltos ejercicio por ejercicio, y qué temas se repiten.',
-  topics: finalesTopics(GUIDE, FINALES, EXTRA, TX),
+  topics: finalesTopics(GUIDE, WORKED_EJ, FINALES, EXTRA, TX),
 };

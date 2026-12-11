@@ -96,8 +96,10 @@ export function topicLink(slug: string, idx: number, text: string): string {
   return `<a href="/s/${slug}#t${idx}">${text}</a>`;
 }
 
-/** posición del primer final entre los temas de la sección (antes va la guía) */
-const FIRST = 1;
+/** posición del ejercicio resuelto paso a paso entre los temas de la sección (antes va la guía) */
+export const WORKED = 1;
+/** posición del primer final (después de la guía y del ejercicio resuelto) */
+const FIRST = 2;
 
 /**
  * Los temas de la sección: la guía (con el cuadro de repetidos), un tema por final y,
@@ -106,6 +108,7 @@ const FIRST = 1;
  */
 export function finalesTopics(
   guide: { title: string; before: string; after: string },
+  worked: Final,
   finales: Final[],
   extra: Final[],
   tx: FinalesText,
@@ -144,7 +147,7 @@ ${rows}
 ${guide.after}`,
   };
 
-  /** un tema con sus ejercicios; fi es la posición entre los finales (-1 para los extra) */
+  /** un tema con sus ejercicios; fi es la posición entre los finales (-1 para el ejercicio resuelto y los extra) */
   const render = (f: Final, fi: number): Topic => {
     const blocks = f.ejs.map((ej, ei) => {
       const others = new Set<number>();
@@ -162,5 +165,5 @@ ${ej.a}
     return { title: f.title, html: (f.note ? `<p class="ej-note">${f.note}</p>\n` : '') + blocks.join('\n') };
   };
 
-  return [guideTopic, ...finales.map((f, fi) => render(f, fi)), ...extra.map((f) => render(f, -1))];
+  return [guideTopic, render(worked, -1), ...finales.map((f, fi) => render(f, fi)), ...extra.map((f) => render(f, -1))];
 }

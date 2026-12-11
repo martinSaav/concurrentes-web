@@ -1,4 +1,5 @@
 import { Section } from '../content';
+import { WORKED, topicLink } from '../finales-kit';
 
 export const DISTRIBUIDOS: Section = {
   slug: 'distribuidos',
@@ -9,6 +10,63 @@ export const DISTRIBUIDOS: Section = {
   tag: 'Weeks 8–11',
   tagline: 'When threads are processes on different machines and messages get lost.',
   topics: [
+    {
+      title: 'Distributed environments: entities and behaviour',
+      html: `
+<p>The formal model for reasoning about distributed systems: the algorithms in the rest of the section are described and compared with it. An <strong>entity</strong> is the environment's unit of computation: it can be a process, a processor, etc. Each entity has these <strong>capabilities</strong>:</p>
+<ul>
+<li><strong>Read and write access to a local memory</strong> (not shared with other entities), which includes a status register <em>status(x)</em> and an input value register <em>value(x)</em>.</li>
+<li><strong>Local processing.</strong></li>
+<li><strong>Communication</strong>: preparing, transmitting and receiving messages.</li>
+<li><strong>Setting and resetting a local clock.</strong></li>
+</ul>
+<p>The entity is <strong>reactive</strong>: it only responds to <strong>external events</strong>. The possible events are: <em>arrival of a message</em> from another entity, <em>the clock going off</em>, and a <em>spontaneous impulse</em> (from outside the system). Except for the spontaneous impulse, all events are generated within the system's boundaries.</p>
+<p><strong>Rules and behaviour:</strong></p>
+<ul>
+<li><strong>Action</strong>: a finite, indivisible sequence of operations. It's <strong>atomic</strong>: it runs without interruptions.</li>
+<li><strong>Rule</strong>: a relation between the event that occurs and the state the entity is in when that event occurs, such that <span class="formula">state × event → action</span>.</li>
+<li><strong>Behaviour</strong> B(x): the set of all the rules an entity x obeys. For every possible event and state <strong>there must be exactly one rule</strong>. It's also called x's <em>protocol</em> or <em>distributed algorithm</em>.</li>
+</ul>
+<p>The environment's collective behaviour is <span class="formula">B(E) = B(x) : ∀x ∈ E</span>. It's <strong>homogeneous</strong> if every entity has the same behaviour: <span class="formula">∀x,y ∈ E, B(x) = B(y)</span>.</p>
+<span class="tip">An important property: <strong>every collective behaviour can be made homogeneous</strong>. If there's a leader entity that does different operations from the rest, we can restructure the "leader" condition as an internal state: given quality X, do behaviour Y. The reaction is different, but the collective system has become homogeneous.</span>`,
+    },
+    {
+      title: 'Axioms, restrictions and complexity',
+      html: `
+<p>An entity communicates with others through <strong>messages</strong> (finite sequences of bits). It may only be able to communicate with a subset of the rest:</p>
+<ul>
+<li><span class="formula">N_out(x) ⊆ E</span>: entities x can send a message to directly.</li>
+<li><span class="formula">N_in(x) ⊆ E</span>: entities x can receive a message from directly.</li>
+</ul>
+<p><strong>Axioms</strong> (always assumed):</p>
+<ul>
+<li><strong>Finite communication delays</strong>: in the absence of failures, delays have a finite duration.</li>
+<li><strong>Local orientation</strong>: an entity can tell its in-neighbours and out-neighbours apart, that is, it can tell which neighbour sends it a message, and it can send a message to a specific neighbour.</li>
+</ul>
+<p><strong>Reliability restrictions</strong>: <em>guaranteed delivery</em> (any message sent will be received with its content intact), <em>partial reliability</em> (no failures will occur), <em>total reliability</em> (no failures have occurred or will occur).</p>
+<p><strong>Time restrictions</strong>: <em>bounded delays</em> (there is a constant Δ such that, in the absence of failures, the delay of any message is at most Δ), <em>unit delays</em> (the delay of any message on a link equals one unit of time) and <em>synchronized clocks</em> (all local clocks tick simultaneously and the tick interval is constant).</p>
+<p><strong>Cost and complexity</strong>: the measures for comparing distributed algorithms:</p>
+<ul>
+<li><strong>Amount of communication activity</strong>: number of transmissions or message cost (M), and workload per entity. It's important to compare how many messages the algorithm needs <strong>as a function of the number of entities</strong> (for example, number of messages for a leader election).</li>
+<li><strong>Time</strong>: total execution time of the protocol, and <strong>ideal execution time</strong> (measured under certain conditions: unit delays and synchronized clocks).</li>
+</ul>
+<p><strong>Compared with a centralized system:</strong> in a sequential algorithm the cost is measured in computation steps (time complexity) and memory used. In a distributed environment, each entity's local processing is considered cheap: what dominates is <strong>communication</strong>, i.e. how many messages are sent and how long they take to arrive. That's why two algorithms that solve the same thing are compared by their number of messages as a function of n (for example, as you'll see later, 3 versus 2(n − 1) in mutual exclusion, or O(n) versus O(n²) in leader election).</p>`,
+    },
+    {
+      title: 'Time, events and knowledge',
+      html: `
+<p>Entities are <strong>reactive</strong>: they only respond to events they receive. Types of events: <em>spontaneous impulse</em>, <em>receipt of a message</em> and <em>clock alarm going off</em>.</p>
+<p>Different <strong>delays</strong> result in different executions of the protocol, with possibly <strong>different results</strong>. Events trigger actions that can generate new events; if they happen, the new events will occur at a future time: <span class="formula">Future(t)</span>. An execution is described by the sequence of events that occurred.</p>
+<p><strong>States and configurations</strong>: entities have an internal state they can fully access (read and write). It's denoted by the letter <strong>sigma</strong>: the internal state of x at instant t, <span class="formula">σ(x,t)</span>, is the content of x's registers and the value of the clock c<sub>x</sub> at instant t. The internal state changes as events occur.</p>
+<p>If an entity x receives the same event in two different executions, and σ1 = σ2, then <strong>x's new internal state will be the same in both executions</strong>: local determinism within global non-determinism.</p>
+<p><strong>Knowledge</strong>: the information/data available in an environment where multiple systems/nodes operate together. <em>Local knowledge</em> is the content of x's local memory and the information derived from it; in the absence of failures, <strong>local knowledge can't be lost</strong>. Types:</p>
+<ul>
+<li><strong>Metric information</strong>: numeric information about the network. E.g. number of nodes in the graph (n = |V|), number of edges (m = |E|), diameter of the graph.</li>
+<li><strong>Topological properties</strong>: knowledge about properties of the topology. E.g. the graph is a ring, the graph is acyclic.</li>
+<li><strong>Topological maps</strong>: a map of the entity's neighbourhood up to a distance d. E.g. the graph's adjacency matrix.</li>
+</ul>
+<span class="tip">Why knowledge matters: many distributed algorithms <strong>are only possible</strong> if the entities have certain prior knowledge. For example, electing a leader on a ring is very different if the entities know how many of them there are (n) than if they don't.</span>`,
+    },
     {
       title: 'What changes when you distribute',
       html: `
@@ -273,94 +331,8 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li>A participant that votes NO can abort unilaterally (nothing can end in a commit without its YES).</li>
 <li>One that voted YES is left <strong>in an uncertain state</strong>: it can no longer decide on its own, and it still holds its locks.</li>
 </ul>
-<span class="warn">The famous weakness: 2PC is <strong>BLOCKING</strong>. If the coordinator dies after collecting the votes and before communicating the decision, the uncertain participants are stuck (holding locks) until it comes back. That's why 3PC and consensus protocols (Paxos/Raft) exist. Try it in the simulation.</span>`,
-    },
-    {
-      title: 'Solved final-exam exercise: buying plane tickets with 2PL',
-      html: `
-<p><strong>The problem</strong> (final-exam style): an airline sells tickets online. Buying one means <strong>reserving the seat</strong> in the flights system and <strong>charging the customer</strong> in the payments system, which debits their account and credits the airline. Many customers buy at the same time. You are asked for a solution with a transaction model using <strong>two-phase locking</strong>.</p>
-<p><strong>What can go wrong without concurrency control:</strong></p>
-<ul>
-<li><strong>Overbooking</strong>: two customers see seat 12A free, both buy it and the last one overwrites the first (a <em>lost update</em>).</li>
-<li><strong>Half-done state</strong>: the seat is reserved but the charge fails, or the customer is charged and there's no seat.</li>
-<li><strong>Inconsistent balance</strong>: two purchases by the same customer read the same balance and debit only once.</li>
-</ul>
-<p><strong>1 · The transaction with strict 2PL</strong> (on a single system, to start with):</p>
-<span class="rust">buy(customer, flight, num, price):
-  BEGIN TRANSACTION
-
-  // growing phase: ALL the locks are taken, in a global order
-  write_lock(seat[flight, num])
-  write_lock(account[customer])
-  write_lock(account[airline])
-  // locked point: no more locks are taken
-
-  if seat[flight, num].status != FREE:      ABORT   // someone else bought it first
-  if account[customer].balance &lt; price:     ABORT   // insufficient funds
-
-  seat[flight, num].status    = SOLD
-  seat[flight, num].passenger = customer
-  account[customer].balance -= price
-  account[airline].balance  += price
-
-  END TRANSACTION   // commit: written to the log (WAL)
-
-  // shrinking phase: in STRICT 2PL only after the commit
-  unlock(seat[flight, num], account[customer], account[airline])</span>
-<p>If there's an <code>ABORT</code>, the changes are undone by reading the log backwards and the locks are released.</p>
-<p><strong>Why it works:</strong></p>
-<ul>
-<li>If two customers want 12A, the second one <strong>blocks</strong> on <code>write_lock</code> until the first one commits. When it gets in it sees the seat <code>SOLD</code> and aborts: no overbooking. The "is it free" check is done <strong>with the lock held</strong>, never before.</li>
-<li>2PL guarantees that transactions are <strong>serializable</strong>: the result is the same as if the purchases had been made one at a time, in the order of their locked points.</li>
-<li>Being <strong>strict</strong> (releasing after the commit) prevents another transaction from reading a seat "sold" by a purchase that later aborts because its payment was rejected. So there are no dirty reads or cascading aborts.</li>
-<li>The <strong>write lock is taken directly</strong> on the seat. If two transactions took a read lock to look and then wanted to upgrade it to write, they would wait for each other: the classic lock-conversion deadlock.</li>
-</ul>
-<p><strong>2 · Deadlocks.</strong> 2PL doesn't prevent them. If one family buys 12A and 12B while another buys 12B and 12A, each takes one seat and waits for the other. There are three ways to handle it:</p>
-<ul>
-<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and accounts by id. That breaks Coffman's circular wait.</li>
-<li><strong>Wait-die or wound-wait</strong> with timestamps, if you can't know in advance which locks will be needed.</li>
-<li><strong>Timeout</strong>: if a lock is waited on for too long, abort and retry.</li>
-</ul>
-<p><strong>3 · Granularity.</strong> You lock <strong>each seat</strong>, not the whole flight: one lock per flight would serialize every purchase on that flight even for different seats. Queries like "show the seat map" can read without a lock, or with shared read locks. What matters is that the purchase <strong>checks again</strong> with the write lock held.</p>
-<p><strong>4 · Payment lives in another system: 2PL + 2PC.</strong> If flights and payments are separate systems, each applies 2PL to its own data. So that the seat and the charge are confirmed <strong>both or neither</strong>, the purchasing service coordinates with <strong>two-phase commit</strong>:</p>
-<ol>
-<li><strong>PREPARE</strong> to both. Flights takes the seat lock, checks it's free, writes the reservation to its log and votes YES. Payments takes the account lock, checks the funds, writes it to its log and votes YES. Both <strong>keep the locks</strong>.</li>
-<li>If both voted YES → <strong>COMMIT</strong>: each applies the changes and only then releases the locks (strict 2PL). If either voted NO or didn't reply → <strong>ABORT</strong>: both undo and release.</li>
-</ol>
-<span class="warn">The cost of combining them: between the vote and the decision, the seat and the account are <strong>locked</strong>. If the coordinator crashes at that moment, the seat stays stuck until it comes back (2PC is blocking). That's why transactions have to be short, and in practice timeouts are added.</span>
-<span class="tip">Why 2PL and not optimistic here: in a high-demand sale (a big sale event, a flight that sells out) many customers fight over the same seats. With optimistic control almost every purchase would abort at validation and retry. With 2PL they queue up and the one arriving late finds out right away that the seat is gone.</span>
-<p><strong>5 · Temporary hold with expiry.</strong> The final-exam variants (bus tickets, restaurant tables) add a step between <em>choosing</em> and <em>paying</em>: the seat is <strong>provisionally reserved</strong> while the user pays, with a deadline (for example, 5 minutes). It's not a good idea to hold a lock for those minutes, because the user may take long or leave. It's split into <strong>short transactions</strong>:</p>
-<span class="rust">reserve(customer, seat):                 // short transaction with strict 2PL
-  write_lock(seat)
-  if seat.status != FREE:  ABORT
-  seat.status = RESERVED
-  seat.customer = customer
-  seat.expires = now + 5 min
-  COMMIT; unlock(seat)
-
-pay(customer, seat):                     // 2PC between seats and payments
-  PREPARE seats:    lock, RESERVED by this customer and not expired?
-  PREPARE payments: account lock, are there funds?
-  all YES → COMMIT: seat SOLD + charge
-  any NO or timeout → ABORT
-
-release_expired():                       // periodic, also under the lock
-  for seat in seats:
-    write_lock(seat)                       // without it, it races with pay()
-    if seat.status == RESERVED and seat.expires &lt; now:
-      seat.status = FREE
-    unlock(seat)</span>
-<p><strong>Entities and messages</strong>: the <em>customer</em> talks to the <em>purchasing service</em>, which is the 2PC coordinator; the participants are the <em>seats system</em> and the <em>payments system</em>. Messages: RESERVE / OK or UNAVAILABLE, PAY, PREPARE, YES / NO, COMMIT / ABORT, ACK.</p>
-<p><strong>Success and failure cases</strong> (what they ask you to explain):</p>
-<div class="tablewrap"><table>
-<tr><th>Case</th><th>What happens</th></tr>
-<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is SOLD and the charge is made.</td></tr>
-<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees RESERVED and gets UNAVAILABLE. No overbooking.</td></tr>
-<tr><td>❌ Payment rejected</td><td>Payments votes NO, the coordinator sends ABORT to everyone, and the seat goes back to FREE. There's no seat reserved without payment and no charge without a seat.</td></tr>
-<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to FREE. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
-<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. If the coordinator crashes in the middle of 2PC, the participants that voted YES wait; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
-<tr><td>❌ A participant crashes after voting YES</td><td>When it comes back it reads its log, sees it was "prepared" and asks the coordinator for the decision: it can't decide on its own.</td></tr>
-</table></div>`,
+<span class="warn">The famous weakness: 2PC is <strong>BLOCKING</strong>. If the coordinator dies after collecting the votes and before communicating the decision, the uncertain participants are stuck (holding locks) until it comes back. That's why 3PC and consensus protocols (Paxos/Raft) exist. Try it in the simulation.</span>
+<p>For practice: a final-exam exercise that brings together 2PL, deadlocks and 2PC, buying plane tickets, is solved step by step in ${topicLink('finales', WORKED, 'Solved finals')}.</p>`,
     },
     {
       title: 'Distributed deadlock',
@@ -410,63 +382,6 @@ release_expired():                       // periodic, also under the lock
 </ul>
 <p><strong>Why is it always the younger one that aborts in both?</strong> The older transaction has statistically performed more operations. It's better to minimize aborts of the old one, because undoing its work is more expensive.</p>
 <span class="tip">Why they work: in wait-die only an old one can wait for a young one, and in wound-wait only a young one can wait for an old one. Waits always go in <strong>a single age direction</strong>, so a cycle can't close, which is Coffman's <strong>circular wait</strong>. And since the aborted transaction restarts <strong>with its original timestamp</strong>, over time it becomes the oldest and stops aborting: no starvation.</span>`,
-    },
-    {
-      title: 'Distributed environments: entities and behaviour',
-      html: `
-<p>The formal model for reasoning about distributed systems. An <strong>entity</strong> is the environment's unit of computation: it can be a process, a processor, etc. Each entity has these <strong>capabilities</strong>:</p>
-<ul>
-<li><strong>Read and write access to a local memory</strong> (not shared with other entities), which includes a status register <em>status(x)</em> and an input value register <em>value(x)</em>.</li>
-<li><strong>Local processing.</strong></li>
-<li><strong>Communication</strong>: preparing, transmitting and receiving messages.</li>
-<li><strong>Setting and resetting a local clock.</strong></li>
-</ul>
-<p>The entity is <strong>reactive</strong>: it only responds to <strong>external events</strong>. The possible events are: <em>arrival of a message</em> from another entity, <em>the clock going off</em>, and a <em>spontaneous impulse</em> (from outside the system). Except for the spontaneous impulse, all events are generated within the system's boundaries.</p>
-<p><strong>Rules and behaviour:</strong></p>
-<ul>
-<li><strong>Action</strong>: a finite, indivisible sequence of operations. It's <strong>atomic</strong>: it runs without interruptions.</li>
-<li><strong>Rule</strong>: a relation between the event that occurs and the state the entity is in when that event occurs, such that <span class="formula">state × event → action</span>.</li>
-<li><strong>Behaviour</strong> B(x): the set of all the rules an entity x obeys. For every possible event and state <strong>there must be exactly one rule</strong>. It's also called x's <em>protocol</em> or <em>distributed algorithm</em>.</li>
-</ul>
-<p>The environment's collective behaviour is <span class="formula">B(E) = B(x) : ∀x ∈ E</span>. It's <strong>homogeneous</strong> if every entity has the same behaviour: <span class="formula">∀x,y ∈ E, B(x) = B(y)</span>.</p>
-<span class="tip">An important property: <strong>every collective behaviour can be made homogeneous</strong>. If there's a leader entity that does different operations from the rest, we can restructure the "leader" condition as an internal state: given quality X, do behaviour Y. The reaction is different, but the collective system has become homogeneous.</span>`,
-    },
-    {
-      title: 'Axioms, restrictions and complexity',
-      html: `
-<p>An entity communicates with others through <strong>messages</strong> (finite sequences of bits). It may only be able to communicate with a subset of the rest:</p>
-<ul>
-<li><span class="formula">N_out(x) ⊆ E</span>: entities x can send a message to directly.</li>
-<li><span class="formula">N_in(x) ⊆ E</span>: entities x can receive a message from directly.</li>
-</ul>
-<p><strong>Axioms</strong> (always assumed):</p>
-<ul>
-<li><strong>Finite communication delays</strong>: in the absence of failures, delays have a finite duration.</li>
-<li><strong>Local orientation</strong>: an entity can tell its in-neighbours and out-neighbours apart, that is, it can tell which neighbour sends it a message, and it can send a message to a specific neighbour.</li>
-</ul>
-<p><strong>Reliability restrictions</strong>: <em>guaranteed delivery</em> (any message sent will be received with its content intact), <em>partial reliability</em> (no failures will occur), <em>total reliability</em> (no failures have occurred or will occur).</p>
-<p><strong>Time restrictions</strong>: <em>bounded delays</em> (there is a constant Δ such that, in the absence of failures, the delay of any message is at most Δ), <em>unit delays</em> (the delay of any message on a link equals one unit of time) and <em>synchronized clocks</em> (all local clocks tick simultaneously and the tick interval is constant).</p>
-<p><strong>Cost and complexity</strong>: the measures for comparing distributed algorithms:</p>
-<ul>
-<li><strong>Amount of communication activity</strong>: number of transmissions or message cost (M), and workload per entity. It's important to compare how many messages the algorithm needs <strong>as a function of the number of entities</strong> (for example, number of messages for a leader election).</li>
-<li><strong>Time</strong>: total execution time of the protocol, and <strong>ideal execution time</strong> (measured under certain conditions: unit delays and synchronized clocks).</li>
-</ul>
-<p><strong>Compared with a centralized system:</strong> in a sequential algorithm the cost is measured in computation steps (time complexity) and memory used. In a distributed environment, each entity's local processing is considered cheap: what dominates is <strong>communication</strong>, i.e. how many messages are sent and how long they take to arrive. That's why two algorithms that solve the same thing are compared by their number of messages as a function of n (for example, 3 versus 2(n − 1) in mutual exclusion, or O(n) versus O(n²) in leader election).</p>`,
-    },
-    {
-      title: 'Time, events and knowledge',
-      html: `
-<p>Entities are <strong>reactive</strong>: they only respond to events they receive. Types of events: <em>spontaneous impulse</em>, <em>receipt of a message</em> and <em>clock alarm going off</em>.</p>
-<p>Different <strong>delays</strong> result in different executions of the protocol, with possibly <strong>different results</strong>. Events trigger actions that can generate new events; if they happen, the new events will occur at a future time: <span class="formula">Future(t)</span>. An execution is described by the sequence of events that occurred.</p>
-<p><strong>States and configurations</strong>: entities have an internal state they can fully access (read and write). It's denoted by the letter <strong>sigma</strong>: the internal state of x at instant t, <span class="formula">σ(x,t)</span>, is the content of x's registers and the value of the clock c<sub>x</sub> at instant t. The internal state changes as events occur.</p>
-<p>If an entity x receives the same event in two different executions, and σ1 = σ2, then <strong>x's new internal state will be the same in both executions</strong>: local determinism within global non-determinism.</p>
-<p><strong>Knowledge</strong>: the information/data available in an environment where multiple systems/nodes operate together. <em>Local knowledge</em> is the content of x's local memory and the information derived from it; in the absence of failures, <strong>local knowledge can't be lost</strong>. Types:</p>
-<ul>
-<li><strong>Metric information</strong>: numeric information about the network. E.g. number of nodes in the graph (n = |V|), number of edges (m = |E|), diameter of the graph.</li>
-<li><strong>Topological properties</strong>: knowledge about properties of the topology. E.g. the graph is a ring, the graph is acyclic.</li>
-<li><strong>Topological maps</strong>: a map of the entity's neighbourhood up to a distance d. E.g. the graph's adjacency matrix.</li>
-</ul>
-<span class="tip">Why knowledge matters: many distributed algorithms <strong>are only possible</strong> if the entities have certain prior knowledge. For example, electing a leader on a ring is very different if the entities know how many of them there are (n) than if they don't.</span>`,
     },
   ],
 };

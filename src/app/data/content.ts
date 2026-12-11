@@ -1,5 +1,6 @@
 import { REFS, Ref } from './refs';
 import { FINALES_SECTION } from './finales';
+import { WORKED, topicLink } from './finales-kit';
 import { ejerciciosDiagrams } from './ejercicios-diagrams';
 
 /** los diagramas (SVG) de los ejercicios tipo final */
@@ -1077,6 +1078,66 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
     tagline: 'Cuando los hilos son procesos en máquinas distintas y los mensajes se pierden.',
     topics: [
       {
+        title: 'Ambientes distribuidos: entidades y comportamiento',
+        refs: REFS.distribuidos.environments,
+        html: `
+<p>El modelo formal para razonar sobre sistemas distribuidos: los algoritmos del resto de la sección se describen y se comparan con él. Una <strong>entidad</strong> es la unidad de cómputo del ambiente: puede ser un proceso, un procesador, etc. Cada entidad tiene estas <strong>capacidades</strong>:</p>
+<ul>
+<li><strong>Acceso de lectura y escritura a una memoria local</strong> (no compartida con otras entidades), que incluye un registro de estado <em>status(x)</em> y un registro de valor de entrada <em>value(x)</em>.</li>
+<li><strong>Procesamiento local.</strong></li>
+<li><strong>Comunicación</strong>: preparación, transmisión y recepción de mensajes.</li>
+<li><strong>Setear y resetear un reloj local.</strong></li>
+</ul>
+<p>La entidad es <strong>reactiva</strong>: solamente responde a <strong>eventos externos</strong>. Los posibles eventos son: <em>llegada de un mensaje</em> de otra entidad, <em>activación del reloj</em>, y un <em>impulso espontáneo</em> (exterior al sistema). A excepción del impulso espontáneo, todos los eventos se generan dentro de los límites del sistema.</p>
+<p><strong>Reglas y comportamiento:</strong></p>
+<ul>
+<li><strong>Acción</strong>: secuencia finita e indivisible de operaciones. Es <strong>atómica</strong>: se ejecuta sin interrupciones.</li>
+<li><strong>Regla</strong>: relación entre el evento que ocurre y el estado en el que se encuentra la entidad cuando ocurre dicho evento, de modo tal que <span class="formula">estado × evento → acción</span>.</li>
+<li><strong>Comportamiento</strong> B(x): el conjunto de todas las reglas que obedece una entidad x. Para cada posible evento y estado <strong>debe existir una única regla</strong>. También se lo llama <em>protocolo</em> o <em>algoritmo distribuido</em> de x.</li>
+</ul>
+<p>El comportamiento colectivo del ambiente es <span class="formula">B(E) = B(x) : ∀x ∈ E</span>. Es <strong>homogéneo</strong> si todas las entidades tienen el mismo comportamiento: <span class="formula">∀x,y ∈ E, B(x) = B(y)</span>.</p>
+<span class="tip">Propiedad importante: <strong>todo comportamiento colectivo se puede transformar en homogéneo</strong>. Si hay una entidad líder que hace operaciones distintas al resto, podemos reestructurar la condición de "líder" como un estado interno: frente a X cualidad, hacer Y comportamiento. La reacción es distinta, pero el sistema colectivo se convirtió en homogéneo.</span>`,
+      },
+      {
+        title: 'Axiomas, restricciones y complejidad',
+        refs: REFS.distribuidos.environments,
+        html: `
+<p>Una entidad se comunica con otras mediante <strong>mensajes</strong> (secuencias finitas de bits). Puede que solo pueda comunicarse con un subconjunto del resto:</p>
+<ul>
+<li><span class="formula">N_out(x) ⊆ E</span>: entidades a las cuales x puede enviarles un mensaje directamente.</li>
+<li><span class="formula">N_in(x) ⊆ E</span>: entidades de las cuales x puede recibir un mensaje directamente.</li>
+</ul>
+<p><strong>Axiomas</strong> (se asumen siempre):</p>
+<ul>
+<li><strong>Delays de comunicación finitos</strong>: en ausencia de fallas, los delays tienen una duración finita.</li>
+<li><strong>Orientación local</strong>: una entidad puede distinguir entre sus vecinos de entrada y de salida, es decir, puede distinguir qué vecino le envía un mensaje, y puede enviar un mensaje a un vecino específico.</li>
+</ul>
+<p><strong>Restricciones de confiabilidad</strong>: <em>entrega garantizada</em> (cualquier mensaje enviado será recibido con su contenido intacto), <em>confiabilidad parcial</em> (no ocurrirán fallas), <em>confiabilidad total</em> (no han ocurrido ni ocurrirán fallas).</p>
+<p><strong>Restricciones temporales</strong>: <em>delays acotados</em> (existe una constante Δ tal que, en ausencia de fallas, el delay de cualquier mensaje es a lo sumo Δ), <em>delays unitarios</em> (el delay de cualquier mensaje en un enlace es igual a una unidad de tiempo) y <em>relojes sincronizados</em> (todos los relojes locales se incrementan simultáneamente y el intervalo de incremento es constante).</p>
+<p><strong>Costo y complejidad</strong>: las medidas para comparar algoritmos distribuidos:</p>
+<ul>
+<li><strong>Cantidad de actividades de comunicación</strong>: cantidad de transmisiones o costo de mensajes (M), y carga de trabajo por entidad. Es importante comparar cuántos mensajes requiere el algoritmo <strong>según la cantidad de entidades</strong> (por ejemplo, cantidad de mensajes para una elección de líder).</li>
+<li><strong>Tiempo</strong>: tiempo total de ejecución del protocolo, y <strong>tiempo ideal de ejecución</strong> (medido bajo ciertas condiciones: delays unitarios y relojes sincronizados).</li>
+</ul>
+<p><strong>Comparado con un sistema centralizado:</strong> en un algoritmo secuencial el costo se mide en pasos de cómputo (complejidad temporal) y memoria usada. En un ambiente distribuido, el procesamiento local de cada entidad se considera barato: lo que domina es la <strong>comunicación</strong>, o sea cuántos mensajes se mandan y cuánto tardan en llegar. Por eso dos algoritmos que resuelven lo mismo se comparan por su cantidad de mensajes en función de n (por ejemplo, como se ve más adelante, 3 contra 2(n − 1) en exclusión mutua, o O(n) contra O(n²) en elección de líder).</p>`,
+      },
+      {
+        title: 'Tiempo, eventos y conocimiento',
+        refs: REFS.distribuidos.environments,
+        html: `
+<p>Las entidades son <strong>reactivas</strong>: solo responden a eventos que reciben. Tipos de eventos: <em>impulso espontáneo</em>, <em>recepción de un mensaje</em> y <em>alarma del reloj activada</em>.</p>
+<p>Los distintos <strong>delays</strong> resultan en distintas ejecuciones del protocolo, con posibles <strong>resultados diferentes</strong>. Los eventos disparan acciones que pueden generar nuevos eventos; si suceden, los nuevos eventos ocurrirán en un tiempo futuro: <span class="formula">Future(t)</span>. Una ejecución se describe por la secuencia de eventos que ocurrieron.</p>
+<p><strong>Estados y configuraciones</strong>: las entidades tienen un estado interno al que pueden acceder totalmente (leerlo y escribirlo). Se lo llama con la letra <strong>sigma</strong>: el estado interno de x en el instante t, <span class="formula">σ(x,t)</span>, es el contenido de los registros de x y el valor del reloj c<sub>x</sub> en el instante t. El estado interno cambia con la ocurrencia de eventos.</p>
+<p>Si una entidad x recibe el mismo evento en dos ejecuciones distintas, y σ1 = σ2, entonces <strong>el nuevo estado interno de x será el mismo en ambas ejecuciones</strong>: el determinismo local dentro del no determinismo global.</p>
+<p><strong>Conocimiento</strong>: la información/datos disponibles en un entorno donde múltiples sistemas/nodos operan en conjunto. El <em>conocimiento local</em> es el contenido de la memoria local de x y la información que se deriva de ella; en ausencia de fallas, <strong>el conocimiento local no puede perderse</strong>. Tipos:</p>
+<ul>
+<li><strong>Información métrica</strong>: información numérica sobre la red. Ej: número de nodos del grafo (n = |V|), número de arcos (m = |E|), diámetro del grafo.</li>
+<li><strong>Propiedades topológicas</strong>: conocimiento sobre propiedades de la topología. Ej: el grafo es un anillo, el grafo es acíclico.</li>
+<li><strong>Mapas topológicos</strong>: un mapa de la vecindad de la entidad hasta una distancia d. Ej: matriz de adyacencia del grafo.</li>
+</ul>
+<span class="tip">Por qué importa el conocimiento: muchos algoritmos distribuidos <strong>solo son posibles</strong> si las entidades tienen cierto conocimiento previo. Por ejemplo, elegir líder en un anillo es muy distinto si las entidades saben cuántas son (n) que si no lo saben.</span>`,
+      },
+      {
         title: 'Qué cambia al distribuir',
         refs: REFS.distribuidos.distribute,
         html: `
@@ -1352,95 +1413,8 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li>El que vota NO puede abortar unilateralmente (nada puede terminar en commit sin su SÍ).</li>
 <li>El que votó SÍ queda <strong>en estado incierto</strong>: ya no puede decidir solo, y tiene los locks tomados.</li>
 </ul>
-<span class="warn">La debilidad famosa: 2PC es <strong>BLOQUEANTE</strong>. Si el coordinador muere después de juntar los votos y antes de comunicar la decisión, los participantes inciertos quedan clavados (con locks) hasta que vuelva. Por eso existen 3PC y los protocolos de consenso (Paxos/Raft). Probalo en la simulación.</span>`,
-      },
-      {
-        title: 'Ejercicio de final resuelto: compra de pasajes con 2PL',
-        refs: REFS.distribuidos.ticketsExercise,
-        html: `
-<p><strong>Planteo</strong> (tipo final): una aerolínea vende pasajes online. Comprar implica <strong>reservar el asiento</strong> en el sistema de vuelos y <strong>cobrarle al cliente</strong> en el sistema de pagos, que debita su cuenta y acredita a la aerolínea. Muchos clientes compran al mismo tiempo. Se pide una solución con un modelo de transacciones usando <strong>two-phase locking</strong>.</p>
-<p><strong>Qué puede salir mal sin control de concurrencia:</strong></p>
-<ul>
-<li><strong>Overbooking</strong>: dos clientes ven el asiento 12A libre, los dos lo compran y el último pisa al primero (un <em>lost update</em>).</li>
-<li><strong>Estado a medias</strong>: se reserva el asiento pero el cobro falla, o se cobra y no queda asiento.</li>
-<li><strong>Saldo inconsistente</strong>: dos compras del mismo cliente leen el mismo saldo y debitan una sola vez.</li>
-</ul>
-<p><strong>1 · La transacción con 2PL estricto</strong> (en un solo sistema, para empezar):</p>
-<span class="rust">buy(customer, flight, num, price):
-  BEGIN TRANSACTION
-
-  // growing phase: ALL the locks are taken, in a global order
-  write_lock(seat[flight, num])
-  write_lock(account[customer])
-  write_lock(account[airline])
-  // locked point: no more locks are taken
-
-  if seat[flight, num].status != FREE:      ABORT   // someone else bought it first
-  if account[customer].balance &lt; price:     ABORT   // insufficient funds
-
-  seat[flight, num].status    = SOLD
-  seat[flight, num].passenger = customer
-  account[customer].balance -= price
-  account[airline].balance  += price
-
-  END TRANSACTION   // commit: written to the log (WAL)
-
-  // shrinking phase: in STRICT 2PL only after the commit
-  unlock(seat[flight, num], account[customer], account[airline])</span>
-<p>Si hay <code>ABORT</code>, se deshacen los cambios leyendo el log hacia atrás y se liberan los locks.</p>
-<p><strong>Por qué funciona:</strong></p>
-<ul>
-<li>Si dos clientes quieren el 12A, el segundo <strong>se bloquea</strong> en <code>write_lock</code> hasta que el primero hace commit. Al entrar ve el asiento <code>SOLD</code> y aborta: no hay overbooking. El chequeo de "está libre" se hace <strong>con el lock tomado</strong>, nunca antes.</li>
-<li>2PL garantiza que las transacciones son <strong>serializables</strong>: el resultado es el mismo que si las compras se hubieran hecho de a una, en el orden de sus locked points.</li>
-<li>Ser <strong>estricto</strong> (liberar después del commit) evita que otra transacción lea un asiento "vendido" por una compra que después aborta, porque se le rechazó el pago. Así no hay lecturas sucias ni abortos en cascada.</li>
-<li>Se toma el <strong>write lock directamente</strong> sobre el asiento. Si dos transacciones tomaran un read lock para mirar y después quisieran pasarlo a write, se esperarían mutuamente: es el deadlock clásico de la conversión de locks.</li>
-</ul>
-<p><strong>2 · Deadlocks.</strong> 2PL no los evita. Si una familia compra 12A y 12B mientras otra compra 12B y 12A, cada una toma un asiento y espera el otro. Hay tres formas de manejarlo:</p>
-<ul>
-<li><strong>Orden global de locks</strong>, la más simple: siempre asientos antes que cuentas, los asientos ordenados por número y las cuentas por id. Así se rompe la espera circular de Coffman.</li>
-<li><strong>Wait-die o wound-wait</strong> con timestamps, si no se puede saber de antemano qué locks se van a necesitar.</li>
-<li><strong>Timeout</strong>: si se espera un lock demasiado tiempo, se aborta y se reintenta.</li>
-</ul>
-<p><strong>3 · Granularidad.</strong> Se lockea <strong>cada asiento</strong>, no el vuelo entero: un lock por vuelo serializaría todas las compras de ese vuelo aunque sean asientos distintos. Las consultas del tipo "mostrar el mapa de asientos" pueden leer sin lock, o con read locks compartidos. Lo importante es que la compra <strong>vuelve a chequear</strong> con el write lock tomado.</p>
-<p><strong>4 · El pago está en otro sistema: 2PL + 2PC.</strong> Si vuelos y pagos son sistemas distintos, cada uno aplica 2PL sobre sus propios datos. Para que el asiento y el cobro se confirmen <strong>los dos o ninguno</strong>, el servicio de compras coordina con <strong>two-phase commit</strong>:</p>
-<ol>
-<li><strong>PREPARE</strong> a los dos. Vuelos toma el lock del asiento, chequea que esté libre, deja la reserva escrita en su log y vota SÍ. Pagos toma el lock de la cuenta, chequea los fondos, lo escribe en su log y vota SÍ. Los dos <strong>se quedan con los locks</strong>.</li>
-<li>Si los dos votaron SÍ → <strong>COMMIT</strong>: cada uno aplica los cambios y recién ahí libera los locks (2PL estricto). Si alguno votó NO o no respondió → <strong>ABORT</strong>: los dos deshacen y liberan.</li>
-</ol>
-<span class="warn">El costo de combinarlos: entre el voto y la decisión, el asiento y la cuenta quedan <strong>bloqueados</strong>. Si el coordinador se cae en ese momento, el asiento queda trabado hasta que vuelva (2PC es bloqueante). Por eso las transacciones tienen que ser cortas, y en la práctica se agregan timeouts.</span>
-<span class="tip">Por qué 2PL y no optimista acá: en una venta con mucha demanda (un hot sale, un vuelo que se agota) muchos clientes pelean por los mismos asientos. Con control optimista casi todas las compras abortarían en la validación y se reintentarían. Con 2PL hacen fila y la que llega tarde se entera enseguida de que el asiento ya no está.</span>
-<p><strong>5 · Reserva temporal con vencimiento.</strong> Las variantes de final (pasajes de micro, mesas de restaurante) agregan un paso entre <em>elegir</em> y <em>pagar</em>: el asiento queda <strong>reservado provisoriamente</strong> mientras el usuario paga, con un plazo (por ejemplo, 5 minutos). No conviene tener un lock tomado durante esos minutos, porque el usuario puede tardar o irse. Se parte en <strong>transacciones cortas</strong>:</p>
-<span class="rust">reserve(customer, seat):                 // short transaction with strict 2PL
-  write_lock(seat)
-  if seat.status != FREE:  ABORT
-  seat.status = RESERVED
-  seat.customer = customer
-  seat.expires = now + 5 min
-  COMMIT; unlock(seat)
-
-pay(customer, seat):                     // 2PC between seats and payments
-  PREPARE seats:    lock, RESERVED by this customer and not expired?
-  PREPARE payments: account lock, are there funds?
-  all YES → COMMIT: seat SOLD + charge
-  any NO or timeout → ABORT
-
-release_expired():                       // periodic, also under the lock
-  for seat in seats:
-    write_lock(seat)                       // without it, it races with pay()
-    if seat.status == RESERVED and seat.expires &lt; now:
-      seat.status = FREE
-    unlock(seat)</span>
-<p><strong>Entidades y mensajes</strong>: el <em>cliente</em> habla con el <em>servicio de compras</em>, que es el coordinador del 2PC; los participantes son el <em>sistema de asientos</em> y el <em>sistema de pagos</em>. Mensajes: RESERVAR / OK o NO_DISPONIBLE, PAGAR, PREPARE, SÍ / NO, COMMIT / ABORT, ACK.</p>
-<p><strong>Casos de éxito y de falla</strong> (lo que piden explicar):</p>
-<div class="tablewrap"><table>
-<tr><th>Caso</th><th>Qué pasa</th></tr>
-<tr><td>✅ Compra normal</td><td>Reserva OK, paga dentro del plazo, los dos participantes votan SÍ, COMMIT: el asiento queda <code>SOLD</code> y el cobro hecho.</td></tr>
-<tr><td>✅ Dos usuarios quieren el último asiento</td><td>El primero que toma el lock lo reserva. El segundo se bloquea en el lock, después ve <code>RESERVED</code> y recibe NO_DISPONIBLE. No hay overbooking.</td></tr>
-<tr><td>❌ Pago rechazado</td><td>Pagos vota NO, el coordinador manda ABORT a todos, y el asiento vuelve a <code>FREE</code>. No queda un asiento reservado sin pagar ni un cobro sin asiento.</td></tr>
-<tr><td>❌ Vence el plazo</td><td>El usuario no paga a tiempo: la reserva vence y el asiento vuelve a <code>FREE</code>. Si después intenta pagar, el chequeo "sin vencer" falla en el PREPARE y no se le cobra.</td></tr>
-<tr><td>❌ Se cae el servidor de locks o el coordinador</td><td>Los locks y las reservas tienen <strong>vencimiento</strong>, así que no quedan tomados para siempre. Si el coordinador cae en medio del 2PC, los participantes que votaron SÍ esperan; al volver, el coordinador lee su <strong>log</strong> y reenvía la decisión. Para no depender de un solo nodo, el servicio se replica y, si cae el líder, se elige otro (bully o anillo).</td></tr>
-<tr><td>❌ Se cae un participante después de votar SÍ</td><td>Al volver lee su log, ve que estaba "preparado" y le pregunta la decisión al coordinador: no puede decidir solo.</td></tr>
-</table></div>`,
+<span class="warn">La debilidad famosa: 2PC es <strong>BLOQUEANTE</strong>. Si el coordinador muere después de juntar los votos y antes de comunicar la decisión, los participantes inciertos quedan clavados (con locks) hasta que vuelva. Por eso existen 3PC y los protocolos de consenso (Paxos/Raft). Probalo en la simulación.</span>
+<p>Para practicar: un ejercicio de final que junta 2PL, deadlocks y 2PC, la compra de pasajes de avión, está resuelto paso a paso en ${topicLink('finales', WORKED, 'Finales resueltos')}.</p>`,
       },
       {
         title: 'Deadlock distribuido',
@@ -1492,66 +1466,6 @@ release_expired():                       // periodic, also under the lock
 </ul>
 <p><strong>¿Por qué en los dos aborta siempre la más joven?</strong> La transacción más vieja estadísticamente realizó más operaciones. Es preferible minimizar los abortos de la vieja, porque deshacer su trabajo es más costoso.</p>
 <span class="tip">Por qué funcionan: en wait-die solo un viejo puede esperar a un joven, y en wound-wait solo un joven puede esperar a un viejo. Las esperas van siempre en <strong>un único sentido de edad</strong>, así que no se puede cerrar un ciclo, que es la <strong>espera circular</strong> de Coffman. Y como la transacción abortada se reinicia <strong>con su timestamp original</strong>, con el tiempo pasa a ser la más vieja y deja de abortar: no hay starvation.</span>`,
-      },
-      {
-        title: 'Ambientes distribuidos: entidades y comportamiento',
-        refs: REFS.distribuidos.environments,
-        html: `
-<p>El modelo formal para razonar sobre sistemas distribuidos. Una <strong>entidad</strong> es la unidad de cómputo del ambiente: puede ser un proceso, un procesador, etc. Cada entidad tiene estas <strong>capacidades</strong>:</p>
-<ul>
-<li><strong>Acceso de lectura y escritura a una memoria local</strong> (no compartida con otras entidades), que incluye un registro de estado <em>status(x)</em> y un registro de valor de entrada <em>value(x)</em>.</li>
-<li><strong>Procesamiento local.</strong></li>
-<li><strong>Comunicación</strong>: preparación, transmisión y recepción de mensajes.</li>
-<li><strong>Setear y resetear un reloj local.</strong></li>
-</ul>
-<p>La entidad es <strong>reactiva</strong>: solamente responde a <strong>eventos externos</strong>. Los posibles eventos son: <em>llegada de un mensaje</em> de otra entidad, <em>activación del reloj</em>, y un <em>impulso espontáneo</em> (exterior al sistema). A excepción del impulso espontáneo, todos los eventos se generan dentro de los límites del sistema.</p>
-<p><strong>Reglas y comportamiento:</strong></p>
-<ul>
-<li><strong>Acción</strong>: secuencia finita e indivisible de operaciones. Es <strong>atómica</strong>: se ejecuta sin interrupciones.</li>
-<li><strong>Regla</strong>: relación entre el evento que ocurre y el estado en el que se encuentra la entidad cuando ocurre dicho evento, de modo tal que <span class="formula">estado × evento → acción</span>.</li>
-<li><strong>Comportamiento</strong> B(x): el conjunto de todas las reglas que obedece una entidad x. Para cada posible evento y estado <strong>debe existir una única regla</strong>. También se lo llama <em>protocolo</em> o <em>algoritmo distribuido</em> de x.</li>
-</ul>
-<p>El comportamiento colectivo del ambiente es <span class="formula">B(E) = B(x) : ∀x ∈ E</span>. Es <strong>homogéneo</strong> si todas las entidades tienen el mismo comportamiento: <span class="formula">∀x,y ∈ E, B(x) = B(y)</span>.</p>
-<span class="tip">Propiedad importante: <strong>todo comportamiento colectivo se puede transformar en homogéneo</strong>. Si hay una entidad líder que hace operaciones distintas al resto, podemos reestructurar la condición de "líder" como un estado interno: frente a X cualidad, hacer Y comportamiento. La reacción es distinta, pero el sistema colectivo se convirtió en homogéneo.</span>`,
-      },
-      {
-        title: 'Axiomas, restricciones y complejidad',
-        refs: REFS.distribuidos.environments,
-        html: `
-<p>Una entidad se comunica con otras mediante <strong>mensajes</strong> (secuencias finitas de bits). Puede que solo pueda comunicarse con un subconjunto del resto:</p>
-<ul>
-<li><span class="formula">N_out(x) ⊆ E</span>: entidades a las cuales x puede enviarles un mensaje directamente.</li>
-<li><span class="formula">N_in(x) ⊆ E</span>: entidades de las cuales x puede recibir un mensaje directamente.</li>
-</ul>
-<p><strong>Axiomas</strong> (se asumen siempre):</p>
-<ul>
-<li><strong>Delays de comunicación finitos</strong>: en ausencia de fallas, los delays tienen una duración finita.</li>
-<li><strong>Orientación local</strong>: una entidad puede distinguir entre sus vecinos de entrada y de salida, es decir, puede distinguir qué vecino le envía un mensaje, y puede enviar un mensaje a un vecino específico.</li>
-</ul>
-<p><strong>Restricciones de confiabilidad</strong>: <em>entrega garantizada</em> (cualquier mensaje enviado será recibido con su contenido intacto), <em>confiabilidad parcial</em> (no ocurrirán fallas), <em>confiabilidad total</em> (no han ocurrido ni ocurrirán fallas).</p>
-<p><strong>Restricciones temporales</strong>: <em>delays acotados</em> (existe una constante Δ tal que, en ausencia de fallas, el delay de cualquier mensaje es a lo sumo Δ), <em>delays unitarios</em> (el delay de cualquier mensaje en un enlace es igual a una unidad de tiempo) y <em>relojes sincronizados</em> (todos los relojes locales se incrementan simultáneamente y el intervalo de incremento es constante).</p>
-<p><strong>Costo y complejidad</strong>: las medidas para comparar algoritmos distribuidos:</p>
-<ul>
-<li><strong>Cantidad de actividades de comunicación</strong>: cantidad de transmisiones o costo de mensajes (M), y carga de trabajo por entidad. Es importante comparar cuántos mensajes requiere el algoritmo <strong>según la cantidad de entidades</strong> (por ejemplo, cantidad de mensajes para una elección de líder).</li>
-<li><strong>Tiempo</strong>: tiempo total de ejecución del protocolo, y <strong>tiempo ideal de ejecución</strong> (medido bajo ciertas condiciones: delays unitarios y relojes sincronizados).</li>
-</ul>
-<p><strong>Comparado con un sistema centralizado:</strong> en un algoritmo secuencial el costo se mide en pasos de cómputo (complejidad temporal) y memoria usada. En un ambiente distribuido, el procesamiento local de cada entidad se considera barato: lo que domina es la <strong>comunicación</strong>, o sea cuántos mensajes se mandan y cuánto tardan en llegar. Por eso dos algoritmos que resuelven lo mismo se comparan por su cantidad de mensajes en función de n (por ejemplo, 3 contra 2(n − 1) en exclusión mutua, o O(n) contra O(n²) en elección de líder).</p>`,
-      },
-      {
-        title: 'Tiempo, eventos y conocimiento',
-        refs: REFS.distribuidos.environments,
-        html: `
-<p>Las entidades son <strong>reactivas</strong>: solo responden a eventos que reciben. Tipos de eventos: <em>impulso espontáneo</em>, <em>recepción de un mensaje</em> y <em>alarma del reloj activada</em>.</p>
-<p>Los distintos <strong>delays</strong> resultan en distintas ejecuciones del protocolo, con posibles <strong>resultados diferentes</strong>. Los eventos disparan acciones que pueden generar nuevos eventos; si suceden, los nuevos eventos ocurrirán en un tiempo futuro: <span class="formula">Future(t)</span>. Una ejecución se describe por la secuencia de eventos que ocurrieron.</p>
-<p><strong>Estados y configuraciones</strong>: las entidades tienen un estado interno al que pueden acceder totalmente (leerlo y escribirlo). Se lo llama con la letra <strong>sigma</strong>: el estado interno de x en el instante t, <span class="formula">σ(x,t)</span>, es el contenido de los registros de x y el valor del reloj c<sub>x</sub> en el instante t. El estado interno cambia con la ocurrencia de eventos.</p>
-<p>Si una entidad x recibe el mismo evento en dos ejecuciones distintas, y σ1 = σ2, entonces <strong>el nuevo estado interno de x será el mismo en ambas ejecuciones</strong>: el determinismo local dentro del no determinismo global.</p>
-<p><strong>Conocimiento</strong>: la información/datos disponibles en un entorno donde múltiples sistemas/nodos operan en conjunto. El <em>conocimiento local</em> es el contenido de la memoria local de x y la información que se deriva de ella; en ausencia de fallas, <strong>el conocimiento local no puede perderse</strong>. Tipos:</p>
-<ul>
-<li><strong>Información métrica</strong>: información numérica sobre la red. Ej: número de nodos del grafo (n = |V|), número de arcos (m = |E|), diámetro del grafo.</li>
-<li><strong>Propiedades topológicas</strong>: conocimiento sobre propiedades de la topología. Ej: el grafo es un anillo, el grafo es acíclico.</li>
-<li><strong>Mapas topológicos</strong>: un mapa de la vecindad de la entidad hasta una distancia d. Ej: matriz de adyacencia del grafo.</li>
-</ul>
-<span class="tip">Por qué importa el conocimiento: muchos algoritmos distribuidos <strong>solo son posibles</strong> si las entidades tienen cierto conocimiento previo. Por ejemplo, elegir líder en un anillo es muy distinto si las entidades saben cuántas son (n) que si no lo saben.</span>`,
       },
     ],
   },
