@@ -64,7 +64,7 @@ export class App {
     effect(() => {
       const slug = /^\/s\/([^/?#]+)/.exec(this.url())?.[1];
       const s = slug ? this.sections().find((x) => x.slug === slug) : undefined;
-      title.setTitle(s ? `${s.icon} ${s.title} · Concurrentes` : this.t().homeTitle);
+      title.setTitle(s ? `${s.title} · Concurrentes` : this.t().homeTitle);
       meta.updateTag({ name: 'description', content: this.t().description });
     });
   }
