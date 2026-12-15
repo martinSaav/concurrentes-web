@@ -850,8 +850,8 @@ const D = {
 <p><strong>Scheme: a temporary hold with a short lock, and two-phase commit at checkout.</strong></p>
 <ol>
 <li><strong>Pick seats (short transaction, strict 2PL):</strong> the seats service takes an <strong>exclusive lock</strong> on each chosen seat (<code>SELECT … FOR UPDATE</code>), <strong>always in the same order</strong> (by id), checks they're FREE, moves them to <strong>HELD</strong> with owner and expiry (10 minutes) and commits, which releases the locks right away. What holds the seat while the person fills in their details is a <strong>state with an expiry</strong>, not an open lock: never leave a lock held while waiting for a person.</li>
-<li><strong>Checkout (2PC):</strong> the orders service coordinates a two-phase commit with two participants: seats (votes YES if the hold is still valid and belongs to this user) and payments (votes YES if it authorizes the charge). All YES: COMMIT, the seats become SOLD, the charge is captured and the tickets are issued. Any NO: ABORT, the authorization is voided and the seats go back to FREE.</li>
-<li><strong>Expiry:</strong> the worker moves expired holds back to FREE. It and the confirmation both use a <strong>conditional</strong> update (<code>… WHERE state = HELD AND expires &gt; now</code>), so if payment and expiry race, exactly one wins. A hold that has already voted YES in a running 2PC doesn't expire.</li>
+<li><strong>Checkout (2PC):</strong> the orders service coordinates a two-phase commit with two participants: seats (if the hold is still valid and belongs to this user, it moves them to <strong>PREPARED</strong> and votes YES) and payments (votes YES if it authorizes the charge). All YES: COMMIT, the seats become SOLD, the charge is captured and the tickets are issued. Any NO: ABORT, the authorization is voided and the seats go back to FREE.</li>
+<li><strong>Expiry:</strong> the worker moves expired holds back to FREE. It and the checkout vote use <strong>conditional</strong> updates with opposite conditions: the vote, <code>HELD → PREPARED … WHERE expires &gt; now</code>; the worker, <code>HELD → FREE … WHERE expires &lt;= now</code>. If payment and expiry race, exactly one wins. A PREPARED seat no longer expires: the worker leaves it alone, and COMMIT moves it to SOLD without checking the deadline again, even if it arrives late.</li>
 </ol>
 ${DG.conciertos}
 <div class="tablewrap"><table>
@@ -973,15 +973,16 @@ ${sub('3. Cases')}
 <li><strong>Server crash after assigning:</strong> the assignment must not be lost (the user is paying) nor stay held forever.</li>
 </ul>
 ${sub('Solution')}
+<p>Since a booking is for a given time, the resource isn't the whole vehicle but the pair <strong>(vehicle, time slot)</strong>, like the hotel's (room, night): one row per combination, each with its own state. The same vehicle can be BOOKED at 10 am and FREE at 2 pm.</p>
 <ol>
-<li><strong>Assign (short transaction):</strong> <code>SELECT … WHERE zone = z AND type = t AND state = FREE … FOR UPDATE SKIP LOCKED LIMIT 1</code> takes an exclusive lock on a free vehicle, skipping the ones another transaction is assigning at that moment (so they don't wait for each other). It moves it to <strong>ASSIGNED</strong> with user and <code>expires = now + 8 min</code>, and commits.</li>
+<li><strong>Assign (short transaction):</strong> <code>SELECT … WHERE zone = z AND type = t AND slot = s AND state = FREE … FOR UPDATE SKIP LOCKED LIMIT 1</code> takes an exclusive lock on the row of a vehicle that is free in that slot, skipping the ones another transaction is assigning at that moment (so they don't wait for each other). It moves the row to <strong>ASSIGNED</strong> with user and <code>expires = now + 8 min</code>, and commits.</li>
 <li><strong>Pay:</strong> a conditional confirmation <code>ASSIGNED → BOOKED … WHERE user = u AND expires &gt; now</code>.</li>
-<li><strong>Expire:</strong> a worker moves expired ASSIGNED vehicles to FREE, with the opposite condition.</li>
+<li><strong>Expire:</strong> a worker moves expired ASSIGNED rows to FREE, with the opposite condition.</li>
 </ol>
 ${sub('The three situations')}
 <div class="tablewrap"><table>
 <tr><th>Situation</th><th>What happens</th></tr>
-<tr><td>Two users, the same vehicle</td><td>The row lock means a vehicle is assigned by one transaction at a time: the first assigns it; the second skips it (SKIP LOCKED) or, if it waits, on getting the lock already sees it ASSIGNED and looks for another. If none is left, "no availability".</td></tr>
+<tr><td>Two users, the same vehicle</td><td>The lock on the (vehicle, time slot) row means it is assigned by one transaction at a time: the first assigns it; the second skips it (SKIP LOCKED) or, if it waits, on getting the lock already sees it ASSIGNED and looks for another vehicle. If none is left in that slot, "no availability".</td></tr>
 <tr><td>The payment deadline expires</td><td>After 8 minutes the worker frees it. If the payment arrives just after, the conditional confirmation fails and it is refunded (or another vehicle is assigned). If it arrives before, the worker doesn't find it expired. Between the two, only one wins.</td></tr>
 <tr><td>The server crashes after assigning</td><td>The assignment committed: it's in the database's <strong>log</strong> and survives the crash (durability). On restart, the user can pay if still within the deadline; if not, the worker frees it on expiry. If it crashed <strong>before</strong> the commit, the transaction is undone and the vehicle stays FREE. Since the expiry is stored data and not an in-memory timer, the crash doesn't lose it.</td></tr>
 </table></div>`,
@@ -1330,7 +1331,7 @@ const PASAJES: Final = {
 </ul>
 <p><strong>2 · Deadlocks.</strong> 2PL doesn't prevent them. If one family buys 12A and 12B while another buys 12B and 12A, each takes one seat and waits for the other. There are three ways to handle it:</p>
 <ul>
-<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and accounts by id. That breaks Coffman's circular wait.</li>
+<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and, among the accounts, the customer's first and the airline's last. That breaks Coffman's circular wait.</li>
 <li><strong>Wait-die or wound-wait</strong> with timestamps, if you can't know in advance which locks will be needed.</li>
 <li><strong>Timeout</strong>: if a lock is waited on for too long, abort and retry.</li>
 </ul>
@@ -1367,11 +1368,11 @@ release_expired():                       // periodic, also under the lock
 <p><strong>Success and failure cases</strong> (what they ask you to explain):</p>
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
-<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is SOLD and the charge is made.</td></tr>
-<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees RESERVED and gets UNAVAILABLE. No overbooking.</td></tr>
-<tr><td>❌ Payment rejected</td><td>Payments votes NO, the coordinator sends ABORT to everyone, and the seat goes back to FREE. There's no seat reserved without payment and no charge without a seat.</td></tr>
-<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to FREE. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
-<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. If the coordinator crashes in the middle of 2PC, the participants that voted YES wait; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
+<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is <code>SOLD</code> and the charge is made.</td></tr>
+<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees <code>RESERVED</code> and gets UNAVAILABLE. No overbooking.</td></tr>
+<tr><td>❌ Payment rejected</td><td>Payments votes NO and the coordinator sends ABORT to everyone. The seat stays <code>RESERVED</code> until it expires: the user can try another card and, if they don't pay in time, it goes back to <code>FREE</code>. No seat stays reserved forever and there's no charge without a seat.</td></tr>
+<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to <code>FREE</code>. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
+<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. The exception is the locks of a participant that has already voted YES: those don't expire, because the decision may be COMMIT. If the coordinator crashes in the middle of 2PC, the ones that voted YES wait with their locks held; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
 <tr><td>❌ A participant crashes after voting YES</td><td>When it comes back it reads its log, sees it was "prepared" and asks the coordinator for the decision: it can't decide on its own.</td></tr>
 </table></div>`,
           R.twopl,
@@ -2059,7 +2060,7 @@ const GUIDE = {
 <li><strong>Concurrency problems:</strong> overselling (a race condition on the same resource), resources stuck because of users who leave or servers that crash, deadlock from locks taken in different orders, and charges without a booking (or bookings without a charge) when several services are involved.</li>
 <li><strong>Temporary hold:</strong> a short transaction with an exclusive lock (strict 2PL) that moves the resource to HELD, with owner and expiry, and releases the lock right away. Never leave a lock held while waiting for a person, and always take locks in the same order.</li>
 <li><strong>Confirmation:</strong> two-phase commit between inventory and payments (or a conditional update, if there's a single service). The payment, idempotent.</li>
-<li><strong>Expiry:</strong> the worker frees expired holds with a conditional update, just like the confirmation: between payment and expiry only one wins.</li>
+<li><strong>Expiry:</strong> the worker frees expired holds with a conditional update whose condition is the opposite of the confirmation's (<code>expires &lt;= now</code> against <code>expires &gt; now</code>): between payment and expiry only one wins. With 2PC, a hold that has voted YES no longer expires.</li>
 <li>A <strong>diagram</strong> of the messages between the entities and a <strong>table of cases</strong>: success, two users for the same resource, payment declined, timeout, a server crash.</li>
 </ol>
 <p>The next topic solves a complete one, step by step: buying plane tickets. The one after it does the same with the second most common kind of exercise 5, modelling with a Petri net: the charging station.</p>

@@ -854,8 +854,8 @@ const D = {
 <p><strong>Esquema: reserva temporal con lock corto, y commit en dos fases en el checkout.</strong></p>
 <ol>
 <li><strong>Elegir asientos (transacción corta, 2PL estricto):</strong> el servicio de asientos toma un <strong>lock exclusivo</strong> sobre cada asiento elegido (<code>SELECT … FOR UPDATE</code>), <strong>siempre en el mismo orden</strong> (por id), verifica que estén LIBRES, los pasa a <strong>RESERVADO</strong> con dueño y vencimiento (10 minutos) y hace commit, que suelta los locks enseguida. Lo que retiene el asiento mientras la persona completa sus datos es un <strong>estado con vencimiento</strong>, no un lock abierto: nunca se deja un lock tomado esperando a una persona.</li>
-<li><strong>Checkout (2PC):</strong> el servicio de órdenes coordina un commit en dos fases con dos participantes: asientos (vota YES si la reserva sigue vigente y es de este usuario) y pagos (vota YES si autoriza el cobro). Todos YES: COMMIT, los asientos pasan a VENDIDO, se captura el cobro y se emiten las entradas. Algún NO: ABORT, se anula la autorización y los asientos vuelven a LIBRE.</li>
-<li><strong>Vencimientos:</strong> el worker pasa a LIBRE las reservas vencidas. Él y la confirmación usan una actualización <strong>condicional</strong> (<code>… WHERE estado = RESERVADO AND vence &gt; ahora</code>), así que si el pago y el vencimiento compiten, gana exactamente uno. Una reserva que ya votó YES en un 2PC en curso no se vence.</li>
+<li><strong>Checkout (2PC):</strong> el servicio de órdenes coordina un commit en dos fases con dos participantes: asientos (si la reserva sigue vigente y es de este usuario, los pasa a <strong>PREPARADO</strong> y vota YES) y pagos (vota YES si autoriza el cobro). Todos YES: COMMIT, los asientos pasan a VENDIDO, se captura el cobro y se emiten las entradas. Algún NO: ABORT, se anula la autorización y los asientos vuelven a LIBRE.</li>
+<li><strong>Vencimientos:</strong> el worker pasa a LIBRE las reservas vencidas. Él y el voto del checkout usan actualizaciones <strong>condicionales</strong> con condiciones opuestas: el voto, <code>RESERVADO → PREPARADO … WHERE vence &gt; ahora</code>; el worker, <code>RESERVADO → LIBRE … WHERE vence &lt;= ahora</code>. Si el pago y el vencimiento compiten, gana exactamente uno. Un asiento PREPARADO ya no vence: el worker no lo toca, y el COMMIT lo pasa a VENDIDO sin volver a mirar el plazo, aunque llegue tarde.</li>
 </ol>
 ${DG.conciertos}
 <div class="tablewrap"><table>
@@ -977,15 +977,16 @@ ${sub('3. Casos')}
 <li><strong>Caída del servidor después de asignar:</strong> la asignación no puede perderse (el usuario está pagando) ni quedar retenida para siempre.</li>
 </ul>
 ${sub('Solución')}
+<p>Como se reserva para un horario, el recurso no es el vehículo entero sino el par <strong>(vehículo, horario)</strong>, como el par (habitación, noche) del hotel: una fila por combinación, cada una con su estado. El mismo vehículo puede estar RESERVADO a las 10 y LIBRE a las 14.</p>
 <ol>
-<li><strong>Asignar (transacción corta):</strong> <code>SELECT … WHERE zona = z AND tipo = t AND estado = LIBRE … FOR UPDATE SKIP LOCKED LIMIT 1</code> toma un lock exclusivo sobre un vehículo libre, salteando los que otra transacción está asignando en ese momento (así no se esperan entre sí). Lo pasa a <strong>ASIGNADO</strong> con usuario y <code>vence = ahora + 8 min</code>, y hace commit.</li>
+<li><strong>Asignar (transacción corta):</strong> <code>SELECT … WHERE zona = z AND tipo = t AND horario = h AND estado = LIBRE … FOR UPDATE SKIP LOCKED LIMIT 1</code> toma un lock exclusivo sobre la fila de un vehículo libre en ese horario, salteando las que otra transacción está asignando en ese momento (así no se esperan entre sí). La pasa a <strong>ASIGNADO</strong> con usuario y <code>vence = ahora + 8 min</code>, y hace commit.</li>
 <li><strong>Pagar:</strong> confirmación condicional <code>ASIGNADO → RESERVADO … WHERE usuario = u AND vence &gt; ahora</code>.</li>
-<li><strong>Vencer:</strong> un worker pasa a LIBRE los ASIGNADO vencidos, con la condición opuesta.</li>
+<li><strong>Vencer:</strong> un worker pasa a LIBRE las filas ASIGNADO vencidas, con la condición opuesta.</li>
 </ol>
 ${sub('Las tres situaciones')}
 <div class="tablewrap"><table>
 <tr><th>Situación</th><th>Qué pasa</th></tr>
-<tr><td>Dos usuarios, el mismo vehículo</td><td>El lock de fila hace que un vehículo se asigne en una sola transacción a la vez: la primera lo asigna; la segunda lo saltea (SKIP LOCKED) o, si espera, al tomar el lock ya lo ve ASIGNADO y busca otro. Si no queda ninguno, "sin disponibilidad".</td></tr>
+<tr><td>Dos usuarios, el mismo vehículo</td><td>El lock de la fila (vehículo, horario) hace que se asigne en una sola transacción a la vez: la primera la asigna; la segunda la saltea (SKIP LOCKED) o, si espera, al tomar el lock ya la ve en ASIGNADO y busca otro vehículo. Si no queda ninguno en ese horario, "sin disponibilidad".</td></tr>
 <tr><td>Expira el plazo de pago</td><td>A los 8 minutos el worker lo libera. Si el pago llega justo después, la confirmación condicional falla y se reembolsa (o se intenta asignar otro vehículo). Si llega antes, el worker no lo encuentra vencido. Entre los dos, gana uno solo.</td></tr>
 <tr><td>Se cae el servidor después de asignar</td><td>La asignación hizo commit: está en el <strong>log</strong> de la base y sobrevive a la caída (durabilidad). Al volver, el usuario puede pagar si todavía está en plazo; si no, el worker lo libera al vencer. Si se cayó <strong>antes</strong> del commit, la transacción se deshace y el vehículo sigue LIBRE. Como el vencimiento es un dato guardado y no un timer en memoria, no se pierde con la caída.</td></tr>
 </table></div>`,
@@ -1334,7 +1335,7 @@ const PASAJES: Final = {
 </ul>
 <p><strong>2 · Deadlocks.</strong> 2PL no los evita. Si una familia compra 12A y 12B mientras otra compra 12B y 12A, cada una toma un asiento y espera el otro. Hay tres formas de manejarlo:</p>
 <ul>
-<li><strong>Orden global de locks</strong>, la más simple: siempre asientos antes que cuentas, los asientos ordenados por número y las cuentas por id. Así se rompe la espera circular de Coffman.</li>
+<li><strong>Orden global de locks</strong>, la más simple: siempre asientos antes que cuentas, los asientos ordenados por número y, entre las cuentas, primero la del cliente y al final la de la aerolínea. Así se rompe la espera circular de Coffman.</li>
 <li><strong>Wait-die o wound-wait</strong> con timestamps, si no se puede saber de antemano qué locks se van a necesitar.</li>
 <li><strong>Timeout</strong>: si se espera un lock demasiado tiempo, se aborta y se reintenta.</li>
 </ul>
@@ -1373,9 +1374,9 @@ release_expired():                       // periodic, also under the lock
 <tr><th>Caso</th><th>Qué pasa</th></tr>
 <tr><td>✅ Compra normal</td><td>Reserva OK, paga dentro del plazo, los dos participantes votan SÍ, COMMIT: el asiento queda <code>SOLD</code> y el cobro hecho.</td></tr>
 <tr><td>✅ Dos usuarios quieren el último asiento</td><td>El primero que toma el lock lo reserva. El segundo se bloquea en el lock, después ve <code>RESERVED</code> y recibe NO_DISPONIBLE. No hay overbooking.</td></tr>
-<tr><td>❌ Pago rechazado</td><td>Pagos vota NO, el coordinador manda ABORT a todos, y el asiento vuelve a <code>FREE</code>. No queda un asiento reservado sin pagar ni un cobro sin asiento.</td></tr>
+<tr><td>❌ Pago rechazado</td><td>Pagos vota NO y el coordinador manda ABORT a todos. El asiento sigue <code>RESERVED</code> hasta que vence: el usuario puede probar con otra tarjeta y, si no paga a tiempo, vuelve a <code>FREE</code>. No queda un asiento reservado para siempre ni un cobro sin asiento.</td></tr>
 <tr><td>❌ Vence el plazo</td><td>El usuario no paga a tiempo: la reserva vence y el asiento vuelve a <code>FREE</code>. Si después intenta pagar, el chequeo "sin vencer" falla en el PREPARE y no se le cobra.</td></tr>
-<tr><td>❌ Se cae el servidor de locks o el coordinador</td><td>Los locks y las reservas tienen <strong>vencimiento</strong>, así que no quedan tomados para siempre. Si el coordinador cae en medio del 2PC, los participantes que votaron SÍ esperan; al volver, el coordinador lee su <strong>log</strong> y reenvía la decisión. Para no depender de un solo nodo, el servicio se replica y, si cae el líder, se elige otro (bully o anillo).</td></tr>
+<tr><td>❌ Se cae el servidor de locks o el coordinador</td><td>Los locks y las reservas tienen <strong>vencimiento</strong>, así que no quedan tomados para siempre. La excepción son los locks de un participante que ya votó SÍ: esos no vencen, porque la decisión puede ser COMMIT. Si el coordinador cae en medio del 2PC, los que votaron SÍ esperan con los locks tomados; al volver, el coordinador lee su <strong>log</strong> y reenvía la decisión. Para no depender de un solo nodo, el servicio se replica y, si cae el líder, se elige otro (bully o anillo).</td></tr>
 <tr><td>❌ Se cae un participante después de votar SÍ</td><td>Al volver lee su log, ve que estaba "preparado" y le pregunta la decisión al coordinador: no puede decidir solo.</td></tr>
 </table></div>`,
           R.twopl,
@@ -2063,7 +2064,7 @@ const GUIDE = {
 <li><strong>Problemas de concurrencia:</strong> sobreventa (race condition sobre el mismo recurso), recursos trabados por usuarios que abandonan o servidores que caen, deadlock por locks tomados en distinto orden, y cobros sin reserva (o reservas sin cobro) cuando intervienen varios servicios.</li>
 <li><strong>Reserva temporal:</strong> una transacción corta con lock exclusivo (2PL estricto) que pasa el recurso a RESERVADO, con dueño y vencimiento, y suelta el lock enseguida. Nunca dejar un lock tomado mientras se espera a una persona, y tomar los locks siempre en el mismo orden.</li>
 <li><strong>Confirmación:</strong> commit en dos fases entre el inventario y los pagos (o una actualización condicional, si hay un solo servicio). El pago, idempotente.</li>
-<li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, igual que la confirmación: entre el pago y el vencimiento gana uno solo.</li>
+<li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, con la condición opuesta a la de la confirmación (<code>vence &lt;= ahora</code> contra <code>vence &gt; ahora</code>): entre el pago y el vencimiento gana uno solo. Con 2PC, una reserva que ya votó YES no vence.</li>
 <li><strong>Diagrama</strong> de mensajes entre las entidades y una <strong>tabla de casos</strong>: éxito, dos usuarios por el mismo recurso, pago rechazado, timeout, caída de un servidor.</li>
 </ol>
 <p>El tema que sigue resuelve uno completo, paso a paso: la compra de pasajes de avión. El siguiente hace lo mismo con el segundo tipo de ejercicio 5 más frecuente, modelar con una red de Petri: la estación de carga.</p>
