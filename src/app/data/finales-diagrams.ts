@@ -541,7 +541,7 @@ export function finalesDiagrams(lang: 'es' | 'en') {
         { id: 'proc', x: 360, y: 165, label: 'OrderProcessor #7', sub: t('uno por pedido', 'one per order'), k: 'act' },
         { id: 'inv', x: 110, y: 300, label: 'Inventory', sub: t('dueño del stock', 'owns the stock') },
         { id: 'pay', x: 610, y: 300, label: 'PaymentGateway', sub: t('timeouts, reintentos', 'timeouts, retries') },
-        { id: 'per', x: 625, y: 165, label: 'Persistence', sub: t('log de eventos', 'event log') },
+        { id: 'per', x: 625, y: 100, label: 'Persistence', sub: t('log de eventos', 'event log') },
       ],
       [
         { a: 'cli', b: 'sup', label: t('NuevoPedido', 'NewOrder') },
@@ -550,7 +550,8 @@ export function finalesDiagrams(lang: 'es' | 'en') {
         { a: 'inv', b: 'proc', label: t('Reservado\nSinStock', 'Reserved\nOutOfStock'), bend: 40, lo: [-14, -24] },
         { a: 'proc', b: 'pay', label: t('Cobrar', 'Charge'), bend: 40, lo: [10, -16] },
         { a: 'pay', b: 'proc', label: t('PagoOk\nPagoRechazado', 'PaymentOk\nPaymentDeclined'), bend: 40, lo: [-14, 24] },
-        { a: 'proc', b: 'per', label: t('Guardar', 'Save') },
+        { a: 'proc', b: 'per', label: t('Guardar', 'Save'), bend: 26 },
+        { a: 'per', b: 'proc', label: t('Guardado', 'Saved'), bend: 26 },
       ],
       t(
         'Cada flecha es un mensaje. El stock y el pago son de un solo actor cada uno: su mailbox serializa los pedidos.',
@@ -588,7 +589,8 @@ export function finalesDiagrams(lang: 'es' | 'en') {
         { a: 'router', b: 'tienda', label: t('Pedido', 'Order') },
         { a: 'tienda', b: 'r1', label: t('Armar', 'Assemble'), bend: 36, lo: [8, 12] },
         { a: 'r1', b: 'tienda', label: t('PedidoListo', 'OrderReady'), bend: 36, lo: [-8, -12] },
-        { a: 'tienda', b: 'r2', label: t('Armar', 'Assemble') },
+        { a: 'tienda', b: 'r2', label: t('Armar', 'Assemble'), bend: -36, lo: [-8, 12] },
+        { a: 'r2', b: 'tienda', label: t('PedidoListo', 'OrderReady'), bend: -36, lo: [8, -12] },
         { a: 'r1', b: 'stock', label: 'Request\nRelease', bend: 36, lo: [10, -14] },
         { a: 'stock', b: 'r1', label: 'Grant', bend: 36, k: 'ok', lo: [-8, 12] },
         { a: 'r2', b: 'stock', label: 'Request\nRelease', bend: -36, lo: [-10, -14] },

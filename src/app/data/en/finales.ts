@@ -1002,15 +1002,15 @@ ${sub('The three situations')}
 ${DG.tiendaActores}
 <p>The client sends <code>NewOrder(7, items)</code> to the supervisor:</p>
 ${DG.tiendaSeq}
-<p><strong>Messages:</strong> <code>NewOrder(id, items)</code>; <code>Reserve(id, items)</code> → <code>Reserved(id)</code> or <code>OutOfStock(id)</code>; <code>Charge(id, amount, key)</code> → <code>PaymentOk(id)</code> or <code>PaymentDeclined(id)</code>; <code>Confirm(id)</code>; <code>Release(id)</code> (compensation); <code>Save(id, state)</code>.</p>
+<p><strong>Messages:</strong> <code>NewOrder(id, items)</code>; <code>Reserve(id, items)</code> → <code>Reserved(id)</code> or <code>OutOfStock(id)</code>; <code>Charge(id, amount, key)</code> → <code>PaymentOk(id)</code> or <code>PaymentDeclined(id)</code>; <code>Confirm(id)</code>; <code>Release(id)</code> (compensation); <code>Save(id, state)</code> → <code>Saved(id)</code>.</p>
 <p><strong>Resilience:</strong></p>
 <ul>
 <li><strong>Supervision:</strong> an actor that fails is restarted ("let it crash") and resumes from its last saved state.</li>
 <li><strong>Timeouts</strong> on every wait (in Actix, <code>ctx.run_later</code>): if Inventory or Payments don't answer, retry with backoff or cancel the order.</li>
 <li><strong>Compensations:</strong> if the payment fails, <code>Release(id)</code> returns the reserved stock. No distributed locks or 2PC between actors are needed.</li>
-<li><strong>Idempotency:</strong> the charge carries a key (the order id), so a retry after a timeout doesn't charge twice.</li>
+<li><strong>Idempotency:</strong> the charge carries a key (the order id), so a retry after a timeout doesn't charge twice. <code>Reserve</code> works the same way: Inventory remembers which orders already have a reservation and, if one arrives again, it answers <code>Reserved</code> without taking stock again.</li>
 </ul>
-<p><strong>Persistence and recovery:</strong> each transition is saved before moving on, like a write-ahead log. If the system crashes, on startup the OrderSupervisor asks Persistence for unfinished orders, recreates an OrderProcessor for each, and each resumes from its last saved state (in its <code>started</code>).</p>`,
+<p><strong>Persistence and recovery:</strong> each transition is saved before moving on (the OrderProcessor waits for <code>Saved</code>), like a write-ahead log. If the system crashes, on startup the OrderSupervisor asks Persistence for unfinished orders, recreates an OrderProcessor for each, and each resumes from its last saved state (in its <code>started</code>).</p>`,
     R.actores,
     R.actix,
     R.impl,
@@ -1121,9 +1121,9 @@ ${DG.robotsSeq}
 <ul>
 <li><strong>Why centralized:</strong> the coordinator comes naturally (a product's stock lives in one place), there are few robots per store on a local network, and it costs 3 messages per access versus 2(n − 1) for Ricart-Agrawala. Each product has its own coordinator, so two robots with different products don't wait for each other.</li>
 <li><strong>Deadlock:</strong> if a robot needs several products, it asks for them <strong>in id order</strong> and releases them at the end, so there's no circular wait. Simpler still: the robot asks to "take k units" in a single message and Stock handles it in one go; the mailbox already serializes requests, and the actor model itself provides the mutual exclusion.</li>
-<li><strong>Failures:</strong> if a robot dies holding the GRANT, Stock uses a <strong>timeout</strong> (a lease): if it doesn't get RELEASE in time, it takes access back and gives it to the next one.</li>
+<li><strong>Failures:</strong> if a robot dies holding the GRANT, Stock uses a <strong>timeout</strong> (a lease): if it doesn't get RELEASE in time, it takes access back and gives it to the next one. But the robot may be slow rather than dead. That's why the GRANT says how long it is valid, and the robot renews it or leaves before it expires; it also carries an increasing number, and Stock rejects anything that arrives with an old one. That way, a late robot doesn't touch the stock when it's already someone else's turn.</li>
 </ul>
-<p><strong>Messages:</strong> <code>Order(id, address, items)</code> from the router to the store; <code>Assemble(order)</code> from the store to a robot; <code>Request</code>, <code>Grant</code> and <code>Release(units)</code> between robot and stock; <code>OrderReady(id)</code> from the robot to the store.</p>`,
+<p><strong>Messages:</strong> <code>Order(id, address, items)</code> from the router to the store; <code>Assemble(order)</code> from the store to a robot; <code>Request</code>, <code>Grant(n, expires)</code> and <code>Release(n, units)</code> between robot and stock; <code>OrderReady(id)</code> from the robot to the store.</p>`,
     R.em,
     R.actores,
   ),

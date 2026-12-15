@@ -1006,15 +1006,15 @@ ${sub('Las tres situaciones')}
 ${DG.tiendaActores}
 <p>El cliente le manda <code>NuevoPedido(7, items)</code> al supervisor:</p>
 ${DG.tiendaSeq}
-<p><strong>Mensajes:</strong> <code>NuevoPedido(id, items)</code>; <code>Reservar(id, items)</code> → <code>Reservado(id)</code> o <code>SinStock(id)</code>; <code>Cobrar(id, monto, clave)</code> → <code>PagoOk(id)</code> o <code>PagoRechazado(id)</code>; <code>Confirmar(id)</code>; <code>Liberar(id)</code> (compensación); <code>Guardar(id, estado)</code>.</p>
+<p><strong>Mensajes:</strong> <code>NuevoPedido(id, items)</code>; <code>Reservar(id, items)</code> → <code>Reservado(id)</code> o <code>SinStock(id)</code>; <code>Cobrar(id, monto, clave)</code> → <code>PagoOk(id)</code> o <code>PagoRechazado(id)</code>; <code>Confirmar(id)</code>; <code>Liberar(id)</code> (compensación); <code>Guardar(id, estado)</code> → <code>Guardado(id)</code>.</p>
 <p><strong>Resiliencia:</strong></p>
 <ul>
 <li><strong>Supervisión:</strong> un actor que falla se reinicia ("let it crash") y retoma desde su último estado guardado.</li>
 <li><strong>Timeouts</strong> en cada espera (en Actix, <code>ctx.run_later</code>): si Inventory o Pagos no responden, se reintenta con backoff o se cancela el pedido.</li>
 <li><strong>Compensaciones:</strong> si el pago falla, <code>Liberar(id)</code> devuelve el stock reservado. No hacen falta locks distribuidos ni 2PC entre actores.</li>
-<li><strong>Idempotencia:</strong> el cobro lleva una clave (el id del pedido), así un reintento después de un timeout no cobra dos veces.</li>
+<li><strong>Idempotencia:</strong> el cobro lleva una clave (el id del pedido), así un reintento después de un timeout no cobra dos veces. <code>Reservar</code> funciona igual: Inventory recuerda qué pedidos ya reservaron y, si le llega uno repetido, contesta <code>Reservado</code> sin descontar stock otra vez.</li>
 </ul>
-<p><strong>Persistencia y recuperación:</strong> cada transición se guarda antes de avanzar, como en un write-ahead log. Si el sistema se cae, al levantarse el OrderSupervisor le pide a Persistence los pedidos sin terminar, recrea un OrderProcessor por cada uno, y cada uno sigue desde su último estado guardado (en su <code>started</code>).</p>`,
+<p><strong>Persistencia y recuperación:</strong> cada transición se guarda antes de avanzar (el OrderProcessor espera el <code>Guardado</code>), como en un write-ahead log. Si el sistema se cae, al levantarse el OrderSupervisor le pide a Persistence los pedidos sin terminar, recrea un OrderProcessor por cada uno, y cada uno sigue desde su último estado guardado (en su <code>started</code>).</p>`,
     R.actores,
     R.actix,
     R.impl,
@@ -1125,9 +1125,9 @@ ${DG.robotsSeq}
 <ul>
 <li><strong>Por qué centralizado:</strong> el coordinador aparece naturalmente (el stock de un producto vive en un lugar), son pocos robots por tienda en una red local, y cuesta 3 mensajes por acceso contra 2(n − 1) de Ricart-Agrawala. Cada producto tiene su propio coordinador, así que dos robots con productos distintos no se esperan.</li>
 <li><strong>Deadlock:</strong> si un robot necesita varios productos, los pide <strong>en orden de id</strong> y los suelta al final, así no hay espera circular. Más simple todavía: que el robot pida "sacar k unidades" en un solo mensaje y Stock lo procese de una vez; el mailbox ya serializa los pedidos, y la exclusión mutua la da el propio modelo de actores.</li>
-<li><strong>Fallas:</strong> si un robot muere con el GRANT, Stock usa un <strong>timeout</strong> (un lease): si no recibe RELEASE a tiempo, recupera el acceso y se lo da al siguiente.</li>
+<li><strong>Fallas:</strong> si un robot muere con el GRANT, Stock usa un <strong>timeout</strong> (un lease): si no recibe RELEASE a tiempo, recupera el acceso y se lo da al siguiente. Pero el robot podría estar lento y no muerto. Por eso el GRANT dice hasta cuándo vale, y el robot lo renueva o sale antes de que venza; además lleva un número que crece, y Stock rechaza lo que llegue con uno viejo. Así, un robot atrasado no toca el stock cuando el turno ya es de otro.</li>
 </ul>
-<p><strong>Mensajes:</strong> <code>Pedido(id, dirección, items)</code> del router a la tienda; <code>Armar(pedido)</code> de la tienda a un robot; <code>Request</code>, <code>Grant</code> y <code>Release(unidades)</code> entre robot y stock; <code>PedidoListo(id)</code> del robot a la tienda.</p>`,
+<p><strong>Mensajes:</strong> <code>Pedido(id, dirección, items)</code> del router a la tienda; <code>Armar(pedido)</code> de la tienda a un robot; <code>Request</code>, <code>Grant(n, vence)</code> y <code>Release(n, unidades)</code> entre robot y stock; <code>PedidoListo(id)</code> del robot a la tienda.</p>`,
     R.em,
     R.actores,
   ),
