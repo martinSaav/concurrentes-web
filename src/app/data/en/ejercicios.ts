@@ -69,7 +69,7 @@ signal(mutexN)</span>
 <li><strong>Capacity</strong>: <code>slots</code> lets at most 3 cars be between <code>wait(slots)</code> and <code>signal(slots)</code>, that is, on the bridge.</li>
 <li><strong>Empty bridge</strong>: <code>bridge</code> is 1 and <code>slots</code> is 3, so the first car doesn't block anywhere.</li>
 </ul>
-<span class="warn">Order matters: first the direction (<code>bridge</code>), then the place (<code>slots</code>). If a car took <code>slots</code> before having the direction, three cars from the south could hold all 3 places while waiting for <code>bridge</code>. A car from the north that already added itself to the counter needs a place to cross and never gets one, so the north never lets go of the bridge: deadlock.</span>
+<span class="warn">Order matters, and it has to be <strong>the same in both directions</strong>: first the direction (<code>bridge</code>), then the place (<code>slots</code>). If only the south did it the other way round, three cars from the south could hold all 3 places while waiting for <code>bridge</code>. A car from the north that already has the bridge needs a place to cross and never gets one, so the north never lets go of the bridge: deadlock. If both swapped it there would be no deadlock, but the cars waiting for their turn would hold places and fewer would cross at once.</span>
 </details>
 <details>
 <summary>Think about it: is this solution fair?</summary>
@@ -124,7 +124,7 @@ signal(turnstile)</span>
 <li><strong><code>while</code>, not <code>if</code></strong>: the signaler stays inside the monitor until it leaves, and another job can get in before the woken one and take the GPUs. When the woken job resumes, it has to check again.</li>
 <li><strong><code>signalAllC</code>, not <code>signalC</code></strong>: each job waits for a different amount, so waking the first one in the queue isn't enough (hint 2).</li>
 </ul>
-<span class="warn">With <code>signalC</code> the solution seems to work in tests and fails in one specific case: 4 GPUs are free, the first job in the queue needs 6 and goes back to sleep, and a job that needs 2 keeps waiting even though it fits. If nobody else calls <code>release</code>, it waits forever.</span>
+<span class="warn">With <code>signalC</code> the solution seems to work in tests and fails in one specific case: 4 GPUs are free, the first job in the queue needs 6 and goes back to sleep, and a job that needs 2 keeps waiting even though it fits. It isn't forever, because some later <code>release</code> will wake it, but in the meantime there are free GPUs going unused and point 3 isn't met.</span>
 </details>
 <details>
 <summary>Think about it: is this solution fair?</summary>

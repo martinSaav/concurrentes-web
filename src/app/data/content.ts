@@ -1488,7 +1488,7 @@ signal(mutexN)</span>
 <li><strong>Capacidad</strong>: <code>slots</code> deja a lo sumo 3 autos entre <code>wait(slots)</code> y <code>signal(slots)</code>, es decir, arriba del puente.</li>
 <li><strong>Puente vacío</strong>: <code>bridge</code> vale 1 y <code>slots</code> vale 3, así que el primer auto no se bloquea en ningún lado.</li>
 </ul>
-<span class="warn">El orden importa: primero el sentido (<code>bridge</code>), después el lugar (<code>slots</code>). Si un auto tomara <code>slots</code> antes de tener el sentido, tres autos del sur podrían ocupar los 3 lugares mientras esperan <code>bridge</code>. Un auto del norte que ya sumó su contador necesita un lugar para cruzar y nunca lo consigue, así que el norte nunca suelta el puente: deadlock.</span>
+<span class="warn">El orden importa, y tiene que ser <strong>el mismo en los dos sentidos</strong>: primero el sentido (<code>bridge</code>), después el lugar (<code>slots</code>). Si solo el sur lo hiciera al revés, tres autos del sur podrían ocupar los 3 lugares mientras esperan <code>bridge</code>. Un auto del norte que ya tiene el puente necesita un lugar para cruzar y nunca lo consigue, así que el norte nunca suelta el puente: deadlock. Si lo invirtieran los dos no habría deadlock, pero los autos que esperan su turno ocuparían lugares y cruzarían menos a la vez.</span>
 </details>
 <details>
 <summary>Para pensar: ¿es justa esta solución?</summary>
@@ -1543,7 +1543,7 @@ signal(turnstile)</span>
 <li><strong><code>while</code> y no <code>if</code></strong>: el que hace la señal sigue adentro del monitor hasta salir, y otro trabajo puede entrar antes que el despertado y llevarse las GPUs. Al volver, el despertado tiene que chequear de nuevo.</li>
 <li><strong><code>signalAllC</code> y no <code>signalC</code></strong>: cada uno espera una cantidad distinta, así que despertar al primero de la cola no alcanza (pista 2).</li>
 </ul>
-<span class="warn">Con <code>signalC</code> la solución parece andar en las pruebas y falla en un caso puntual: quedan 4 GPUs libres, el primero de la cola pide 6 y vuelve a dormirse, y un trabajo de 2 se queda esperando aunque entraba. Si nadie más llama a <code>release</code>, espera para siempre.</span>
+<span class="warn">Con <code>signalC</code> la solución parece andar en las pruebas y falla en un caso puntual: quedan 4 GPUs libres, el primero de la cola pide 6 y vuelve a dormirse, y un trabajo de 2 se queda esperando aunque entraba. No es para siempre, porque algún <code>release</code> posterior lo va a despertar, pero mientras tanto hay GPUs libres sin usar y no se cumple el punto 3.</span>
 </details>
 <details>
 <summary>Para pensar: ¿es justa esta solución?</summary>
