@@ -204,7 +204,7 @@ handle(request):
 <ul>
 <li><code>waitC(cond)</code>: <strong>always</strong> blocks the process, puts it at the end of <code>cond</code>'s queue and releases the monitor.</li>
 <li><code>signalC(cond)</code>: wakes up the first process in the queue; if the queue is empty it <strong>does nothing</strong>.</li>
-<li><code>empty(cond)</code>: tells whether the queue is empty.</li>
+<li><code>emptyC(cond)</code>: tells whether the queue is empty.</li>
 </ul></li>
 <li>An <strong>initialization</strong> routine for the variables.</li>
 </ul>
@@ -480,7 +480,7 @@ ${DG.cliSrv}
   cliSrvGrafo: part(
     `<p><strong>Reachability graph</strong> of the client-server net (each marking as the set of places holding a token):</p>
 ${DG.cliSrvGrafo}
-<p>There are <strong>9 markings</strong> and none is dead: the net is <strong>live</strong> (no deadlock), <strong>safe</strong> (no place exceeds 1 token) and <strong>reversible</strong> (M0 can always be reached again). Invariants: <span class="formula">p1 + p2 + p3 = 1</span> (the client is in exactly one state), <span class="formula">p6 + p7 + p8 = 1</span> (so is the server) and <span class="formula">p2 = p4 + p7 + p5</span> (the client waits if and only if its request is somewhere in the loop).</p>`,
+<p>There are <strong>9 markings</strong> and none is dead: the net is <strong>deadlock-free</strong>. It is <strong>safe</strong> (no place exceeds 1 token), <strong>reversible</strong> (M0 can always be reached again) and <strong>live</strong>: M0 can be reached from every marking, and from M0 every transition can fire again. Careful: that is what makes it live, having no dead markings isn't enough. Invariants: <span class="formula">p1 + p2 + p3 = 1</span> (the client is in exactly one state), <span class="formula">p6 + p7 + p8 = 1</span> (so is the server) and <span class="formula">p2 = p4 + p7 + p5</span> (the client waits if and only if its request is somewhere in the loop).</p>`,
     R.grafo,
   ),
 
@@ -669,7 +669,7 @@ ${DG.emToken}`,
 <li><strong>No global clock</strong>: you can't tell who asked first by looking at the time, because machine clocks drift. <strong>Logical clocks</strong> (Lamport) are needed to order requests.</li>
 <li><strong>Partial knowledge</strong>: each process knows its own state and what reached it by message; nobody has the global picture of who is inside or waiting.</li>
 <li><strong>Variable delays</strong>: messages may take any finite time, arrive out of order or be lost; the algorithm must work with any delay.</li>
-<li><strong>Partial failures</strong>: a process or a link can fail while the others keep running. On one machine, if a thread dies the OS frees its resources; here a dead node can leave everyone waiting for its OK (or lose the token), and a dead node can't be told apart from a slow one.</li>
+<li><strong>Partial failures</strong>: a process or a link can fail while the others keep running. On one machine, if a process dies the OS notices and frees its resources; here a dead node can leave everyone waiting for its OK (or lose the token), and a dead node can't be told apart from a slow one.</li>
 <li><strong>Cost</strong>: on one machine, an atomic hardware instruction (test-and-set, compare-and-swap) costs nanoseconds; here each CS entry costs several network messages.</li>
 </ul>`,
     R.dist,

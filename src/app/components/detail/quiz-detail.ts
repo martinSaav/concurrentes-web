@@ -636,7 +636,7 @@ const QUESTIONS: Question[] = [
       'Sí, pero la condition variable solo existe en Rust.',
     ],
     correct: 0,
-    explain: 'Una imagen útil: el monitor es la sala de control y la condition variable es la lista de espera. No guarda valor, solo una cola FIFO, con waitC, signalC y empty.',
+    explain: 'Una imagen útil: el monitor es la sala de control y la condition variable es la lista de espera. No guarda valor, solo una cola FIFO, con waitC, signalC y emptyC.',
   },
   {
     sec: 'Sincronización',

@@ -630,7 +630,7 @@ export const QUESTIONS_EN: Question[] = [
       'Yes, but condition variables only exist in Rust.',
     ],
     correct: 0,
-    explain: 'A useful picture: the monitor is the control room and the condition variable is the waiting list. It stores no value, just a FIFO queue, with waitC, signalC and empty.',
+    explain: 'A useful picture: the monitor is the control room and the condition variable is the waiting list. It stores no value, just a FIFO queue, with waitC, signalC and emptyC.',
   },
   {
     sec: 'Sincronización',

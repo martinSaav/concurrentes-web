@@ -3,7 +3,7 @@ import { Final, FinalesText, WORKED, answerWith, finalesTopics, part, parts, sub
 import { finalesDiagrams } from './finales-diagrams';
 
 /*
- * Finales resueltos: los finales de 2C 2024 a 2C 2025 del apunte que circula entre
+ * Finales resueltos: los finales de 2C 2024 a 2C 2026 del apunte que circula entre
  * estudiantes, con las respuestas corregidas contra el contenido de la materia.
  *
  * Las respuestas se escriben una sola vez en el banco (A) y se reusan en todos los
@@ -208,7 +208,7 @@ handle(request):
 <ul>
 <li><code>waitC(cond)</code>: bloquea al proceso <strong>siempre</strong>, lo pone al final de la cola de <code>cond</code> y libera el monitor.</li>
 <li><code>signalC(cond)</code>: despierta al primero de la cola; si la cola está vacía, <strong>no hace nada</strong>.</li>
-<li><code>empty(cond)</code>: dice si la cola está vacía.</li>
+<li><code>emptyC(cond)</code>: dice si la cola está vacía.</li>
 </ul></li>
 <li>Una rutina de <strong>inicialización</strong> de las variables.</li>
 </ul>
@@ -484,7 +484,7 @@ ${DG.cliSrv}
   cliSrvGrafo: part(
     `<p><strong>Grafo de alcance</strong> de la red cliente-servidor (cada marcado, como los lugares que tienen token):</p>
 ${DG.cliSrvGrafo}
-<p>Son <strong>9 marcados</strong> y ninguno es muerto: la red es <strong>viva</strong> (sin deadlock), <strong>segura</strong> (ningún lugar pasa de 1 token) y <strong>reversible</strong> (siempre se puede volver a M0). Invariantes: <span class="formula">p1 + p2 + p3 = 1</span> (el cliente está en un solo estado), <span class="formula">p6 + p7 + p8 = 1</span> (el servidor también) y <span class="formula">p2 = p4 + p7 + p5</span> (el cliente espera si y solo si su pedido está en algún punto del circuito).</p>`,
+<p>Son <strong>9 marcados</strong> y ninguno es muerto: la red está <strong>libre de deadlock</strong>. Es <strong>segura</strong> (ningún lugar pasa de 1 token), <strong>reversible</strong> (siempre se puede volver a M0) y <strong>viva</strong>: desde cualquier marcado se vuelve a M0, y desde M0 cada transición puede volver a dispararse. Ojo: lo que la hace viva es eso, no alcanza con que no haya marcados muertos. Invariantes: <span class="formula">p1 + p2 + p3 = 1</span> (el cliente está en un solo estado), <span class="formula">p6 + p7 + p8 = 1</span> (el servidor también) y <span class="formula">p2 = p4 + p7 + p5</span> (el cliente espera si y solo si su pedido está en algún punto del circuito).</p>`,
     R.grafo,
   ),
 
@@ -673,7 +673,7 @@ ${DG.emToken}`,
 <li><strong>No hay reloj global</strong>: no se puede saber quién pidió primero mirando la hora, porque los relojes de las máquinas se desvían. Hacen falta <strong>relojes lógicos</strong> (Lamport) para ordenar los pedidos.</li>
 <li><strong>Conocimiento parcial</strong>: cada proceso conoce su estado y lo que le llegó por mensajes; nadie tiene la foto global de quién está adentro o esperando.</li>
 <li><strong>Delays variables</strong>: los mensajes pueden tardar cualquier tiempo finito, llegar desordenados o perderse; el algoritmo tiene que funcionar con cualquier delay.</li>
-<li><strong>Fallas parciales</strong>: un proceso o un enlace puede caerse mientras los demás siguen. En una sola máquina, si un thread muere el SO libera sus recursos; acá un nodo caído puede dejar a todos esperando su OK (o perder el token), y un nodo caído no se distingue de uno lento.</li>
+<li><strong>Fallas parciales</strong>: un proceso o un enlace puede caerse mientras los demás siguen. En una sola máquina, si un proceso muere el SO se entera y libera sus recursos; acá un nodo caído puede dejar a todos esperando su OK (o perder el token), y un nodo caído no se distingue de uno lento.</li>
 <li><strong>Costo</strong>: en una sola máquina, una instrucción atómica del hardware (test-and-set, compare-and-swap) cuesta nanosegundos; acá cada entrada a la SC cuesta varios mensajes por la red.</li>
 </ul>`,
     R.dist,
@@ -855,7 +855,7 @@ const D = {
 <ol>
 <li><strong>Elegir asientos (transacción corta, 2PL estricto):</strong> el servicio de asientos toma un <strong>lock exclusivo</strong> sobre cada asiento elegido (<code>SELECT … FOR UPDATE</code>), <strong>siempre en el mismo orden</strong> (por id), verifica que estén LIBRES, los pasa a <strong>RESERVADO</strong> con dueño y vencimiento (10 minutos) y hace commit, que suelta los locks enseguida. Lo que retiene el asiento mientras la persona completa sus datos es un <strong>estado con vencimiento</strong>, no un lock abierto: nunca se deja un lock tomado esperando a una persona.</li>
 <li><strong>Checkout (2PC):</strong> el servicio de órdenes coordina un commit en dos fases con dos participantes: asientos (si la reserva sigue vigente y es de este usuario, los pasa a <strong>PREPARADO</strong> y vota YES) y pagos (vota YES si autoriza el cobro). Todos YES: COMMIT, los asientos pasan a VENDIDO, se captura el cobro y se emiten las entradas. Algún NO: ABORT, se anula la autorización y los asientos vuelven a LIBRE.</li>
-<li><strong>Vencimientos:</strong> el worker pasa a LIBRE las reservas vencidas. Él y el voto del checkout usan actualizaciones <strong>condicionales</strong> con condiciones opuestas: el voto, <code>RESERVADO → PREPARADO … WHERE vence &gt; ahora</code>; el worker, <code>RESERVADO → LIBRE … WHERE vence &lt;= ahora</code>. Si el pago y el vencimiento compiten, gana exactamente uno. Un asiento PREPARADO ya no vence: el worker no lo toca, y el COMMIT lo pasa a VENDIDO sin volver a mirar el plazo, aunque llegue tarde.</li>
+<li><strong>Vencimientos:</strong> el worker pasa a LIBRE las reservas vencidas. Él y el voto del checkout usan actualizaciones <strong>condicionales</strong> con condiciones opuestas: el voto, <code>RESERVADO → PREPARADO … WHERE expires &gt; now</code>; el worker, <code>RESERVADO → LIBRE … WHERE expires &lt;= now</code>. Si el pago y el vencimiento compiten, gana exactamente uno. Un asiento PREPARADO ya no vence: el worker no lo toca, y el COMMIT lo pasa a VENDIDO sin volver a mirar el plazo, aunque llegue tarde.</li>
 </ol>
 ${DG.conciertos}
 <div class="tablewrap"><table>
@@ -953,8 +953,8 @@ ${DG.colectivos}
 </ul>
 ${sub('2. Solución')}
 <ol>
-<li><strong>Reservar (transacción corta, lock pesimista):</strong> lock exclusivo sobre las mesas de ese restaurante, fecha y turno (<code>SELECT … FOR UPDATE</code>, en orden de id); se elige una mesa libre con capacidad suficiente, pasa a <strong>PENDIENTE</strong> con dueño y <code>vence = ahora + 5 min</code>, y commit. El lock dura milisegundos, no 5 minutos.</li>
-<li><strong>Confirmar:</strong> con el pago aprobado, una actualización condicional <code>PENDIENTE → CONFIRMADA … WHERE dueño = c AND vence &gt; ahora</code>. Si no actualiza ninguna fila, la reserva ya venció: se devuelve el pago.</li>
+<li><strong>Reservar (transacción corta, lock pesimista):</strong> lock exclusivo sobre las mesas de ese restaurante, fecha y turno (<code>SELECT … FOR UPDATE</code>, en orden de id); se elige una mesa libre con capacidad suficiente, pasa a <strong>PENDIENTE</strong> con dueño y <code>expires = now + 5 min</code>, y commit. El lock dura milisegundos, no 5 minutos.</li>
+<li><strong>Confirmar:</strong> con el pago aprobado, una actualización condicional <code>PENDIENTE → CONFIRMADA … WHERE owner = c AND expires &gt; now</code>. Si no actualiza ninguna fila, la reserva ya venció: se devuelve el pago.</li>
 <li><strong>Vencer:</strong> un worker pasa a LIBRE las PENDIENTE vencidas, con la condición opuesta. Confirmar y vencer compiten por la misma fila: gana exactamente uno.</li>
 </ol>
 ${DG.restaurante}
@@ -979,8 +979,8 @@ ${sub('3. Casos')}
 ${sub('Solución')}
 <p>Como se reserva para un horario, el recurso no es el vehículo entero sino el par <strong>(vehículo, horario)</strong>, como el par (habitación, noche) del hotel: una fila por combinación, cada una con su estado. El mismo vehículo puede estar RESERVADO a las 10 y LIBRE a las 14.</p>
 <ol>
-<li><strong>Asignar (transacción corta):</strong> <code>SELECT … WHERE zona = z AND tipo = t AND horario = h AND estado = LIBRE … FOR UPDATE SKIP LOCKED LIMIT 1</code> toma un lock exclusivo sobre la fila de un vehículo libre en ese horario, salteando las que otra transacción está asignando en ese momento (así no se esperan entre sí). La pasa a <strong>ASIGNADO</strong> con usuario y <code>vence = ahora + 8 min</code>, y hace commit.</li>
-<li><strong>Pagar:</strong> confirmación condicional <code>ASIGNADO → RESERVADO … WHERE usuario = u AND vence &gt; ahora</code>.</li>
+<li><strong>Asignar (transacción corta):</strong> <code>SELECT … WHERE zone = z AND type = t AND slot = s AND state = LIBRE … FOR UPDATE SKIP LOCKED LIMIT 1</code> toma un lock exclusivo sobre la fila de un vehículo libre en ese horario, salteando las que otra transacción está asignando en ese momento (así no se esperan entre sí). La pasa a <strong>ASIGNADO</strong> con usuario y <code>expires = now + 8 min</code>, y hace commit.</li>
+<li><strong>Pagar:</strong> confirmación condicional <code>ASIGNADO → RESERVADO … WHERE user = u AND expires &gt; now</code>.</li>
 <li><strong>Vencer:</strong> un worker pasa a LIBRE las filas ASIGNADO vencidas, con la condición opuesta.</li>
 </ol>
 ${sub('Las tres situaciones')}
@@ -1200,20 +1200,20 @@ ${sub('1.2 b) ¿Y la starvation del mapeo?')}
     `${sub('4.1 El diseño')}
 <div class="tablewrap"><table>
 <tr><th>Actor</th><th>Responsabilidad</th><th>Estado interno</th></tr>
-<tr><td><strong>Coordinador</strong> (uno)</td><td>Recibe las operaciones de los editores y las reenvía al actor de la canción; si esa canción todavía no tiene actor, lo crea. Solo enruta: no aplica cambios ni espera respuestas.</td><td><code>canciones: id → Addr&lt;Canción&gt;</code> y la dirección de la auditoría.</td></tr>
-<tr><td><strong>Canción</strong> (uno por canción)</td><td>Único dueño del estado de su canción. Aplica, consulta y deshace cambios de a uno, en el orden en que llegan a su mailbox; responde al editor y le manda a la auditoría cada cambio confirmado.</td><td><code>id</code>, <code>pistas</code>, <code>metadatos</code>, <code>version</code>, <code>historial</code> (pila de cambios aplicados, para deshacer) y la dirección de la auditoría.</td></tr>
+<tr><td><strong>Coordinador</strong> (uno)</td><td>Recibe las operaciones de los editores y las reenvía al actor de la canción; si esa canción todavía no tiene actor, lo crea. Solo enruta: no aplica cambios ni espera respuestas.</td><td><code>songs: id → Addr&lt;Canción&gt;</code> y la dirección de la auditoría.</td></tr>
+<tr><td><strong>Canción</strong> (uno por canción)</td><td>Único dueño del estado de su canción. Aplica, consulta y deshace cambios de a uno, en el orden en que llegan a su mailbox; responde al editor y le manda a la auditoría cada cambio confirmado.</td><td><code>id</code>, <code>tracks</code>, <code>metadata</code>, <code>version</code>, <code>history</code> (pila de cambios aplicados, para deshacer) y la dirección de la auditoría.</td></tr>
 <tr><td><strong>Auditoría</strong> (uno, o un pool)</td><td>Registra una copia de cada cambio confirmado. Nadie espera su respuesta: si se atrasa, solo se le acumulan mensajes en el mailbox.</td><td>El registro de cambios.</td></tr>
 <tr><td><strong>Editor</strong> (uno por usuario conectado)</td><td>Manda operaciones y recibe la confirmación o el rechazo.</td><td>Sus operaciones pendientes, por <code>op_id</code>.</td></tr>
 </table></div>
 <div class="tablewrap"><table>
 <tr><th>Mensaje</th><th>Campos</th><th>De → a</th></tr>
-<tr><td><code>AplicarCambio</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>datos</code>, <code>editor</code> (la dirección para responder)</td><td>Editor → Coordinador → Canción</td></tr>
-<tr><td><code>ConsultarVersión</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
-<tr><td><code>DeshacerÚltimoCambio</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
-<tr><td><code>Confirmación</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
-<tr><td><code>Rechazo</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>motivo</code></td><td>Canción → Editor</td></tr>
-<tr><td><code>Versión</code></td><td><code>op_id</code>, <code>cancion_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
-<tr><td><code>CambioConfirmado</code></td><td><code>cancion_id</code>, <code>op_id</code>, <code>version</code>, <code>datos</code></td><td>Canción → Auditoría</td></tr>
+<tr><td><code>AplicarCambio</code></td><td><code>op_id</code>, <code>song_id</code>, <code>data</code>, <code>editor</code> (la dirección para responder)</td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>ConsultarVersión</code></td><td><code>op_id</code>, <code>song_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>DeshacerÚltimoCambio</code></td><td><code>op_id</code>, <code>song_id</code>, <code>editor</code></td><td>Editor → Coordinador → Canción</td></tr>
+<tr><td><code>Confirmación</code></td><td><code>op_id</code>, <code>song_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>Rechazo</code></td><td><code>op_id</code>, <code>song_id</code>, <code>reason</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>Versión</code></td><td><code>op_id</code>, <code>song_id</code>, <code>version</code></td><td>Canción → Editor</td></tr>
+<tr><td><code>CambioConfirmado</code></td><td><code>song_id</code>, <code>op_id</code>, <code>version</code>, <code>data</code></td><td>Canción → Auditoría</td></tr>
 </table></div>
 ${DG.cancionesActores}
 <p>Dos editores cambian la misma canción casi a la vez:</p>
@@ -1230,41 +1230,41 @@ ${DG.cancionesSeq}
 <p><strong>Por qué hace falta el coordinador:</strong></p>
 <ul>
 <li>No está para sincronizar: el mailbox de cada canción ya hace que sus cambios vayan de a uno y en orden, y dos canciones distintas no tienen nada que sincronizar entre sí.</li>
-<li><strong>Encontrar el actor.</strong> La operación trae un <code>cancion_id</code>, no una dirección. Para mandarle un mensaje a un actor hace falta su <code>Addr</code>, así que alguien tiene que tener el mapa <code>id → Addr&lt;Canción&gt;</code>.</li>
+<li><strong>Encontrar el actor.</strong> La operación trae un <code>song_id</code>, no una dirección. Para mandarle un mensaje a un actor hace falta su <code>Addr</code>, así que alguien tiene que tener el mapa <code>id → Addr&lt;Canción&gt;</code>.</li>
 <li><strong>Crearlo una sola vez.</strong> Las canciones aparecen mientras el sistema corre. Si dos editores abrieran la misma canción a la vez y cada uno creara su actor, quedarían dos actores con dos copias del estado: los cambios ya no irían de a uno y las versiones divergirían. Evitarlo sin coordinador obliga a compartir el mapa protegido con un Mutex, que es la memoria mutable compartida que prohíbe el enunciado. El coordinador tiene el mapa como estado privado y procesa un mensaje por vez, así que "¿tiene actor? si no, lo creo" no se puede intercalar.</li>
 <li><strong>Sin coordinador</strong> solo se puede si las canciones son fijas y se conocen al arrancar: se crean todos los actores al principio y cada editor recibe el mapa, que como no cambia se puede compartir.</li>
 <li><strong>No es un cuello de botella:</strong> serializa el ruteo, no el procesamiento. Por cada mensaje solo busca en el mapa y hace <code>do_send</code>, sin esperar a la canción. Si hiciera falta, el editor puede pedirle la dirección una vez y después hablarle directo a la canción (con el riesgo de que quede vieja si ese actor se detiene o se reinicia), o se reparten las canciones entre varios coordinadores por <code>hash(id) % N</code>.</li>
 </ul>
 ${sub('4.2 El actor Canción')}
 <span class="rust">actor Canción
-  estado (privado):
-    id, pistas, metadatos
-    version: entero = 0
-    historial: pila de (op_id, estado previo)      // para deshacer
-    auditoria: Addr&lt;Auditoría&gt;
+  state (private):
+    id, tracks, metadata
+    version: integer = 0
+    history: stack of (op_id, previous state)      // for undo
+    audit: Addr&lt;Auditoría&gt;
 
-  al recibir AplicarCambio { op_id, datos, editor }:
-    si datos no se puede aplicar al estado actual:
-      editor.enviar(Rechazo { op_id, id, motivo })
-      terminar
-    historial.apilar((op_id, (pistas, metadatos)))
-    aplicar datos sobre pistas y metadatos
+  on AplicarCambio { op_id, data, editor }:
+    if data can't be applied to the current state:
+      editor.send(Rechazo { op_id, id, reason })
+      return
+    history.push((op_id, (tracks, metadata)))
+    apply data to tracks and metadata
     version := version + 1
-    editor.enviar(Confirmación { op_id, id, version })
-    auditoria.enviar(CambioConfirmado { id, op_id, version, datos })   // sin esperar
+    editor.send(Confirmación { op_id, id, version })
+    audit.send(CambioConfirmado { id, op_id, version, data })      // no waiting
 
-  al recibir ConsultarVersión { op_id, editor }:
-    editor.enviar(Versión { op_id, id, version })
+  on ConsultarVersión { op_id, editor }:
+    editor.send(Versión { op_id, id, version })
 
-  al recibir DeshacerÚltimoCambio { op_id, editor }:
-    si historial está vacío:
-      editor.enviar(Rechazo { op_id, id, motivo: "no hay cambios para deshacer" })
-      terminar
-    (deshecha, previo) := historial.desapilar()
-    (pistas, metadatos) := previo
-    version := version + 1                         // deshacer también es un cambio
-    editor.enviar(Confirmación { op_id, id, version })
-    auditoria.enviar(CambioConfirmado { id, op_id, version, datos: Deshace(deshecha) })</span>
+  on DeshacerÚltimoCambio { op_id, editor }:
+    if history is empty:
+      editor.send(Rechazo { op_id, id, reason: "nothing to undo" })
+      return
+    (undone, previous) := history.pop()
+    (tracks, metadata) := previous
+    version := version + 1                         // undoing is a change too
+    editor.send(Confirmación { op_id, id, version })
+    audit.send(CambioConfirmado { id, op_id, version, data: Deshace(undone) })</span>
 <ul>
 <li>Deshacer <strong>sube</strong> la versión en lugar de bajarla: si bajara, dos estados distintos tendrían el mismo número, y un editor que había consultado esa versión no se enteraría del cambio.</li>
 <li>Guardar el estado previo es lo más simple; si las canciones son grandes, se guarda el cambio inverso.</li>
@@ -2064,7 +2064,7 @@ const GUIDE = {
 <li><strong>Problemas de concurrencia:</strong> sobreventa (race condition sobre el mismo recurso), recursos trabados por usuarios que abandonan o servidores que caen, deadlock por locks tomados en distinto orden, y cobros sin reserva (o reservas sin cobro) cuando intervienen varios servicios.</li>
 <li><strong>Reserva temporal:</strong> una transacción corta con lock exclusivo (2PL estricto) que pasa el recurso a RESERVADO, con dueño y vencimiento, y suelta el lock enseguida. Nunca dejar un lock tomado mientras se espera a una persona, y tomar los locks siempre en el mismo orden.</li>
 <li><strong>Confirmación:</strong> commit en dos fases entre el inventario y los pagos (o una actualización condicional, si hay un solo servicio). El pago, idempotente.</li>
-<li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, con la condición opuesta a la de la confirmación (<code>vence &lt;= ahora</code> contra <code>vence &gt; ahora</code>): entre el pago y el vencimiento gana uno solo. Con 2PC, una reserva que ya votó YES no vence.</li>
+<li><strong>Vencimientos:</strong> el worker libera lo vencido con una actualización condicional, con la condición opuesta a la de la confirmación (<code>expires &lt;= now</code> contra <code>expires &gt; now</code>): entre el pago y el vencimiento gana uno solo. Con 2PC, una reserva que ya votó YES no vence.</li>
 <li><strong>Diagrama</strong> de mensajes entre las entidades y una <strong>tabla de casos</strong>: éxito, dos usuarios por el mismo recurso, pago rechazado, timeout, caída de un servidor.</li>
 </ol>
 <p>El tema que sigue resuelve uno completo, paso a paso: la compra de pasajes de avión. El siguiente hace lo mismo con el segundo tipo de ejercicio 5 más frecuente, modelar con una red de Petri: la estación de carga.</p>
