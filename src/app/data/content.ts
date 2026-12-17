@@ -532,7 +532,7 @@ else
   q4: consume(d)</span></td></tr>
 </table></div>
 <p>El semáforo cuenta <strong>cuánto espacio disponible tengo</strong> para colocar elementos; <code>notEmpty</code> cuenta los elementos disponibles para consumir. <strong>No es necesario que productor y consumidor sean el mismo hilo.</strong></p>
-<p>Este código asume <strong>un solo productor y un solo consumidor</strong>. Con un buffer circular, el productor solo escribe en el índice <code>in</code> y el consumidor solo lee de <code>out</code>, y los semáforos garantizan que nunca apunten al mismo lugar: no hace falta nada más.</p>
+<p>Este código asume <strong>un solo productor y un solo consumidor</strong>. Con un buffer circular, el productor solo escribe en el índice <code>in</code> y el consumidor solo lee de <code>out</code>. Los dos índices coinciden cuando el buffer está vacío o lleno, pero justo ahí un semáforo frena a uno de los dos: nunca usan el mismo lugar a la vez, y no hace falta nada más.</p>
 <p><strong>Varios productores o consumidores</strong>: dos productores pueden pasar <code>wait(notFull)</code> a la vez, leer el mismo <code>in</code> y escribir en el mismo lugar, y se pierde un ítem. Para cumplir el requisito 3 (al buffer se accede de a uno) se agrega un <code>mutex</code>, un semáforo inicializado en 1, alrededor de <code>append</code> y <code>take</code>. Es la versión que muestra la simulación, con dos productores y dos consumidores:</p>
 <div class="tablewrap"><table>
 <tr><th>Productor</th><th>Consumidor</th></tr>
@@ -575,20 +575,20 @@ while !*started {
     started = cvar.wait(started).unwrap();
 }</span>
 <span class="warn">SIEMPRE <code>while</code>, nunca <code>if</code>: existen los <strong>spurious wakeups</strong> (despertares espurios) y además otro hilo pudo colarse y falsificar la condición entre el notify y tu re-adquisición del lock. La condición se re-chequea con el lock en mano.</span>
-<p>Una condition variable <strong>no guarda ningún valor</strong>, tiene asociada una <strong>cola FIFO</strong> y consta de tres operaciones atómicas: <code>waitC(cond)</code>, <code>signalC(cond)</code> y <code>emptyC(cond)</code>. Su nombre representa la condición que se quiere: <code>waitC(not True)</code> se lee "wait for not true to be true".</p>
+<p>Una condition variable <strong>no guarda ningún valor</strong>, tiene asociada una <strong>cola FIFO</strong> y consta de tres operaciones atómicas: <code>waitC(cond)</code>, <code>signalC(cond)</code> y <code>emptyC(cond)</code>. Su nombre representa la condición que se quiere: <code>waitC(not True)</code> se lee "wait for not true to be true". La cola FIFO es parte de esta definición: la <code>Condvar</code> de Rust no promete a cuál de los que esperan despierta <code>notify_one()</code>.</p>
 <p>Mutex + condvars + la disciplina de "toda la espera y el aviso pasan por el lock" = un <strong>monitor</strong>.</p>`,
       },
       {
         title: 'Monitores',
         html: `
-<p>Son mecanismos de sincronización que <strong>combinan exclusión mutua con condiciones de espera/notificación</strong> (wait/notify). Son como semáforos <em>sin</em> busy-wait, que usan condition variables para notificar recursos: una estructura que combina exclusión mutua y sincronización de condiciones <strong>en uno</strong>.</p>
+<p>Son mecanismos de sincronización que <strong>combinan exclusión mutua con condiciones de espera/notificación</strong> (wait/notify). Igual que los semáforos, bloquean al que espera, <em>sin</em> busy-wait. La diferencia es que la exclusión mutua es automática y la espera se hace con condition variables: las dos cosas vienen <strong>en una sola estructura</strong>.</p>
 <p>Un monitor:</p>
 <ul>
 <li>Permite <strong>exclusión mutua</strong> entre hilos: si se llaman múltiples operaciones de un monitor, la implementación asegura que se corren en exclusión mutua.</li>
 <li>Permite que un hilo <strong>espere (block)</strong> hasta que una condición sea verdadera.</li>
 <li>Tiene un mecanismo para <strong>señalar</strong> a otros hilos cuando su condición se cumple.</li>
 </ul>
-<p>Todo este manejo se hace de manera <strong>interna</strong>, para evitar errores comunes (como olvidarse de hacer signal en un semáforo). Sus componentes:</p>
+<p>Todo este manejo se hace de manera <strong>interna</strong>, para evitar errores comunes (como olvidarse del <code>signal</code> que libera una sección crítica hecha con un semáforo). Sus componentes:</p>
 <ul>
 <li>Un nombre identificador.</li>
 <li><strong>Variables internas</strong>, accesibles solo dentro del monitor (protegen el estado compartido).</li>
@@ -684,6 +684,7 @@ if wait_result.is_leader() {
 <li><strong>Semáforo del barbero</strong> para avisar que está listo para atender o que está ocupado: el cliente espera al barbero; el barbero libera el recurso cuando está listo para atender a un cliente.</li>
 <li><strong>Semáforo del barbero</strong> para avisarle al cliente que terminó de cortarle el pelo: el cliente espera mientras que le corta el pelo; el barbero libera el recurso cuando terminó el corte.</li>
 </ol>
+<p>Con esos tres semáforos solos, la sala no tiene límite. Para las <strong>K sillas</strong> hace falta además un contador de clientes esperando, protegido por un mutex: el que llega y ya encuentra K se va sin cortarse el pelo.</p>
 <p><strong>Fumadores, resuelto con monitores.</strong> Un agente pone 2 de 3 ingredientes en la mesa; debe fumar el que tiene el tercero. El problema: si cada elemento de la mesa fuera un semáforo, cuando el agente los pone en la mesa se mandan la señal de que están habilitados y, según el orden de ejecución, <strong>podemos llegar a un deadlock</strong> (si el fumador de papel agarra el tabaco y otro se le adelanta con los fósforos).</p>
 <p>La solución es poner un <strong>"adaptador"/agente en el medio</strong>: 1 agente, 3 fumadores y <strong>1 monitor "mesa"</strong> que protege el acceso y contiene una condvar por fumador. Cada fumador espera en su condvar hasta que estén todas las cosas que necesita; si no están todas, vuelve a dormir <strong>soltando el lock</strong>. El agente pone elementos y despierta a todos (<code>notify_all</code>).</p>
 <p><strong>El problema del banquero.</strong> Un viejo banquero invierte su plata mediante amigos en diversos fondos de inversión: al inicio de cada semana les envía dinero, y espera al final de la semana el resultado de esas inversiones. Las inversiones pueden dar entre −50% y +50%.</p>

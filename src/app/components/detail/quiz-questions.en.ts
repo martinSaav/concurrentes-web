@@ -745,13 +745,13 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Sincronización',
     q: 'What is the big advantage of a monitor over semaphores?',
     options: [
-      "It encapsulates state and synchronization: mutual exclusion is automatic and you can't forget a stray signal somewhere in the code.",
+      "It encapsulates state and synchronization: mutual exclusion is automatic, so you can't forget to release it.",
       "It's faster in every case.",
       'It allows several processes inside at once.',
       "It doesn't need condition variables.",
     ],
     correct: 0,
-    explain: 'With semaphores, one wait or signal too many or too few anywhere in the program breaks everything. With a monitor, that logic lives in a single place.',
+    explain: 'With semaphores, one wait or signal too many or too few anywhere in the program breaks everything. With a monitor, that logic lives in a single place. What is still manual is signalC: if it is missing, whoever waits on that condition stays blocked.',
   },
 
   /* ---------- Petri ---------- */

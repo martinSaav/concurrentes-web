@@ -83,7 +83,7 @@ else
   q4: consume(d)</span></td></tr>
 </table></div>
 <p>The semaphore counts <strong>how much free space there is</strong> to place items; <code>notEmpty</code> counts the items available to consume. <strong>Producer and consumer don't need to be the same thread.</strong></p>
-<p>This code assumes <strong>a single producer and a single consumer</strong>. With a circular buffer, the producer only writes at index <code>in</code> and the consumer only reads at <code>out</code>, and the semaphores guarantee they never point at the same slot: nothing else is needed.</p>
+<p>This code assumes <strong>a single producer and a single consumer</strong>. With a circular buffer, the producer only writes at index <code>in</code> and the consumer only reads at <code>out</code>. The two indexes coincide when the buffer is empty or full, but that is exactly when a semaphore stops one of them: they never use the same slot at once, and nothing else is needed.</p>
 <p><strong>Several producers or consumers</strong>: two producers can get past <code>wait(notFull)</code> at the same time, read the same <code>in</code> and write to the same slot, and an item is lost. To meet requirement 3 (the buffer is accessed one at a time) you add a <code>mutex</code>, a semaphore initialized to 1, around <code>append</code> and <code>take</code>. This is the version the simulation shows, with two producers and two consumers:</p>
 <div class="tablewrap"><table>
 <tr><th>Producer</th><th>Consumer</th></tr>
@@ -126,20 +126,20 @@ while !*started {
     started = cvar.wait(started).unwrap();
 }</span>
 <span class="warn">ALWAYS <code>while</code>, never <code>if</code>: <strong>spurious wakeups</strong> exist, and another thread may have sneaked in and falsified the condition between the notify and your re-acquiring the lock. The condition is re-checked with the lock held.</span>
-<p>A condition variable <strong>stores no value</strong>; it has an associated <strong>FIFO queue</strong> and three atomic operations: <code>waitC(cond)</code>, <code>signalC(cond)</code> and <code>emptyC(cond)</code>. Its name represents the condition you want: <code>waitC(not True)</code> reads "wait for not true to be true".</p>
+<p>A condition variable <strong>stores no value</strong>; it has an associated <strong>FIFO queue</strong> and three atomic operations: <code>waitC(cond)</code>, <code>signalC(cond)</code> and <code>emptyC(cond)</code>. Its name represents the condition you want: <code>waitC(not True)</code> reads "wait for not true to be true". The FIFO queue is part of this definition: Rust's <code>Condvar</code> doesn't promise which of the waiting threads <code>notify_one()</code> wakes.</p>
 <p>Mutex + condvars + the discipline that "all waiting and notifying goes through the lock" = a <strong>monitor</strong>.</p>`,
     },
     {
       title: 'Monitors',
       html: `
-<p>Synchronization mechanisms that <strong>combine mutual exclusion with wait/notify conditions</strong>. They are like semaphores <em>without</em> busy-waiting that use condition variables to signal resources: a structure that combines mutual exclusion and condition synchronization <strong>in one</strong>.</p>
+<p>Synchronization mechanisms that <strong>combine mutual exclusion with wait/notify conditions</strong>. Like semaphores, they block whoever waits, <em>without</em> busy-waiting. The difference is that mutual exclusion is automatic and waiting is done with condition variables: both come <strong>in a single structure</strong>.</p>
 <p>A monitor:</p>
 <ul>
 <li>Provides <strong>mutual exclusion</strong> between threads: if several monitor operations are called, the implementation ensures they run under mutual exclusion.</li>
 <li>Lets a thread <strong>wait (block)</strong> until a condition becomes true.</li>
 <li>Has a mechanism to <strong>signal</strong> other threads when their condition holds.</li>
 </ul>
-<p>All of this is handled <strong>internally</strong>, to avoid common mistakes (like forgetting to signal a semaphore). Its components:</p>
+<p>All of this is handled <strong>internally</strong>, to avoid common mistakes (like forgetting the <code>signal</code> that releases a critical section built with a semaphore). Its components:</p>
 <ul>
 <li>An identifying name.</li>
 <li><strong>Internal variables</strong>, accessible only inside the monitor (they protect the shared state).</li>
@@ -235,6 +235,7 @@ if wait_result.is_leader() {
 <li><strong>Barber semaphore</strong> to say he's ready to serve or busy: the customer waits for the barber; the barber releases the resource when he's ready to serve a customer.</li>
 <li><strong>Barber semaphore</strong> to tell the customer the haircut is done: the customer waits while getting the haircut; the barber releases the resource when the cut is finished.</li>
 </ol>
+<p>With those three semaphores alone, the room has no limit. The <strong>K chairs</strong> also take a counter of waiting customers, protected by a mutex: whoever arrives and finds K already waiting leaves without a haircut.</p>
 <p><strong>Smokers, solved with monitors.</strong> An agent puts 2 of 3 ingredients on the table; the smoker who has the third one must smoke. The problem: if each item on the table were a semaphore, when the agent puts them down they signal that they're available and, depending on the execution order, <strong>we can reach a deadlock</strong> (if the paper smoker grabs the tobacco and someone else gets ahead with the matches).</p>
 <p>The solution is to put an <strong>"adapter"/agent in the middle</strong>: 1 agent, 3 smokers and <strong>1 "table" monitor</strong> that protects access and holds one condvar per smoker. Each smoker waits on its condvar until everything it needs is there; if not, it goes back to sleep <strong>releasing the lock</strong>. The agent puts items down and wakes everyone (<code>notify_all</code>).</p>
 <p><strong>The banker's problem.</strong> An old banker invests his money through friends in various investment funds: at the start of each week he sends them money, and waits for the outcome at the end of the week. Investments can return between −50% and +50%.</p>

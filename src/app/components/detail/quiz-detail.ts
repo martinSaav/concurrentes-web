@@ -751,13 +751,13 @@ const QUESTIONS: Question[] = [
     sec: 'Sincronización',
     q: '¿Cuál es la gran ventaja de un monitor frente a los semáforos?',
     options: [
-      'Encapsula el estado y la sincronización: la exclusión mutua es automática y no podés olvidarte un signal suelto en el código.',
+      'Encapsula el estado y la sincronización: la exclusión mutua es automática, así que no podés olvidarte de liberarla.',
       'Que es más rápido en todos los casos.',
       'Que permite varios procesos adentro a la vez.',
       'Que no necesita condition variables.',
     ],
     correct: 0,
-    explain: 'Con semáforos, un wait o signal de más o de menos en cualquier parte del programa rompe todo. Con un monitor, esa lógica vive en un solo lugar.',
+    explain: 'Con semáforos, un wait o signal de más o de menos en cualquier parte del programa rompe todo. Con un monitor, esa lógica vive en un solo lugar. Lo que sigue siendo manual es el signalC: si falta, los que esperan esa condición quedan bloqueados.',
   },
 
   /* ---------- Petri ---------- */
