@@ -364,7 +364,7 @@ ${sub('¿Por qué no una única cola de tareas?')}
   arbiter: part(
     `<p>En Actix, un <strong>Arbiter</strong> es <strong>un thread del sistema operativo con su propio event loop</strong> (un executor de futures). Los actores no tienen un thread cada uno: <strong>viven dentro de un Arbiter</strong>, que ejecuta sus handlers y sus tareas asincrónicas (futures, timers, entrega de mensajes).</p>
 <ul>
-<li>Al arrancar el sistema se crea el <strong>System Arbiter</strong>; un <code>.start()</code> común pone al actor ahí.</li>
+<li>Al arrancar el sistema se crea el <strong>System Arbiter</strong>; un <code>.start()</code> común pone al actor en el Arbiter desde el que se lo llama (en el <code>main</code>, el System Arbiter).</li>
 <li><code>Arbiter::new()</code> crea otro thread con su event loop, para repartir actores entre núcleos.</li>
 <li><code>SyncArbiter::start(n, …)</code> crea un pool de n threads para actores sincrónicos, pensados para trabajo bloqueante o de CPU.</li>
 </ul>

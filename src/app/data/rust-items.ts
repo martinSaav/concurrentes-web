@@ -444,8 +444,8 @@ export const RUST_ITEMS = {
   sender: {
     path: 'std::sync::mpsc::Sender<T>',
     kind: 'struct',
-    es: 'El extremo de envío de un canal. Se clona para tener varios productores; cuando se dropean todos, el canal se cierra y <code>recv()</code> devuelve <code>Err</code>.',
-    en: 'The sending end of a channel. Clone it to have several producers; once all of them are dropped, the channel closes and <code>recv()</code> returns <code>Err</code>.',
+    es: 'El extremo de envío de un canal. Se clona para tener varios productores; cuando se dropean todos, el canal se cierra y <code>recv()</code>, después de entregar lo que quedaba, devuelve <code>Err</code>.',
+    en: 'The sending end of a channel. Clone it to have several producers; once all of them are dropped, the channel closes and <code>recv()</code>, after delivering what was left, returns <code>Err</code>.',
     url: STD + 'sync/mpsc/struct.Sender.html',
   },
   receiver: {

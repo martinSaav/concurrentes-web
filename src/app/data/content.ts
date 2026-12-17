@@ -812,10 +812,10 @@ let received = rx.recv().unwrap();</span>
 <li>Son <strong>tipados</strong> (transmiten valores de un tipo específico).</li>
 <li>Seguros para múltiples productores pero <strong>un solo receptor</strong>: se puede clonar el extremo de transmisión (<code>tx</code>), pero <strong>no</strong> el de recepción.</li>
 <li>El mensaje <strong>transfiere ownership</strong>: después del <code>send(dato)</code>, el productor ya no puede tocarlo, y eso evita problemas de acceso a la misma región de memoria. El borrow checker convierte "no compartas memoria" en regla compilada.</li>
-<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin: cerrar el canal es el "join" natural).</li>
+<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> recién cuando <strong>todos</strong> los senders se droppearon <strong>y la cola quedó vacía</strong>: lo que ya se había enviado se recibe igual. Así se detecta el fin: cerrar el canal es el "join" natural.</li>
 <li>Variante acotada: <code>sync_channel(N)</code>: si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
 </ul>
-<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
+<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir. Así como está puede haber <strong>deadlock</strong>: si los 5 reciben a la vez de su primer canal, cada uno se queda esperando el segundo para siempre. Se arregla como con los semáforos: que uno los pida en el orden inverso, o que se sienten como mucho 4 a la vez.</span>`,
       },
       {
         title: 'Remote Procedure Calls (RPC)',
@@ -869,7 +869,7 @@ let received = rx.recv().unwrap();</span>
 <p><strong>Actix</strong> usa <strong>Tokio</strong> (runtime asincrónico) y futures. Cada actor se ejecuta en un contexto de ejecución <code>Context&lt;A&gt;</code> que gestiona su casilla de mensajes, ejecuta su lógica y puede detenerse o reiniciarse.</p>
 <p><strong>¿Qué es un Arbiter?</strong> Es <strong>un thread del sistema operativo con su propio event loop</strong> (un executor de futures). Los actores no tienen un hilo cada uno: viven <strong>dentro de un Arbiter</strong>, que aloja uno o más actores y administra sus tareas asincrónicas: futures, timers y el envío de mensajes entre actores.</p>
 <ul>
-<li>Al arrancar el sistema (<code>System::new()</code> o <code>#[actix::main]</code>) se crea el <strong>System Arbiter</strong>, el principal. Un <code>.start()</code> común pone al actor ahí.</li>
+<li>Al arrancar el sistema (<code>System::new()</code> o <code>#[actix::main]</code>) se crea el <strong>System Arbiter</strong>, el principal. Un <code>.start()</code> común pone al actor en el Arbiter desde el que se lo llama (en el <code>main</code>, el System Arbiter).</li>
 <li><code>Arbiter::new()</code> crea <strong>otro thread</strong> con su propio event loop. Con <code>Actor::start_in_arbiter(&amp;arbiter.handle(), …)</code> se arranca un actor en ese hilo.</li>
 <li><code>SyncArbiter::start(n, || MiActor)</code> arma un <strong>pool de n threads</strong> para actores <strong>sincrónicos</strong> (con <code>SyncContext</code>), pensados para trabajo bloqueante o de CPU.</li>
 </ul>
@@ -924,7 +924,7 @@ let received = rx.recv().unwrap();</span>
 <tr><td>Cambio de contexto</td><td>Muy eficiente: no involucra al sistema operativo</td><td>Costoso: cambio de stack, registros, etc.</td></tr>
 <tr><td>Escalabilidad</td><td>Excelente: puede manejar <strong>miles/millones</strong> de tareas</td><td>Limitada: decenas/miles de threads</td></tr>
 <tr><td>Bloqueo de recursos</td><td>Evita bloqueos si se usa correctamente</td><td>Bloqueo común (mutex, semáforos, etc.)</td></tr>
-<tr><td>Consumo de CPU inactivo</td><td>Muy bajo (espera sin bloquear)</td><td>Puede desperdiciar CPU si hay threads bloqueados</td></tr>
+<tr><td>Consumo de CPU inactivo</td><td>Muy bajo (espera sin bloquear)</td><td>También muy bajo: un thread bloqueado no usa CPU. Lo que cuesta es su stack y el cambio de contexto al despertarlo</td></tr>
 </table></div>
 <p><strong>Ventajas y desventajas de cada modelo:</strong></p>
 <div class="tablewrap"><table>
@@ -981,7 +981,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li>La expresión <code>await</code> toma ownership del future, le hace poll: si da <code>Ready</code>, el valor se desenvuelve y la ejecución <strong>continúa</strong>; si da <code>Pending</code>, propaga Pending a quien la invocó.</li>
 <li>El future <strong>almacena el punto donde retomar</strong>: el siguiente poll continúa desde ese await, no desde el principio. Por eso las variables locales viven adentro del future, no en el stack.</li>
 </ul>
-<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones <code>async</code>. Tiene sentido: son justamente los puntos donde la función necesita poder pausarse y ceder, algo que una función sincrónica común no sabe hacer.</span>`,
+<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones o bloques <code>async</code>. Tiene sentido: son justamente los puntos donde ese código necesita poder pausarse y ceder, algo que una función sincrónica común no sabe hacer.</span>`,
       },
       {
         title: 'Executors: block_on, spawn y el pool',
@@ -1001,7 +1001,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p>El talón de Aquiles del modelo cooperativo: como el cambio de tarea <strong>solo ocurre en un <code>await</code></strong>, una función que hace un <strong>cómputo largo sin awaits</strong> no le da lugar a ninguna otra tarea. El executor queda preso.</p>
 <p>Las dos herramientas para eso:</p>
 <ul>
-<li><strong><code>task::yield_now().await</code></strong>: favorece el paralelismo cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para intercalar un loop pesado.</li>
+<li><strong><code>task::yield_now().await</code></strong>: favorece la concurrencia cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para intercalar un loop pesado.</li>
 <li><strong><code>task::spawn_blocking(closure)</code></strong>: manda el trabajo bloqueante o pesado a <strong>otro thread del SO</strong> dedicado, para no congelar el executor.</li>
 </ul>
 <span class="warn">Regla mental de la cátedra (el meme de Drake): async <strong>SÍ</strong> para consultar servicios externos, leer archivos, servir requests HTTP. Async <strong>NO</strong> para calcular un factorial, multiplicar matrices, los filósofos o estado compartido con locks: eso es CPU y va con threads/rayon.</span>`,

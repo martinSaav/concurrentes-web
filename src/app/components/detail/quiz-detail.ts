@@ -1117,7 +1117,7 @@ const QUESTIONS: Question[] = [
   },
   {
     sec: 'Mensajes',
-    q: 'En los filósofos resueltos con canales, cada tenedor es un canal con un valor true. ¿Qué importancia tiene ese valor?',
+    q: 'En los filósofos con canales, cada tenedor es un canal con un valor true. ¿Qué importancia tiene ese valor?',
     options: [
       'Ninguna: es un dato "dummy". Lo que sincroniza es el acto de recibir (tomar el tenedor) y enviar (devolverlo).',
       'Indica si el tenedor está limpio.',
@@ -1125,7 +1125,7 @@ const QUESTIONS: Question[] = [
       'Si es false, el filósofo no puede comer.',
     ],
     correct: 0,
-    explain: 'Un canal con un elemento funciona como un semáforo binario: recv() es el wait y send() es el signal.',
+    explain: 'Un canal con un elemento funciona como un semáforo binario: recv() es el wait y send() es el signal. Por eso también hereda el deadlock: si los cinco toman primero el tenedor del mismo lado, se traban.',
   },
 
   /* ---------- Async ---------- */

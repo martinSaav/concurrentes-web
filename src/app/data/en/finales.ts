@@ -360,7 +360,7 @@ ${sub('Why not a single task queue?')}
   arbiter: part(
     `<p>In Actix, an <strong>Arbiter</strong> is <strong>an operating-system thread with its own event loop</strong> (a futures executor). Actors don't get a thread each: they <strong>live inside an Arbiter</strong>, which runs their handlers and their asynchronous tasks (futures, timers, message delivery).</p>
 <ul>
-<li>When the system starts, the <strong>System Arbiter</strong> is created; a plain <code>.start()</code> puts the actor there.</li>
+<li>When the system starts, the <strong>System Arbiter</strong> is created; a plain <code>.start()</code> puts the actor in the Arbiter it is called from (in <code>main</code>, the System Arbiter).</li>
 <li><code>Arbiter::new()</code> creates another thread with its own event loop, to spread actors across cores.</li>
 <li><code>SyncArbiter::start(n, …)</code> creates a pool of n threads for synchronous actors, meant for blocking or CPU-bound work.</li>
 </ul>

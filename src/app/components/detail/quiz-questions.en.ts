@@ -1111,7 +1111,7 @@ export const QUESTIONS_EN: Question[] = [
   },
   {
     sec: 'Mensajes',
-    q: 'In the philosophers solved with channels, each fork is a channel holding a true value. What does that value matter?',
+    q: 'In the philosophers with channels, each fork is a channel holding a true value. What does that value matter?',
     options: [
       'Not at all: it\'s "dummy" data. What synchronizes is the act of receiving (taking the fork) and sending (returning it).',
       "It says whether the fork is clean.",
@@ -1119,7 +1119,7 @@ export const QUESTIONS_EN: Question[] = [
       "If it's false, the philosopher can't eat.",
     ],
     correct: 0,
-    explain: 'A channel with one element works like a binary semaphore: recv() is the wait and send() is the signal.',
+    explain: 'A channel with one element works like a binary semaphore: recv() is the wait and send() is the signal. So it inherits the deadlock too: if all five take the fork on the same side first, they get stuck.',
   },
 
   /* ---------- Async ---------- */

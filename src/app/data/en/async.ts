@@ -22,7 +22,7 @@ export const ASYNC: Section = {
 <tr><td>Context switch</td><td>Very efficient: doesn't involve the operating system</td><td>Expensive: switching stack, registers, etc.</td></tr>
 <tr><td>Scalability</td><td>Excellent: can handle <strong>thousands/millions</strong> of tasks</td><td>Limited: tens/thousands of threads</td></tr>
 <tr><td>Resource blocking</td><td>Avoids blocking when used correctly</td><td>Blocking is common (mutexes, semaphores, etc.)</td></tr>
-<tr><td>Idle CPU use</td><td>Very low (waits without blocking)</td><td>Can waste CPU when threads are blocked</td></tr>
+<tr><td>Idle CPU use</td><td>Very low (waits without blocking)</td><td>Very low too: a blocked thread uses no CPU. What it costs is its stack and the context switch to wake it up</td></tr>
 </table></div>
 <p><strong>Pros and cons of each model:</strong></p>
 <div class="tablewrap"><table>
@@ -79,7 +79,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li>The <code>await</code> expression takes ownership of the future and polls it: if it's <code>Ready</code>, the value is unwrapped and execution <strong>continues</strong>; if it's <code>Pending</code>, it propagates Pending to its caller.</li>
 <li>The future <strong>stores the point to resume from</strong>: the next poll continues from that await, not from the start. That's why local variables live inside the future, not on the stack.</li>
 </ul>
-<span class="warn"><code>await</code> expressions can only be used inside <code>async</code> functions. It makes sense: they are exactly the points where the function needs to be able to pause and yield, something a plain synchronous function can't do.</span>`,
+<span class="warn"><code>await</code> expressions can only be used inside <code>async</code> functions or blocks. It makes sense: they are exactly the points where that code needs to be able to pause and yield, something a plain synchronous function can't do.</span>`,
     },
     {
       title: 'Executors: block_on, spawn and the pool',
