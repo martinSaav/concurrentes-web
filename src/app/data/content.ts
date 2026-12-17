@@ -205,7 +205,7 @@ let result = handle.join().unwrap(); // waits and gets the value back</span>
 <li>Que se pueda desarrollar <strong>recursivamente</strong>.</li>
 <li>Que cada subtarea sea <strong>independiente / aislada</strong>: tiene todos los datos que necesita antes de iniciar, no precisa datos nuevos ni de otras tareas ni de nadie.</li>
 </ul>
-<p><strong>La gran ventaja</strong>: no requiere sincronización y es <strong>determinístico</strong>. No hay race conditions porque las tareas no compiten por recursos; los threads están aislados y el programa produce el mismo resultado independientemente de la velocidad de cada uno.</p>
+<p><strong>La gran ventaja</strong>: las subtareas no necesitan sincronizarse entre sí (el único punto de sincronización es el join) y el resultado es <strong>determinístico</strong>. No hay race conditions porque las tareas no compiten por recursos; los threads están aislados y el programa produce el mismo resultado independientemente de la velocidad de cada uno.</p>
 <p>Ejemplos de la materia: <code>mergesort.rs</code> (cada mitad se ordena en un hilo y el merge es el join) y <code>wordcountpar.rs</code> (cada hilo cuenta un pedazo del archivo y al final se suman los HashMap).</p>
 <p>Performance ideal: <span class="formula">t(secuencial) / N(threads)</span>, o sea un speedup lineal. Puede desviarse si hay una tarea grande y otra chica, más el costo del procesamiento de combinación.</p>
 <p><strong>Desventajas del modelo:</strong></p>
@@ -263,7 +263,7 @@ let s = ['a','b','c','d','e'].par_iter()
         widget: 'simd-detail',
         html: `
 <p>Fork-join tiene un piso de costo: <strong>lanzar incluso una task cuesta</strong> cómputo y accesos a memoria (se pierde localidad), y los cores de la CPU son pocos. Cuando el problema es <strong>un cómputo simple sobre un conjunto enorme de datos</strong> (procesar sonido, imágenes o video, entrenar redes neuronales) y <strong>cada dato es independiente</strong>, hay una herramienta más fina: la vectorización.</p>
-<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
+<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. Una parte se usó para tener más <strong>ALUs que operan sobre los mismos registros de forma concurrente</strong>: es lo que aprovechan los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>). No nacieron ahí (en x86, MMX es de 1997 y SSE de 1999), pero desde entonces sus registros se fueron ensanchando: 128 bits en SSE, 256 en AVX y 512 en AVX-512. En ARM, el equivalente es NEON.</p>
 <ul>
 <li>Cada variable (registro) es un <strong>vector de tamaño fijo</strong>, generalmente de 128 a 512 bits.</li>
 <li>Se divide en <strong>N lanes</strong> (carriles) según el tamaño de los datos. Un registro de 512 bits aloja 16 enteros de 32 bits, o bien 8 flotantes de 64.</li>
@@ -299,7 +299,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li>La performance es óptima cuando la cantidad de threads de un workgroup es <strong>múltiplo de 32</strong>, porque las implementaciones definen operaciones con esa cantidad de lanes ("<em>warp</em>" en CUDA, "<em>SIMD-group</em>" en Metal).</li>
 <li>Cada thread sabe qué dato le toca por sus índices: <code>workgroup_id</code>, <code>local_invocation_id</code> y <code>global_invocation_id = workgroup_id × tamaño + local</code>. Es lo que imprime <code>threadindexing.rs</code>.</li>
 </ul>
-<p><strong>WGSL</strong> (WebGPU Shader Language) es el lenguaje de los kernels en la práctica: parecido a Rust, fuertemente tipado y portable (corre sobre Vulkan, Metal y Direct3D 12). Desde Rust se usa con el crate <strong><code>wgpu</code></strong>.</p>
+<p><strong>WGSL</strong> (WebGPU Shading Language) es el lenguaje de los kernels en la práctica: parecido a Rust, fuertemente tipado y portable (corre sobre Vulkan, Metal y Direct3D 12). Desde Rust se usa con el crate <strong><code>wgpu</code></strong>.</p>
 <span class="rust">@compute @workgroup_size(32) fn computeSomething(
   @builtin(num_workgroups) num_workgroups: vec3&lt;u32&gt;,
   @builtin(global_invocation_id) global_invocation_id: vec3&lt;u32&gt;) {
@@ -307,7 +307,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);   // the top byte (alpha) ends up 0
 }</span>
 <p><strong>El típico programa</strong> (host = CPU, device = GPU):</p>
 <ol>
@@ -358,7 +358,7 @@ let s = ['a','b','c','d','e'].par_iter()
         html: `
 <p>El ejemplo canónico: dos hilos hacen <code>contador += 1</code>. Parece una operación, pero son <strong>tres</strong>: <strong>leer</strong> el valor a un registro, <strong>sumar</strong> 1, <strong>escribir</strong> el resultado. Entre cualquiera de esas el scheduler puede cambiar de hilo.</p>
 <p>Si ambos hilos leen <strong>antes</strong> de que el otro escriba, los dos ven el mismo valor, los dos escriben lo mismo → un incremento se <strong>pierde</strong> (<em>lost update</em>). El resultado depende del entrelazado: <strong>no determinismo</strong>.</p>
-<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido: el borrow checker lo rechaza. Para escribirlo "mal" necesitás <code>unsafe</code>/<code>static mut</code>. La solución idiomática: <code>Mutex</code> o <code>AtomicUsize::fetch_add</code>.</span>`,
+<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido: el borrow checker lo rechaza. Para tener un <strong>data race</strong> necesitás <code>unsafe</code>/<code>static mut</code>. Pero el <strong>lost update</strong> también se puede escribir en Rust seguro: con un atómico, haciendo <code>load</code> y después <code>store</code>, o con un <code>Mutex</code> que se suelta entre la lectura y la escritura. La solución idiomática es que las tres operaciones sean una: <code>AtomicUsize::fetch_add</code>, o un <code>Mutex</code> tomado de principio a fin.</span>`,
       },
       {
         title: 'Sección crítica y propiedades de corrección',

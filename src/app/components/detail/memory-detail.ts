@@ -12,8 +12,9 @@ const ES = {
     <strong>race condition</strong>. Acá hacen falta mutex, semáforos y monitores.`,
   private: `<strong>Privado de cada hilo</strong>: sus <code>registers</code> (contexto de ejecución) y
     su <code>stack</code> (variables locales, dirección de retorno, temporales). Por eso cada
-    hilo puede ejecutar algo distinto, y por eso el <strong>context switch</strong> tiene que
-    guardar y restaurar todo esto.`,
+    hilo puede ejecutar algo distinto. En un <strong>context switch</strong> se guardan y se
+    restauran los registros; el stack se queda en memoria, y alcanza con guardar el registro
+    que apunta a él.`,
 };
 
 const EN: typeof ES = {
@@ -25,8 +26,9 @@ const EN: typeof ES = {
     <strong>race condition</strong>. This is where mutexes, semaphores and monitors are needed.`,
   private: `<strong>Private to each thread</strong>: its <code>registers</code> (execution context) and
     its <code>stack</code> (local variables, return address, temporaries). That's why each
-    thread can run something different, and why a <strong>context switch</strong> has to
-    save and restore all of this.`,
+    thread can run something different. On a <strong>context switch</strong> the registers are
+    saved and restored; the stack stays in memory, and saving the register that points to it
+    is enough.`,
 };
 
 /**

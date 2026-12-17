@@ -36,7 +36,7 @@ export const ESTADO: Section = {
       html: `
 <p>The canonical example: two threads run <code>counter += 1</code>. It looks like one operation, but it is <strong>three</strong>: <strong>read</strong> the value into a register, <strong>add</strong> 1, <strong>write</strong> the result back. The scheduler can switch threads between any of them.</p>
 <p>If both threads read <strong>before</strong> the other one writes, both see the same value and both write the same thing → one increment is <strong>lost</strong> (<em>lost update</em>). The result depends on the interleaving: <strong>non-determinism</strong>.</p>
-<span class="warn">In Rust this code DOESN'T EVEN COMPILE with a shared <code>&amp;mut</code>: the borrow checker rejects it. To write it "wrong" you need <code>unsafe</code>/<code>static mut</code>. The idiomatic fix: <code>Mutex</code> or <code>AtomicUsize::fetch_add</code>.</span>`,
+<span class="warn">In Rust this code DOESN'T EVEN COMPILE with a shared <code>&amp;mut</code>: the borrow checker rejects it. A <strong>data race</strong> takes <code>unsafe</code>/<code>static mut</code>. But the <strong>lost update</strong> can be written in safe Rust too: with an atomic, by doing a <code>load</code> and then a <code>store</code>, or with a <code>Mutex</code> released between the read and the write. The idiomatic fix is to make the three operations one: <code>AtomicUsize::fetch_add</code>, or a <code>Mutex</code> held from start to finish.</span>`,
     },
     {
       title: 'Critical section and correctness properties',
