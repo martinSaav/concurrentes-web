@@ -124,6 +124,10 @@ const ES = {
   answers: (n: number, d: string) =>
     `El coordinador busca la decisión en su log y se la reenvía a P${n}: <strong>${d}</strong>.`,
   partDown: (n: number) => `P${n} se cae: no va a responder al PREPARE.`,
+  partDownReady: (n: number) =>
+    `P${n} se cae después de votar SÍ: al volver va a encontrar <code>prepared</code> en su log, sin la decisión, y va a tener que preguntarla.`,
+  partDownKnows: (n: number, d: string) =>
+    `P${n} se cae, pero su log ya tiene el resultado (<strong>${d}</strong>): al volver no tiene nada que preguntar.`,
   begin: '<strong>Fase 1</strong>: el coordinador escribe <code>begin</code> en su log y manda PREPARE a los 3.',
   timedOut: (who: string) => `Timeout: ${who} no votó. El coordinador lo cuenta como <strong>NO</strong>.`,
   recovered:
@@ -205,6 +209,10 @@ const EN: typeof ES = {
     `P${n} revives with <code>prepared</code> in its log and no decision: it is <strong>UNCERTAIN</strong>, so it asks the coordinator what was decided.`,
   answers: (n, d) => `The coordinator looks up the decision in its log and resends it to P${n}: <strong>${d}</strong>.`,
   partDown: (n) => `P${n} goes down: it won't reply to the PREPARE.`,
+  partDownReady: (n) =>
+    `P${n} goes down after voting YES: when it comes back it will find <code>prepared</code> in its log, without the decision, and will have to ask for it.`,
+  partDownKnows: (n, d) =>
+    `P${n} goes down, but its log already has the outcome (<strong>${d}</strong>): when it comes back it has nothing to ask.`,
   begin: '<strong>Phase 1</strong>: the coordinator writes <code>begin</code> to its log and sends PREPARE to all 3.',
   timedOut: (who) => `Timeout: ${who} didn't vote. The coordinator counts it as <strong>NO</strong>.`,
   recovered:
@@ -775,7 +783,13 @@ export class TwophaseDetail implements OnDestroy {
       if (!this.running()) this.toggleRun();
       return;
     }
-    this.logEv((t) => (alive ? t.partUp(id) : t.partDown(id)));
+    const { state } = p;
+    this.logEv((t) =>
+      alive ? t.partUp(id)
+      : state === 'ready' ? t.partDownReady(id)
+      : state === 'init' ? t.partDown(id)
+      : t.partDownKnows(id, state === 'committed' ? 'COMMIT' : 'ABORT'),
+    );
   }
 
   toggleKill(): void {
@@ -791,7 +805,10 @@ export class TwophaseDetail implements OnDestroy {
     this.hev.update((es) => es.filter((e) => e.t >= now - 1));
     this.seqT0.set(now - 120);
     this.stickSeq = true;
-    // limpiar la transacción anterior
+    // limpiar la transacción anterior, con lo que haya quedado en vuelo: si no, su timeout
+    // de votos vence en el medio de esta y la aborta
+    this.timers = [];
+    this.wires.set([]);
     this.parts.update((ps) => ps.map((p) => ({ ...p, state: 'init' as PState, log: [] })));
     this.coordLog.set(['begin']);
     this.result.set(null);
@@ -953,9 +970,9 @@ export class TwophaseDetail implements OnDestroy {
     if (!this.running()) return;
     const dt = Math.min(now - this.lastTs, 100);
     this.lastTs = now;
-    // el reloj de la secuencia solo avanza si hay algo en curso: así la espera del
+    // el reloj de la secuencia solo avanza mientras hay algo en curso: así la espera del
     // bloqueo (lo que tardes en tocar "Recuperar") no aplasta el diagrama
-    if (this.wires().length > 0 || this.timers.length > 0) this.simT.update((t) => t + dt);
+    this.simT.update((t) => t + dt);
 
     const ws = this.wires().map((w) => ({ ...w, t: w.t + dt }));
     const arrived = ws.filter((w) => w.t >= w.dur);
@@ -973,7 +990,9 @@ export class TwophaseDetail implements OnDestroy {
     });
     for (const tm of due) tm.fn();
 
-    this.rafId = requestAnimationFrame(this.tick);
+    // sin nada en vuelo ni pendiente no hay qué animar: el próximo mensaje lo vuelve a arrancar
+    if (this.wires().length === 0 && this.timers.length === 0) this.running.set(false);
+    else this.rafId = requestAnimationFrame(this.tick);
   };
 
   private logEv(f: (t: Text) => string): void {
