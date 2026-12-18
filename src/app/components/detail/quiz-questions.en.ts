@@ -1503,7 +1503,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Distribuidos',
     q: 'How does optimistic control differ from a private workspace on its own?',
     options: [
-      'Optimistic validates on commit whether another transaction modified the same thing, and aborts if so.',
+      'Optimistic validates on commit whether another transaction modified what this one read, and aborts if so.',
       "Optimistic takes locks and private workspace doesn't.",
       "Private workspace uses timestamps and optimistic doesn't.",
       "There's no difference.",

@@ -1126,7 +1126,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p><strong>Sockets en UNIX</strong>: <code>STREAM</code> → TCP (entrega garantizada del flujo de bytes); <code>DATAGRAM</code> → UDP (entrega no garantizada, sin conexión); <code>RAW</code> → permite enviar paquetes IP; <code>SEQUENCED PACKET</code> → como stream pero preservando delimitadores de registro (SPP).</p>
 <p><strong>Secuencia del servidor</strong>: <code>socket()</code> reserva recursos → <code>bind()</code> le asigna una dirección local (imprescindible: el cliente necesita saber a dónde conectarse) → <code>listen()</code> lo convierte en <strong>socket pasivo</strong> (empieza a escuchar y encola las conexiones entrantes) → <code>accept()</code> extrae de la cola una conexión ya establecida y devuelve un file descriptor para comunicarse con ese cliente. <strong><code>accept()</code> es bloqueante</strong>: si no hay ninguna conexión, el programa queda a la espera.</p>
 <p><strong>Secuencia del cliente</strong>: <code>socket()</code> → <code>connect()</code>, que lanza la conexión TCP hacia el servidor (el handshake), también <strong>bloqueante</strong>. Después ambos usan <code>read()</code>/<code>write()</code> (o <code>send()</code>/<code>recv()</code> en stream, <code>sendto()</code>/<code>recvfrom()</code> en datagram) y cierran con <code>close()</code>.</p>
-<span class="rust">// Rust: creating the socket and binding it is a single step
+<span class="rust">// Rust: bind() does socket + bind + listen in a single step
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
     let stream = stream.unwrap();   // each stream = one open connection
@@ -1135,7 +1135,7 @@ for stream in listener.incoming() {
 let socket = TcpStream::connect("localhost:8080")?;</span>
 <span class="warn">El <strong>cierre de conexión en TCP es unilateral</strong>: cualquiera de los dos extremos puede enviar un mensaje de cierre, y cada parte decide cerrar la conexión de su lado. Por eso se hace close → se recibe close ACK ← se envía close ← y se envía un último ACK →. En Rust, la conexión se cierra cuando el <code>TcpStream</code> se dropea (<code>shutdown()</code> permite cerrar solo escritura, solo lectura, o ambas).</span>
 <p><strong>¿Qué es un socket?</strong> Una abstracción que da el sistema operativo para mandar y recibir datos entre procesos, en la misma máquina o por la red. Una conexión queda identificada por <em>(IP origen, puerto origen, IP destino, puerto destino, protocolo)</em>.</p>
-<p><strong>¿Qué modelo de concurrencia usan?</strong> El socket en sí no impone ninguno: es el servidor el que decide cómo atender muchas conexiones a la vez. Las opciones son justamente los modelos de la materia:</p>
+<p><strong>¿Qué modelo de concurrencia usan?</strong> <strong>Pasaje de mensajes</strong> entre procesos que no comparten memoria, con el esquema <strong>cliente-servidor</strong>. Lo que el socket no impone es cómo atiende el servidor muchas conexiones a la vez: eso lo decide él, y las opciones son justamente los modelos de la materia:</p>
 <ul>
 <li><strong>Un thread por conexión</strong>: el <code>for stream in listener.incoming()</code> de arriba con un <code>thread::spawn</code> por cliente. Es simple, pero no escala a miles de clientes (cada hilo tiene su stack).</li>
 <li><strong>Pool de threads</strong>: una cantidad fija de hilos que se reparten las conexiones. Acota la memoria, pero un cliente lento ocupa un hilo entero.</li>
@@ -1170,8 +1170,8 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 </ul>
 <p>Cada proceso mantiene un contador <strong>C</strong> y aplica tres reglas:</p>
 <ol>
-<li>Antes de cada evento local, <strong>incrementa</strong> su contador: <span class="formula">C = C + 1</span>.</li>
-<li>Al <strong>enviar</strong> un mensaje, le adjunta su valor de C como <strong>timestamp</strong>.</li>
+<li>Antes de cada evento propio, sea un paso local o un envío, <strong>incrementa</strong> su contador: <span class="formula">C = C + 1</span>.</li>
+<li>Al <strong>enviar</strong> un mensaje, le adjunta ese valor de C como <strong>timestamp</strong>.</li>
 <li>Al <strong>recibir</strong> un mensaje con timestamp ts: <span class="formula">C = max(C, ts) + 1</span>. Si su reloj venía atrasado, lo adelanta.</li>
 </ol>
 <p>Con eso se garantiza la <strong>condición de reloj</strong>: si <span class="formula">a → b</span> entonces <span class="formula">C(a) &lt; C(b)</span>. Para tener un <strong>orden total</strong> (que dos eventos nunca empaten), se desempata por número de proceso: el par <span class="formula">(C, id)</span>. Esto es lo que usan Ricart-Agrawala, los timestamps de transacciones y wait-die / wound-wait.</p>
@@ -1286,7 +1286,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Ventajas</strong>: es <strong>robusto</strong> frente a problemas eléctricos (si se venía modificando algo y ocurre un desperfecto, se vuelve a colocar en un estado válido llevándolo al inicio de la transacción cortada); garantiza <strong>durabilidad</strong>; facilita la <strong>recuperación</strong> frente a fallas.</li>
 <li><strong>Desventaja</strong>: se debe escribir dos veces (en el log antes de aplicar los cambios). <em>Ejemplo: PostgreSQL.</em></li>
 </ul>
-<p><strong>3 · Commit de dos fases</strong>: el de la sección siguiente.</p>`,
+<p><strong>3 · Commit de dos fases</strong> (two-phase commit, 2PC): para una transacción que toca varios nodos. Tiene su propio tema más adelante, <em>Transacciones distribuidas</em>. No es el two-phase <strong>locking</strong> del tema siguiente, que es control de concurrencia.</p>`,
       },
       {
         title: 'Control de concurrencia I: two-phase locking',
@@ -1310,7 +1310,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
         refs: REFS.distribuidos.optimistic,
         widget: 'optimistic-detail',
         html: `
-<p><strong>Concurrencia optimista</strong> (el modelo de GitHub). Los cambios se hacen <strong>sin lockeos</strong>, porque se asume que no va a haber conflictos. El proceso modifica los archivos sin ningún control; al commitear <strong>se verifica</strong> si el resto de las transacciones modificó los mismos archivos y, si es así, <strong>se aborta la transacción</strong>.</p>
+<p><strong>Concurrencia optimista</strong> (el modelo de GitHub). Los cambios se hacen <strong>sin lockeos</strong>, porque se asume que no va a haber conflictos. El proceso modifica los archivos sin ningún control; al commitear <strong>se verifica</strong> si otra transacción modificó mientras tanto los archivos que esta <strong>leyó o modificó</strong> y, si es así, <strong>se aborta la transacción</strong>.</p>
 <ul>
 <li><strong>Diferencia con private workspace</strong>: los dos trabajan sobre una copia privada, pero private workspace por sí solo no dice qué hacer si otro modificó lo mismo. El control optimista agrega la <strong>validación</strong> al commitear, y si hay conflicto aborta.</li>
 <li><strong>Ventaja</strong>: libre de deadlocks, por lo que favorece el paralelismo.</li>

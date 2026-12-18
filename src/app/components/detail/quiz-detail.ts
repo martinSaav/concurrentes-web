@@ -1509,7 +1509,7 @@ const QUESTIONS: Question[] = [
     sec: 'Distribuidos',
     q: '¿En qué se diferencia el control optimista de un private workspace solo?',
     options: [
-      'El optimista valida al commitear si otra transacción modificó lo mismo, y si es así aborta.',
+      'El optimista valida al commitear si otra transacción modificó lo que esta leyó, y si es así aborta.',
       'El optimista toma locks y el private workspace no.',
       'El private workspace usa timestamps y el optimista no.',
       'No hay diferencia.',

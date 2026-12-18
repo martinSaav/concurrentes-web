@@ -502,7 +502,7 @@ ${DG.cliSrvGrafo}
 
   socket: part(
     `<p>A <strong>socket</strong> is the abstraction the operating system provides for <strong>one end of a network communication</strong>, identified by <strong>IP address + port</strong> (and protocol). The program uses it like a file: it writes to it and reads from it. It is the interface between the application and the transport layer.</p>
-<p><strong>Model it implements:</strong> <strong>message passing</strong> between processes that <strong>share no memory</strong> (they may be on different machines), with the <strong>client-server</strong> scheme: the server does <code>bind</code> to a port, <code>listen</code>, and waits in <code>accept</code>; the client does <code>connect</code>. Then both <code>read</code> and <code>write</code> on the connection.</p>
+<p><strong>Model it implements:</strong> <strong>message passing</strong> between processes that <strong>share no memory</strong> (they may be on different machines), with the <strong>client-server</strong> scheme: the server does <code>bind</code> to a port, <code>listen</code>, and waits in <code>accept</code>; the client does <code>connect</code>. Then both <code>read</code> and <code>write</code> on the connection. The socket doesn't define how the server handles several clients at once: it can use one thread per connection (as in the example), a thread pool, async tasks or actors.</p>
 <span class="rust">// server
 let listener = TcpListener::bind("0.0.0.0:8080")?;
 for stream in listener.incoming() {         // accept: blocks until a client arrives
