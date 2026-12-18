@@ -539,7 +539,7 @@ const QUESTIONS: Question[] = [
       'Se decrementa en 1.',
     ],
     correct: 0,
-    explain: 'Solo si L está vacío se hace S.V := S.V + 1. Si hay alguien esperando, el "recurso" se le pasa directo a ese proceso. Invariante: S.V = k + #signal − #wait.',
+    explain: 'Solo si L está vacío se hace S.V := S.V + 1. Si hay alguien esperando, el "recurso" se le pasa directo a ese proceso. Invariante: S.V = k + #signal − #wait, contando solo los wait completados.',
   },
   {
     sec: 'Sincronización',
@@ -677,7 +677,7 @@ const QUESTIONS: Question[] = [
 
   {
     sec: 'Sincronización',
-    q: 'Un semáforo arranca en k. ¿Qué invariante se cumple siempre?',
+    q: 'Un semáforo arranca en k. Si #wait(S) cuenta solo los wait completados, ¿qué invariante se cumple siempre?',
     options: [
       'S.V = k + #signal(S) − #wait(S), y S.V ≥ 0.',
       'S.V = k siempre.',
@@ -721,7 +721,7 @@ const QUESTIONS: Question[] = [
       'Que todos coman a la vez.',
     ],
     correct: 0,
-    explain: 'Es un semáforo con N − 1 permisos. Con 5 filósofos y 4 sentados, hay 5 tenedores para 4: por el palomar, alguno tiene los dos.',
+    explain: 'Es un semáforo con N − 1 permisos. Con 5 filósofos y 4 sentados, hay 5 tenedores para 4: aunque cada uno ya haya tomado uno, queda otro libre, y el que lo tiene al lado puede tomarlo y comer.',
   },
   {
     sec: 'Sincronización',

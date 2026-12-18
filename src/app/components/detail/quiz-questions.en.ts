@@ -533,7 +533,7 @@ export const QUESTIONS_EN: Question[] = [
       'It goes down by 1.',
     ],
     correct: 0,
-    explain: 'S.V := S.V + 1 only happens if L is empty. If someone is waiting, the "resource" is handed straight to that process. Invariant: S.V = k + #signal − #wait.',
+    explain: 'S.V := S.V + 1 only happens if L is empty. If someone is waiting, the "resource" is handed straight to that process. Invariant: S.V = k + #signal − #wait, counting only completed waits.',
   },
   {
     sec: 'Sincronización',
@@ -671,7 +671,7 @@ export const QUESTIONS_EN: Question[] = [
 
   {
     sec: 'Sincronización',
-    q: 'A semaphore starts at k. Which invariant always holds?',
+    q: 'A semaphore starts at k. If #wait(S) counts only completed waits, which invariant always holds?',
     options: [
       'S.V = k + #signal(S) − #wait(S), and S.V ≥ 0.',
       'S.V = k always.',
@@ -715,7 +715,7 @@ export const QUESTIONS_EN: Question[] = [
       'Everyone eats at once.',
     ],
     correct: 0,
-    explain: "It's a semaphore with N − 1 permits. With 5 philosophers and 4 seated, there are 5 forks for 4: by the pigeonhole principle, one of them has both.",
+    explain: "It's a semaphore with N − 1 permits. With 5 philosophers and 4 seated, there are 5 forks for 4: even if each one has already taken one, another is still free, and whoever sits next to it can take it and eat.",
   },
   {
     sec: 'Sincronización',
@@ -830,7 +830,7 @@ export const QUESTIONS_EN: Question[] = [
 
   {
     sec: 'Petri',
-    q: 'In a Petri net, the base admits 3 technicians at a time and a patch is needed every 3 diagnostics. How do you model "every 3"?',
+    q: 'In a Petri net, the database admits 3 technicians at a time and a patch is needed every 3 diagnostics. How do you model "every 3"?',
     options: [
       'With a place that counts the finished diagnostics and an arc of weight 3 into the "apply patch" transition.',
       'With 3 identical "apply patch" transitions.',
