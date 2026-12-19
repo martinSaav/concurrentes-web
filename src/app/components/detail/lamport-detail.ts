@@ -23,24 +23,21 @@ const MSGS: Msg[] = [
 ];
 const NAMES = ['P1', 'P2', 'P3'];
 
-/** valores de reloj de cada proceso en cada fila; con lamport=true aplica la regla de recepción */
-function clocks(lamport: boolean): number[][] {
+/** valores de reloj de cada proceso en cada fila; la regla de recepción se aplica a los mensajes dados */
+function clocks(msgs: Msg[]): number[][] {
   const c = RATES.map(() => new Array<number>(ROWS).fill(0));
   for (let r = 1; r < ROWS; r++) {
     for (let p = 0; p < RATES.length; p++) {
-      let v = c[p][r - 1] + RATES[p];
-      if (lamport) {
-        const m = MSGS.find((x) => x.to === p && x.recvRow === r);
-        if (m) v = Math.max(v, c[m.from][m.sendRow] + 1);
-      }
-      c[p][r] = v;
+      const v = c[p][r - 1] + RATES[p];
+      const m = msgs.find((x) => x.to === p && x.recvRow === r);
+      c[p][r] = m ? Math.max(v, c[m.from][m.sendRow] + 1) : v;
     }
   }
   return c;
 }
 
-const PHYS = clocks(false);
-const LAMP = clocks(true);
+/** relojes físicos: ningún mensaje los corrige */
+const PHYS = clocks([]);
 
 /** mensajes visibles en cada paso: MSGS[0..upTo) */
 const STEPS = [0, 1, 2, 3, 4];
@@ -55,7 +52,7 @@ const ES = {
   fixKey: 'reloj adelantado por la regla de Lamport',
   intro: 'Tocá Reproducir. Primero miralo con <strong>relojes físicos</strong>; después repetilo <strong>con Lamport</strong>.',
   outroLamport:
-    '<strong>Con Lamport, todo envío precede a su recepción.</strong> Las reglas: (1) cada evento incrementa el reloj local; (2) el mensaje viaja con el reloj del emisor; (3) al recibir, <span class="formula">C = max(C, ts) + 1</span>. No se sincroniza la hora real: se garantiza el <strong>orden causal</strong>.',
+    '<strong>Con Lamport, todo envío precede a su recepción.</strong> Las reglas: (1) cada evento incrementa el reloj local; (2) el mensaje viaja con el reloj del emisor; (3) al recibir, <span class="formula">C = max(C, ts + 1)</span>. Es la regla <span class="formula">max(C, ts) + 1</span> de arriba: acá el avance de cada fila ya cuenta la recepción como un evento. No se sincroniza la hora real: se garantiza el <strong>orden causal</strong>.',
   outroPhysical:
     'Con relojes físicos no sincronizados, <strong>C y D llegan "antes" de salir</strong>. Cambiá a <strong>con Lamport</strong> para ver cómo la regla de recepción lo corrige.',
   /** un texto por paso: [con relojes físicos, con Lamport] */
@@ -63,15 +60,21 @@ const ES = {
     [
       'Tres procesos en máquinas distintas, <strong>sin reloj global</strong>. Cada reloj local avanza a su propio ritmo: P1 de a 6, P2 de a 8, P3 de a 10. Ninguno está "mal": simplemente no hay forma de que coincidan.',
     ],
-    ['<strong>Mensaje A</strong>: P1 lo envía en su tiempo 6 y P2 lo recibe en su tiempo 16. Llega "después" de salir: todo bien.'],
-    ['<strong>Mensaje B</strong>: sale de P2 en 24 y llega a P3 en 40. También consistente.'],
+    [
+      '<strong>Mensaje A</strong>: P1 lo envía en su tiempo 6 y P2 lo recibe en su tiempo 16. Llega "después" de salir: todo bien.',
+      '<strong>Mensaje A</strong> con Lamport: viaja con el timestamp <strong>6</strong> y P2 ya está en 16: <span class="formula">max(16, 6 + 1) = 16</span>. No hay nada que corregir.',
+    ],
+    [
+      '<strong>Mensaje B</strong>: sale de P2 en 24 y llega a P3 en 40. También consistente.',
+      '<strong>Mensaje B</strong> con Lamport: viaja con el timestamp <strong>24</strong> y P3 ya está en 40: <span class="formula">max(40, 24 + 1) = 40</span>. Tampoco cambia.',
+    ],
     [
       '<strong>Mensaje C</strong>: sale de P3 en <strong>60</strong> y llega a P2 en <strong>56</strong>. ¡Según los relojes, <strong>llegó antes de salir</strong>! Imposible: el orden causal quedó roto.',
-      '<strong>Mensaje C</strong> con Lamport: viaja con el timestamp <strong>60</strong>. Al recibirlo, P2 adelanta su reloj a <span class="formula">max(56, 60) + 1 = 61</span>. Ahora la recepción queda <strong>después</strong> del envío.',
+      '<strong>Mensaje C</strong> con Lamport: viaja con el timestamp <strong>60</strong>. Al recibirlo, P2 adelanta su reloj a <span class="formula">max(56, 60 + 1) = 61</span>. Ahora la recepción queda <strong>después</strong> del envío.',
     ],
     [
       '<strong>Mensaje D</strong>: sale de P2 en <strong>64</strong> y llega a P1 en <strong>54</strong>. Otra vez el efecto antes que la causa.',
-      '<strong>Mensaje D</strong>: sale de P2 en 69 (su reloj ya venía corregido) y P1 lo recibe ajustando a <span class="formula">max(54, 69) + 1 = 70</span>. Consistente de nuevo.',
+      '<strong>Mensaje D</strong>: sale de P2 en 69 (su reloj ya venía corregido) y P1 lo recibe ajustando a <span class="formula">max(54, 69 + 1) = 70</span>. Consistente de nuevo.',
     ],
   ],
 };
@@ -86,22 +89,28 @@ const EN: typeof ES = {
   fixKey: "clock moved forward by Lamport's rule",
   intro: 'Press Play. First watch it with <strong>physical clocks</strong>; then replay it <strong>with Lamport</strong>.',
   outroLamport:
-    "<strong>With Lamport, every send comes before its receipt.</strong> The rules: (1) each event increments the local clock; (2) the message travels with the sender's clock; (3) on receipt, <span class=\"formula\">C = max(C, ts) + 1</span>. Real time isn't synchronized: <strong>causal order</strong> is guaranteed.",
+    "<strong>With Lamport, every send comes before its receipt.</strong> The rules: (1) each event increments the local clock; (2) the message travels with the sender's clock; (3) on receipt, <span class=\"formula\">C = max(C, ts + 1)</span>. It is the <span class=\"formula\">max(C, ts) + 1</span> rule from above: here each row's tick already counts the receipt as an event. Real time isn't synchronized: <strong>causal order</strong> is guaranteed.",
   outroPhysical:
     'With unsynchronized physical clocks, <strong>C and D arrive "before" they leave</strong>. Switch to <strong>with Lamport</strong> to see how the receive rule fixes it.',
   steps: [
     [
       'Three processes on different machines, <strong>with no global clock</strong>. Each local clock ticks at its own rate: P1 by 6, P2 by 8, P3 by 10. None of them is "wrong": there is simply no way for them to match.',
     ],
-    ['<strong>Message A</strong>: P1 sends it at its time 6 and P2 receives it at its time 16. It arrives "after" it left: all good.'],
-    ['<strong>Message B</strong>: leaves P2 at 24 and reaches P3 at 40. Also consistent.'],
+    [
+      '<strong>Message A</strong>: P1 sends it at its time 6 and P2 receives it at its time 16. It arrives "after" it left: all good.',
+      '<strong>Message A</strong> with Lamport: it travels with timestamp <strong>6</strong> and P2 is already at 16: <span class="formula">max(16, 6 + 1) = 16</span>. Nothing to correct.',
+    ],
+    [
+      '<strong>Message B</strong>: leaves P2 at 24 and reaches P3 at 40. Also consistent.',
+      '<strong>Message B</strong> with Lamport: it travels with timestamp <strong>24</strong> and P3 is already at 40: <span class="formula">max(40, 24 + 1) = 40</span>. No change either.',
+    ],
     [
       '<strong>Message C</strong>: leaves P3 at <strong>60</strong> and reaches P2 at <strong>56</strong>. According to the clocks, <strong>it arrived before it left</strong>! Impossible: causal order is broken.',
-      '<strong>Message C</strong> with Lamport: it travels with timestamp <strong>60</strong>. On receiving it, P2 moves its clock forward to <span class="formula">max(56, 60) + 1 = 61</span>. Now the receipt comes <strong>after</strong> the send.',
+      '<strong>Message C</strong> with Lamport: it travels with timestamp <strong>60</strong>. On receiving it, P2 moves its clock forward to <span class="formula">max(56, 60 + 1) = 61</span>. Now the receipt comes <strong>after</strong> the send.',
     ],
     [
       '<strong>Message D</strong>: leaves P2 at <strong>64</strong> and reaches P1 at <strong>54</strong>. Once again the effect before the cause.',
-      '<strong>Message D</strong>: leaves P2 at 69 (its clock had already been corrected) and P1 receives it, adjusting to <span class="formula">max(54, 69) + 1 = 70</span>. Consistent again.',
+      '<strong>Message D</strong>: leaves P2 at 69 (its clock had already been corrected) and P1 receives it, adjusting to <span class="formula">max(54, 69 + 1) = 70</span>. Consistent again.',
     ],
   ],
 };
@@ -109,7 +118,8 @@ const EN: typeof ES = {
 /**
  * Relojes lógicos de Lamport sobre el ejemplo clásico de Tanenbaum:
  * con relojes físicos hay mensajes que "llegan antes de salir";
- * con la regla de recepción max(C, ts) + 1 el orden causal se respeta.
+ * con la regla de recepción el orden causal se respeta. Cada fila es un evento
+ * y ya suma el avance del reloj, así que la regla queda max(C, ts + 1).
  */
 @Component({
   selector: 'app-lamport-detail',
@@ -234,9 +244,8 @@ export class LamportDetail extends SteppedAnim implements OnDestroy {
     return start ? this.colX(m.from) + dir * 6 : this.colX(m.to) - dir * 6;
   }
 
-  private table(): number[][] {
-    return this.lamport() ? LAMP : PHYS;
-  }
+  /** con Lamport, cada reloj se corrige recién cuando se muestra el mensaje que lo adelanta */
+  private readonly table = computed(() => (this.lamport() ? clocks(this.shown()) : PHYS));
 
   value(p: number, r: number): number {
     return this.table()[p][r];
@@ -252,11 +261,9 @@ export class LamportDetail extends SteppedAnim implements OnDestroy {
     return this.shown().some((m) => m.to === p && m.recvRow === r && this.isBad(m));
   }
 
-  /** celda cuyo valor cambió por la regla de Lamport (solo cuenta si su mensaje ya se mostró) */
+  /** celda cuyo valor cambió por la regla de Lamport: nace en una recepción y se arrastra hacia abajo */
   isFixed(p: number, r: number): boolean {
-    if (!this.lamport() || LAMP[p][r] === PHYS[p][r]) return false;
-    // la corrección nace en una recepción visible y se arrastra hacia abajo
-    return this.shown().some((m) => m.to === p && m.recvRow <= r);
+    return this.value(p, r) !== PHYS[p][r];
   }
 
   readonly statusMsg = computed(() => {

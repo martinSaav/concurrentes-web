@@ -66,7 +66,7 @@ const ES = {
   idleHops: 'Pases en vano',
   coordQueue: 'Cola del coordinador',
   queueEmpty: 'vacía',
-  inCs: 'En la CS:',
+  grantedTo: 'Permiso dado a:',
   nobody: 'nadie',
   tokenLost: 'perdido',
   tokenTravel: 'viajando',
@@ -103,7 +103,7 @@ const ES = {
   // mensajes entregados
   lostMsg: (type: string, n: number) => `${type} de N${n} perdido: el coordinador está caído`,
   reqFree: (n: number) => `REQUEST de N${n}: la sección crítica está libre`,
-  reqQueued: (n: number, h: number | null) => `REQUEST de N${n}: está N${h} adentro, lo encola`,
+  reqQueued: (n: number, h: number | null) => `REQUEST de N${n}: el permiso ya es de N${h}, lo encola`,
   grant: (n: number) => `GRANT a N${n}: entra a la sección crítica`,
   relNext: (n: number, next: number) => `RELEASE de N${n}: le toca a N${next}, primero en la cola`,
   relFree: (n: number) => `RELEASE de N${n}: la sección crítica queda libre`,
@@ -133,7 +133,7 @@ const EN: typeof ES = {
   idleHops: 'Wasted passes',
   coordQueue: "Coordinator's queue",
   queueEmpty: 'empty',
-  inCs: 'In the CS:',
+  grantedTo: 'Granted to:',
   nobody: 'nobody',
   tokenLost: 'lost',
   tokenTravel: 'in transit',
@@ -168,7 +168,7 @@ const EN: typeof ES = {
   startsWithToken: 'starts with the token',
   lostMsg: (type, n) => `${type} from N${n} lost: the coordinator is down`,
   reqFree: (n) => `REQUEST from N${n}: the critical section is free`,
-  reqQueued: (n, h) => `REQUEST from N${n}: N${h} is inside, so it is queued`,
+  reqQueued: (n, h) => `REQUEST from N${n}: already granted to N${h}, so it is queued`,
   grant: (n) => `GRANT to N${n}: enters the critical section`,
   relNext: (n, next) => `RELEASE from N${n}: N${next} is next, first in the queue`,
   relFree: (n) => `RELEASE from N${n}: the critical section is free`,
@@ -374,7 +374,7 @@ const SCRIPT: Record<DMode, Cue[]> = {
                   }
                 </div>
               }
-              <div class="muted small">{{ t().inCs }} {{ holderView() }}</div>
+              <div class="muted small">{{ t().grantedTo }} {{ holderView() }}</div>
             } @else {
               <div class="p-title">Token</div>
               <div class="muted">{{ tokenView() }}</div>
@@ -985,6 +985,7 @@ export class DistmutexDetail implements OnDestroy {
     if (!this.tokenLost()) return;
     const first = this.peers().find((p) => p.alive);
     if (!first) return;
+    this.roundOver.set(false); // con el token de vuelta, los que lo esperan pueden seguir
     this.tokenLost.set(false);
     this.tokenAt.set(first.id);
     this.pending = this.pending.filter((m) => m.type !== 'TOKEN');
