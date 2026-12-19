@@ -7,7 +7,7 @@ import { injectText } from '../../i18n';
 interface Op {
   label: string;
   locks: number; // locks retenidos DESPUÉS de esta operación
-  phase: 'grow' | 'peak' | 'shrink' | 'commit';
+  phase: 'grow' | 'peak' | 'shrink';
 }
 
 const PLAIN: Op[] = [
@@ -20,7 +20,7 @@ const PLAIN: Op[] = [
   { label: 'write C', locks: 3, phase: 'peak' },
   { label: 'unlock(C)', locks: 2, phase: 'shrink' },
   { label: 'unlock(B)', locks: 1, phase: 'shrink' },
-  { label: 'commit', locks: 1, phase: 'commit' },
+  { label: 'commit', locks: 1, phase: 'shrink' },
   { label: 'unlock(A)', locks: 0, phase: 'shrink' },
 ];
 
@@ -32,7 +32,7 @@ const STRICT: Op[] = [
   { label: 'write B', locks: 2, phase: 'grow' },
   { label: 'lock(C)', locks: 3, phase: 'peak' },
   { label: 'write C', locks: 3, phase: 'peak' },
-  { label: 'commit', locks: 3, phase: 'commit' },
+  { label: 'commit', locks: 3, phase: 'peak' },
   { label: 'unlock ×3', locks: 0, phase: 'shrink' },
 ];
 
@@ -166,7 +166,7 @@ const EN: typeof ES = {
         <div class="oplabels">
           @for (o of ops(); track $index; let i = $index) {
             <button type="button" class="op" [class.now]="cur() === i" [class.past]="cur() > i"
-                    [class.commit]="o.phase === 'commit'" (click)="jump(i)">{{ o.label }}</button>
+                    [class.commit]="o.label === 'commit'" (click)="jump(i)">{{ o.label }}</button>
           }
         </div>
       </div>

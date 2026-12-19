@@ -326,6 +326,7 @@ const BADGE_Y = 214;
             <span class="mr">{{ a }}</span>
             @for (w of whos; track w) {
               <button type="button" class="cell" [attr.data-o]="outcomeOf(a, w)" [class.on]="isCell(a, w)"
+                      [attr.aria-label]="a + ', ' + (w === 'old' ? t().oldAsks : t().youngAsks) + ': ' + cellText(a, w)"
                       [attr.aria-pressed]="isCell(a, w)" (click)="set(a, w)">
                 <i class="ic"></i>{{ cellText(a, w) }}
               </button>
