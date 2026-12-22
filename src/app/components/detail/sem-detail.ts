@@ -35,7 +35,8 @@ const TOTAL = 2 * QUOTA;
 const ITEMS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const LEAVE_MS = 600;
 
-type Sem = 'vacios' | 'llenos' | 'mutex';
+/** los nombres del seudocódigo de la página: lugares libres, ítems y acceso al buffer */
+type Sem = 'notFull' | 'notEmpty' | 'mutex';
 
 /* geometría del SVG, simétrica: productores a la izquierda del centro y
    consumidores a la derecha (d = distancia horizontal al centro) */
@@ -47,7 +48,7 @@ interface Geo {
   bufD: number; // dónde se para quien toca el buffer
   mtxD: number; // primer lugar de espera del mutex
   gaugeD: number; // centro de cada semáforo contador
-  gWaitD: number; // primer lugar de espera de vacios/llenos
+  gWaitD: number; // primer lugar de espera de notFull/notEmpty
   homeD: number;
   step: number; // separación entre los que esperan en el mismo lugar
   dot: number; // separación entre los permisos del semáforo
@@ -66,17 +67,15 @@ const ES = {
   ...COMMON_ES,
   title: (n: number) => `Semáforos: productor-consumidor con buffer acotado (N = ${n})`,
   caption: (n: number) =>
-    `<code>vacios</code> cuenta lugares libres y <code>llenos</code> cuenta ítems; el mutex solo protege el push/pop. Cada ronda son ${n} ítems.`,
-  /** nombre de cada semáforo tal como aparece en el código */
-  sem: { vacios: 'vacios', llenos: 'llenos', mutex: 'mutex' } as Record<Sem, string>,
+    `<code>notFull</code> cuenta lugares libres y <code>notEmpty</code> cuenta ítems; el mutex solo protege el push/pop. Cada ronda son ${n} ítems.`,
   consOrder: 'Orden en el consumidor',
   rightOrder: 'Orden correcto',
   wrongOrder: 'Orden incorrecto',
-  wrongTitle: "El consumidor toma el mutex antes de esperar 'llenos'",
+  wrongTitle: "El consumidor toma el mutex antes de esperar 'notEmpty'",
   prodSpeed: 'Velocidad de los productores',
   consSpeed: 'Velocidad de los consumidores',
   diagram:
-    'Dos productores dejan ítems en un buffer de cinco lugares y dos consumidores los sacan; los semáforos vacios y llenos cuentan lugares libres e ítems, y un mutex protege el buffer.',
+    'Dos productores dejan ítems en un buffer de cinco lugares y dos consumidores los sacan; los semáforos notFull y notEmpty cuentan lugares libres e ítems, y un mutex protege el buffer.',
   producers: 'productores',
   consumers: 'consumidores',
   buffer: 'buffer',
@@ -89,20 +88,20 @@ const ES = {
   produced: 'producidos',
   consumed: 'consumidos',
   blocks: 'bloqueos',
-  idle: 'Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (<code>vacios</code> → 0), o la de los consumidores para vaciarlo (<code>llenos</code> → 0), y mirá quién se bloquea.',
+  idle: 'Tocá Reproducir. Subí la velocidad de los productores para llenar el buffer (<code>notFull</code> → 0), o la de los consumidores para vaciarlo (<code>notEmpty</code> → 0), y mirá quién se bloquea.',
   dead:
-    '<strong>Deadlock</strong>: un consumidor se durmió esperando <code>llenos</code> <strong>con el mutex tomado</strong>. Los productores tienen lugar, pero no pueden tocar el buffer sin el mutex: hold and wait + espera circular. Tocá Reiniciar o volvé al orden correcto.',
+    '<strong>Deadlock</strong>: un consumidor se durmió esperando <code>notEmpty</code> <strong>con el mutex tomado</strong>. Los productores tienen lugar, pero no pueden tocar el buffer sin el mutex: hold and wait + espera circular. Nada lo destraba: volvé al orden correcto y tocá Reproducir para arrancar otra ronda.',
   setWrong:
-    '<strong>Orden incorrecto</strong>: ahora los consumidores hacen <code>mutex.acquire()</code> antes de <code>llenos.acquire()</code>. Cuando el buffer quede vacío…',
+    '<strong>Orden incorrecto</strong>: ahora los consumidores hacen <code>mutex.acquire()</code> antes de <code>notEmpty.acquire()</code>. Cuando el buffer quede vacío…',
   setRight: '<strong>Orden correcto</strong>: semáforo primero, mutex después.',
   againDead: `Otra ronda desde cero (el deadlock no se destraba solo): ${TOTAL} ítems.`,
   again: `Otra ronda: ${TOTAL} ítems más.`,
   blocked: (id: string, s: string, holding: boolean) =>
     `<strong>${id}</strong> se bloquea en <code>${s}.acquire()</code>${holding ? ', <strong>con el mutex tomado</strong>' : ''}.`,
-  pushed: (id: string, item: string, s: string) =>
-    `<strong>${id}</strong> deja el ítem <strong>${item}</strong>, suelta el mutex y hace <code>${s}.release()</code>.`,
-  popped: (id: string, item: string, s: string) =>
-    `<strong>${id}</strong> saca el ítem <strong>${item}</strong>, suelta el mutex y hace <code>${s}.release()</code>.`,
+  pushed: (id: string, item: string) =>
+    `<strong>${id}</strong> deja el ítem <strong>${item}</strong>, suelta el mutex y hace <code>notEmpty.release()</code>.`,
+  popped: (id: string, item: string) =>
+    `<strong>${id}</strong> saca el ítem <strong>${item}</strong>, suelta el mutex y hace <code>notFull.release()</code>.`,
   allDone: (b: number) =>
     `Se pausó solo: pasaron los ${TOTAL} ítems por el buffer, con <strong>${b}</strong> bloqueos. Reproducir arranca otra ronda.`,
 };
@@ -111,16 +110,15 @@ const EN: typeof ES = {
   ...COMMON_EN,
   title: (n) => `Semaphores: producer-consumer with a bounded buffer (N = ${n})`,
   caption: (n) =>
-    `<code>empty</code> counts free slots and <code>full</code> counts items; the mutex only protects the push/pop. Each round is ${n} items.`,
-  sem: { vacios: 'empty', llenos: 'full', mutex: 'mutex' },
+    `<code>notFull</code> counts free slots and <code>notEmpty</code> counts items; the mutex only protects the push/pop. Each round is ${n} items.`,
   consOrder: 'Order in the consumer',
   rightOrder: 'Right order',
   wrongOrder: 'Wrong order',
-  wrongTitle: "The consumer takes the mutex before waiting on 'full'",
+  wrongTitle: "The consumer takes the mutex before waiting on 'notEmpty'",
   prodSpeed: 'Producer speed',
   consSpeed: 'Consumer speed',
   diagram:
-    'Two producers put items into a five-slot buffer and two consumers take them out; the empty and full semaphores count free slots and items, and a mutex guards the buffer.',
+    'Two producers put items into a five-slot buffer and two consumers take them out; the notFull and notEmpty semaphores count free slots and items, and a mutex guards the buffer.',
   producers: 'producers',
   consumers: 'consumers',
   buffer: 'buffer',
@@ -133,20 +131,20 @@ const EN: typeof ES = {
   produced: 'produced',
   consumed: 'consumed',
   blocks: 'blocks',
-  idle: 'Press Play. Raise the producer speed to fill the buffer (<code>empty</code> → 0), or the consumer speed to drain it (<code>full</code> → 0), and watch who blocks.',
+  idle: 'Press Play. Raise the producer speed to fill the buffer (<code>notFull</code> → 0), or the consumer speed to drain it (<code>notEmpty</code> → 0), and watch who blocks.',
   dead:
-    "<strong>Deadlock</strong>: a consumer went to sleep waiting on <code>full</code> <strong>while holding the mutex</strong>. The producers have room, but can't touch the buffer without the mutex: hold and wait + circular wait. Press Reset or go back to the right order.",
+    "<strong>Deadlock</strong>: a consumer went to sleep waiting on <code>notEmpty</code> <strong>while holding the mutex</strong>. The producers have room, but can't touch the buffer without the mutex: hold and wait + circular wait. Nothing undoes it: go back to the right order and press Play to start another round.",
   setWrong:
-    '<strong>Wrong order</strong>: now the consumers call <code>mutex.acquire()</code> before <code>full.acquire()</code>. When the buffer ends up empty…',
+    '<strong>Wrong order</strong>: now the consumers call <code>mutex.acquire()</code> before <code>notEmpty.acquire()</code>. When the buffer ends up empty…',
   setRight: '<strong>Right order</strong>: semaphore first, mutex second.',
   againDead: `Another round from scratch (the deadlock doesn't undo itself): ${TOTAL} items.`,
   again: `Another round: ${TOTAL} more items.`,
   blocked: (id, s, holding) =>
     `<strong>${id}</strong> blocks on <code>${s}.acquire()</code>${holding ? ', <strong>while holding the mutex</strong>' : ''}.`,
-  pushed: (id, item, s) =>
-    `<strong>${id}</strong> puts item <strong>${item}</strong>, drops the mutex and calls <code>${s}.release()</code>.`,
-  popped: (id, item, s) =>
-    `<strong>${id}</strong> takes item <strong>${item}</strong>, drops the mutex and calls <code>${s}.release()</code>.`,
+  pushed: (id, item) =>
+    `<strong>${id}</strong> puts item <strong>${item}</strong>, drops the mutex and calls <code>notEmpty.release()</code>.`,
+  popped: (id, item) =>
+    `<strong>${id}</strong> takes item <strong>${item}</strong>, drops the mutex and calls <code>notFull.release()</code>.`,
   allDone: (b) =>
     `It paused by itself: all ${TOTAL} items went through the buffer, with <strong>${b}</strong> blocks. Play starts another round.`,
 };
@@ -156,10 +154,10 @@ type Text = typeof ES;
 /**
  * Productor-consumidor dibujado: productores a la izquierda, consumidores a
  * la derecha y el buffer acotado en el medio (los ítems avanzan hacia los
- * consumidores, FIFO). Arriba, los semáforos vacios/llenos como fichas de
+ * consumidores, FIFO). Arriba, los semáforos notFull/notEmpty como fichas de
  * permiso; sobre el buffer, el candado del mutex. Quien se bloquea camina
  * hasta el semáforo que lo frena. Toggle "orden incorrecto": el consumidor
- * toma el mutex ANTES de esperar llenos → deadlock cuando el buffer se vacía.
+ * toma el mutex ANTES de esperar notEmpty → deadlock cuando el buffer se vacía.
  */
 @Component({
   selector: 'app-sem-detail',
@@ -211,7 +209,7 @@ type Text = typeof ES;
           @for (g of gauges(); track g.sem) {
             <g class="gauge" [class.zero]="g.n === 0" [style.transform]="tr(G().cx + g.side * G().gaugeD, gaugeY)">
               <rect [attr.x]="-2.5 * G().dot - 8" y="-24" [attr.width]="5 * G().dot + 16" height="38" rx="8" />
-              <text class="gname" y="-10">{{ t().sem[g.sem] }}</text>
+              <text class="gname" y="-10">{{ g.sem }}</text>
               @for (k of slotIdx; track k) {
                 <circle class="permit" [class.on]="k < g.n" [attr.cx]="(k - 2) * G().dot" cy="4" r="4.5" />
               }
@@ -378,8 +376,8 @@ export class SemDetail implements OnDestroy {
   readonly wrongOrder = signal(false);
   readonly prodSpeed = signal(4);
   readonly consSpeed = signal(4);
-  readonly vacios = signal(CAP);
-  readonly llenos = signal(0);
+  readonly notFull = signal(CAP);
+  readonly notEmpty = signal(0);
   readonly buffer = signal<Item[]>([]);
   readonly leaving = signal<Leaving[]>([]);
   readonly agents = signal<Agent[]>(this.freshAgents());
@@ -400,8 +398,8 @@ export class SemDetail implements OnDestroy {
   readonly ringC = computed(() => 2 * Math.PI * (this.G().r + 5));
 
   readonly gauges = computed(() => [
-    { sem: 'vacios' as Sem, side: -1, n: this.vacios() },
-    { sem: 'llenos' as Sem, side: 1, n: this.llenos() },
+    { sem: 'notFull' as Sem, side: -1, n: this.notFull() },
+    { sem: 'notEmpty' as Sem, side: 1, n: this.notEmpty() },
   ]);
 
   readonly statusMsg = computed(() => {
@@ -452,7 +450,7 @@ export class SemDetail implements OnDestroy {
   });
 
   // colas de espera de cada semáforo (ids de agentes, FIFO)
-  private waiting: Record<Sem, string[]> = { vacios: [], llenos: [], mutex: [] };
+  private waiting: Record<Sem, string[]> = { notFull: [], notEmpty: [], mutex: [] };
   private rafId = 0;
   private lastTs = 0;
   private clock = 0;
@@ -514,20 +512,21 @@ export class SemDetail implements OnDestroy {
     }
   }
 
-  /** otra ronda: semáforos y buffer como al principio; los totales siguen */
+  /** otra ronda: semáforos, buffer y contadores como al principio */
   private newRound(): void {
     const wasDead = this.deadlocked();
-    this.vacios.set(CAP);
-    this.llenos.set(0);
+    this.notFull.set(CAP);
+    this.notEmpty.set(0);
     this.buffer.set([]);
     this.leaving.set([]);
     this.agents.set(this.freshAgents());
     this.deadlocked.set(false);
-    this.waiting = { vacios: [], llenos: [], mutex: [] };
+    this.waiting = { notFull: [], notEmpty: [], mutex: [] };
     this.mutexOwner.set(null);
     this.consumeClaims = 0;
     this.produced.set(0);
     this.consumed.set(0);
+    this.blocks.set(0);
     this.msg.set((t) => (wasDead ? t.againDead : t.again));
   }
 
@@ -540,12 +539,12 @@ export class SemDetail implements OnDestroy {
 
   /** primer semáforo que espera cada tipo de agente, según el modo */
   private firstSem(a: Agent): Sem {
-    if (a.kind === 'prod') return 'vacios';
-    return a.wrong ? 'mutex' : 'llenos';
+    if (a.kind === 'prod') return 'notFull';
+    return a.wrong ? 'mutex' : 'notEmpty';
   }
-  private secondSem(a: Agent): 'llenos' | 'mutex' {
+  private secondSem(a: Agent): 'notEmpty' | 'mutex' {
     if (a.kind === 'prod') return 'mutex';
-    return a.wrong ? 'llenos' : 'mutex';
+    return a.wrong ? 'notEmpty' : 'mutex';
   }
 
   private tryAcquire(sem: Sem, a: Agent): boolean {
@@ -555,7 +554,7 @@ export class SemDetail implements OnDestroy {
         return true;
       }
     } else {
-      const sig = sem === 'vacios' ? this.vacios : this.llenos;
+      const sig = sem === 'notFull' ? this.notFull : this.notEmpty;
       if (sig() > 0) {
         sig.update((v) => v - 1);
         return true;
@@ -577,7 +576,7 @@ export class SemDetail implements OnDestroy {
     } else if (sem === 'mutex') {
       this.mutexOwner.set(null);
     } else {
-      (sem === 'vacios' ? this.vacios : this.llenos).update((v) => v + 1);
+      (sem === 'notFull' ? this.notFull : this.notEmpty).update((v) => v + 1);
     }
   }
 
@@ -585,7 +584,7 @@ export class SemDetail implements OnDestroy {
     a.blockedOn = sem;
     const holding = sem !== 'mutex' && this.mutexOwner() === a.id;
     const id = a.id;
-    this.msg.set((t) => t.blocked(id, t.sem[sem], holding));
+    this.msg.set((t) => t.blocked(id, sem, holding));
   }
 
   /** el agente completó la fase actual; intenta pasar a la siguiente */
@@ -621,17 +620,17 @@ export class SemDetail implements OnDestroy {
         this.buffer.update((b) => [...b, item]);
         this.produced.update((p) => p + 1);
         this.release('mutex', agents);
-        this.release('llenos', agents);
-        this.msg.set((t) => t.pushed(id, item.label, t.sem.llenos));
+        this.release('notEmpty', agents);
+        this.msg.set((t) => t.pushed(id, item.label));
       } else {
         const [item, ...rest] = this.buffer();
         this.buffer.set(rest);
         if (item) this.leaving.update((l) => [...l, { ...item, to: id, born: this.clock }]);
         this.consumed.update((c) => c + 1);
         this.release('mutex', agents);
-        this.release('vacios', agents);
+        this.release('notFull', agents);
         const label = item?.label ?? '';
-        this.msg.set((t) => t.popped(id, label, t.sem.vacios));
+        this.msg.set((t) => t.popped(id, label));
       }
       a.phase = 0;
       a.t = 0;
@@ -680,8 +679,8 @@ export class SemDetail implements OnDestroy {
   reset(): void {
     this.running.set(false);
     cancelAnimationFrame(this.rafId);
-    this.vacios.set(CAP);
-    this.llenos.set(0);
+    this.notFull.set(CAP);
+    this.notEmpty.set(0);
     this.buffer.set([]);
     this.leaving.set([]);
     this.agents.set(this.freshAgents());
@@ -690,7 +689,7 @@ export class SemDetail implements OnDestroy {
     this.blocks.set(0);
     this.msg.set(null);
     this.deadlocked.set(false);
-    this.waiting = { vacios: [], llenos: [], mutex: [] };
+    this.waiting = { notFull: [], notEmpty: [], mutex: [] };
     this.mutexOwner.set(null);
     this.itemSeq = 0;
     this.consumeClaims = 0;

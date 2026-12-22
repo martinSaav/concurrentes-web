@@ -242,7 +242,7 @@ handle(request):
     d := remove from buf
     signalC(notFull)
     return d</span>
-<p><strong>Justification:</strong> with semaphores you need three (empty = N, full = 0, mutex = 1) and every producer and consumer must do the waits <strong>in the right order</strong>: if one does <code>wait(mutex)</code> before <code>wait(empty)</code> with the buffer full, it blocks holding the mutex and nobody can consume: deadlock. With the monitor that logic lives in one place and callers only call <code>append</code> and <code>take</code>: they can't get the order wrong or forget to release mutual exclusion.</p>`,
+<p><strong>Justification:</strong> with semaphores you need three (notFull = N, notEmpty = 0, mutex = 1) and every producer and consumer must do the waits <strong>in the right order</strong>: if one does <code>wait(mutex)</code> before <code>wait(notFull)</code> with the buffer full, it blocks holding the mutex and nobody can consume: deadlock. With the monitor that logic lives in one place and callers only call <code>append</code> and <code>take</code>: they can't get the order wrong or forget to release mutual exclusion.</p>`,
     R.monitor,
     R.prodcons,
   ),

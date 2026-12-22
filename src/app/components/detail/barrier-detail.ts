@@ -140,7 +140,7 @@ type Text = typeof ES;
               <div class="lane-head">
                 <span class="ln">{{ t().th }}{{ th.id + 1 }}</span>
                 <span class="ls">
-                  @if (leader() === th.id && th.state !== 'run') { <span class="chip leader">{{ t().leader }}</span> }
+                  @if (leader() === th.id && (th.state === 'cross' || th.state === 'done')) { <span class="chip leader">{{ t().leader }}</span> }
                   @switch (th.state) {
                     @case ('run') { <span class="chip act">{{ t().computing(th.phase + 1) }}</span> }
                     @case ('wait') { <span class="chip want">{{ t().waiting }}</span> }
@@ -159,7 +159,7 @@ type Text = typeof ES;
                 <!-- el hilo -->
                 <div class="runner" [style.left.%]="th.x"></div>
                 <!-- marcas de fase -->
-                <span class="phase-tag">{{ t().phase }} {{ Math.min(th.phase + 1, phases) }}</span>
+                <span class="phase-tag">{{ t().phase }} {{ phaseOf(th) + 1 }}</span>
               </div>
             </button>
           }
@@ -252,9 +252,8 @@ export class BarrierDetail implements OnDestroy {
   });
 
   readonly waitingCount = computed(() => this.threads().filter((t) => t.state === 'wait').length);
-  // el que terminó queda en la última fase (no en una "fase PHASES + 1")
-  readonly minPhase = computed(() => Math.min(...this.threads().map((t) => Math.min(t.phase, PHASES - 1))));
-  readonly maxPhase = computed(() => Math.max(...this.threads().map((t) => Math.min(t.phase, PHASES - 1))));
+  readonly minPhase = computed(() => Math.min(...this.threads().map((t) => this.phaseOf(t))));
+  readonly maxPhase = computed(() => Math.max(...this.threads().map((t) => this.phaseOf(t))));
   readonly spread = computed(() => this.maxPhase() - this.minPhase());
 
   private rafId = 0;
@@ -272,6 +271,11 @@ export class BarrierDetail implements OnDestroy {
       phase: 0,
       waited: 0,
     }));
+  }
+
+  /** el que cruza la barrera ya va por la fase siguiente; el que terminó queda en la última (no en una "fase PHASES + 1") */
+  phaseOf(t: Th): number {
+    return Math.min(t.state === 'cross' ? t.phase + 1 : t.phase, PHASES - 1);
   }
 
   waitPct(t: Th): number {
@@ -306,6 +310,7 @@ export class BarrierDetail implements OnDestroy {
         this.lastArrived = null;
         this.msg.set((t) => t.again);
       }
+      if (!this.msg()) this.msg.set((t) => (this.withBarrier() ? t.setWith : t.setWithout));
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
