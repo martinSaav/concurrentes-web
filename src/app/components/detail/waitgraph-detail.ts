@@ -42,6 +42,9 @@ const PRESETS: Record<string, Edge[]> = {
   ],
 };
 
+/** muestra de color de cada renglón de la leyenda: los textos salen de t().legendItems, en el mismo orden */
+const LEGEND_KEYS = ['circle', 'square', 'circle wait', 'circle cyc', 'line wait', 'line'];
+
 const ES = {
   ...COMMON_ES,
   title: 'Grafo de espera: buscar el ciclo',
@@ -54,12 +57,12 @@ const ES = {
   clear: 'Limpiar',
   legend: 'leyenda',
   legendItems: [
-    '<span class="k circle"></span> proceso',
-    '<span class="k square"></span> recurso',
-    '<span class="k circle wait"></span> proceso <em>bloqueado</em> (espera)',
-    '<span class="k circle cyc"></span> en el <em>ciclo</em>: deadlock',
-    '<span class="k line wait"></span> P→R: <em>espera</em> el recurso',
-    '<span class="k line"></span> R→P: <em>asignado</em> al proceso',
+    'proceso',
+    'recurso',
+    'proceso <em>bloqueado</em> (espera)',
+    'en el <em>ciclo</em>: deadlock',
+    'P→R: <em>espera</em> el recurso',
+    'R→P: <em>asignado</em> al proceso',
   ],
   edgeChasing: 'edge chasing (distribuido)',
   edgeNote:
@@ -107,12 +110,12 @@ const EN: typeof ES = {
   clear: 'Clear',
   legend: 'legend',
   legendItems: [
-    '<span class="k circle"></span> process',
-    '<span class="k square"></span> resource',
-    '<span class="k circle wait"></span> <em>blocked</em> process (waiting)',
-    '<span class="k circle cyc"></span> in the <em>cycle</em>: deadlock',
-    '<span class="k line wait"></span> P→R: <em>waits for</em> the resource',
-    '<span class="k line"></span> R→P: <em>assigned</em> to the process',
+    'process',
+    'resource',
+    '<em>blocked</em> process (waiting)',
+    'in the <em>cycle</em>: deadlock',
+    'P→R: <em>waits for</em> the resource',
+    'R→P: <em>assigned</em> to the process',
   ],
   edgeChasing: 'edge chasing (distributed)',
   edgeNote:
@@ -229,7 +232,7 @@ type Text = typeof ES;
           <div class="panel">
             <div class="p-title">{{ t().legend }}</div>
             @for (item of t().legendItems; track $index) {
-              <div class="lg" [innerHTML]="item"></div>
+              <div class="lg"><span [class]="'k ' + legendKeys[$index]"></span><span [innerHTML]="item"></span></div>
             }
           </div>
 
@@ -271,7 +274,7 @@ type Text = typeof ES;
     .stage { flex: 1; justify-content: center; transition: border-color 0.3s; }
     .stage.dead { border-color: var(--st-dead); }
     .stage svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
-    .node { cursor: pointer; }
+    .node { cursor: pointer; outline: none; }
     .node:focus-visible > :first-child { stroke: #fff; stroke-width: 1.2; }
     .nl { fill: #e6e9f0; font-size: 3.4px; font-weight: 800; font-family: Consolas, monospace; }
     .halo { paint-order: stroke; stroke: #121820; stroke-width: 0.8px; }
@@ -303,6 +306,7 @@ type Text = typeof ES;
 })
 export class WaitgraphDetail implements OnDestroy {
   readonly nodes = NODES;
+  readonly legendKeys = LEGEND_KEYS;
 
   readonly edges = signal<Edge[]>(PRESETS['deadlock']);
   readonly selected = signal<string | null>(null);

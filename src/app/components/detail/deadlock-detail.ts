@@ -251,13 +251,14 @@ type Text = typeof ES;
   styles: `
     .strat { flex-wrap: wrap; margin-bottom: 12px; }
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .table-wrap { position: relative; flex: 1; min-height: 340px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
+    .table-wrap { position: relative; flex: 1; min-height: 360px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
     .table-wrap.dead { border-color: var(--st-dead); }
-    .table-wrap svg { width: 100%; height: 100%; position: absolute; inset: 0; }
-    .phil { cursor: pointer; }
+    /* abajo queda una franja para el cartel de deadlock: en el celular ocupa 2 o 3 renglones y taparía a F2 y F3 */
+    .table-wrap svg { width: 100%; height: calc(100% - 20px); position: absolute; inset: 0; }
+    .phil { cursor: pointer; outline: none; }
     .phil:focus-visible circle { stroke: #fff; stroke-width: 1.4; }
     .fork { transition: cx 0.35s, cy 0.35s, x 0.35s, y 0.35s, fill 0.25s; }
-    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: var(--st-dead-bg); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 6px 14px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); background: var(--st-dead-bg); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 6px 14px; font-size: 0.78rem; font-weight: 700; line-height: 1.35; text-align: center; }
 
     .side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
     .coffman, .meals { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 10px; padding: 10px 12px; }

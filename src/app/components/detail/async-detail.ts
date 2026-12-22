@@ -62,8 +62,8 @@ function mkTasks(): Task[] {
 const ES = {
   ...COMMON_ES,
   title: 'El executor: 3 tareas, 1 solo hilo',
-  caption:
-    '<span class="key cpu"></span> CPU: la tarea corre · <span class="key io"></span> esperando I/O: la tarea NO ocupa el hilo',
+  lgCpu: 'CPU: la tarea corre',
+  lgIo: 'esperando I/O: la tarea NO ocupa el hilo',
   /** nombre de cada tramo, por tarea */
   segLabels: [
     ['armar request', 'esperar la red', 'parsear respuesta'],
@@ -103,8 +103,8 @@ const ES = {
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'The executor: 3 tasks, a single thread',
-  caption:
-    "<span class=\"key cpu\"></span> CPU: the task runs · <span class=\"key io\"></span> waiting on I/O: the task DOESN'T hold the thread",
+  lgCpu: 'CPU: the task runs',
+  lgIo: "waiting on I/O: the task DOESN'T hold the thread",
   segLabels: [
     ['build request', 'wait for the network', 'parse response'],
     ['prepare query', 'wait for the DB', 'map rows'],
@@ -156,7 +156,10 @@ type Text = typeof ES;
       <div class="head">
         <div class="titles">
           <div class="title">{{ t().title }}</div>
-          <div class="caption" [innerHTML]="t().caption"></div>
+          <div class="caption">
+            <span class="key cpu"></span>{{ t().lgCpu }} ·
+            <span class="key io"></span>{{ t().lgIo }}
+          </div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
@@ -249,7 +252,7 @@ type Text = typeof ES;
     </div>
   `,
   styles: `
-    .key { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; }
+    .key { display: inline-block; width: 18px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: middle; }
     .key.cpu { background: var(--st-act); }
     .key.io { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 3px, #6b5118 3px, #6b5118 6px); }
     .seg button.on.bad { background: var(--st-dead); color: #fff; }

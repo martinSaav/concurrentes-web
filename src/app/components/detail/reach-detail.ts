@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, input, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { barReach } from '../kit/net';
 import { COMMON_EN, COMMON_ES } from '../kit/text';
 import { injectText } from '../../i18n';
 
@@ -10,8 +11,9 @@ interface RNet {
   placeIds: string[];
   m0: number[];
   // transición: [consume por lugar, produce por lugar, lugares que inhiben (deben estar vacíos)]
-  trans: { id: string; in: number[]; out: number[]; inh?: number[]; x: number; y: number }[];
-  places: { x: number; y: number }[];
+  // y dónde va su etiqueta: a la derecha (default), a la izquierda o abajo, según por dónde pasan los arcos
+  trans: { id: string; in: number[]; out: number[]; inh?: number[]; x: number; y: number; lp?: 'l' | 'b' }[];
+  places: { x: number; y: number; lp?: 'b' }[]; // lp: etiqueta abajo, si arriba taparía la punta de un arco
   arcs: RArc[];
   /** grafo profundo: va debajo de la red, a todo el ancho */
   stack?: boolean;
@@ -22,6 +24,8 @@ interface RArc {
   to: number | string;
   w?: number;
   inhib?: boolean;
+  /** rodea la red: x de los puntos de control, si en línea recta pasaría por detrás de otro nodo */
+  around?: number;
 }
 
 /** Ejemplo 1 de la teórica: red cíclica, 5 marcados alcanzables, acotada */
@@ -36,21 +40,21 @@ const NET_EJ1: RNet = {
     { id: 't2', in: [0, 1, 0, 0, 0], out: [0, 0, 0, 1, 0], x: 28, y: 58 },
     { id: 't3', in: [0, 0, 1, 0, 0], out: [0, 0, 0, 0, 1], x: 72, y: 58 },
     { id: 't4', in: [0, 0, 0, 1, 0], out: [0, 1, 0, 0, 0], x: 10, y: 52 },
-    { id: 't5', in: [0, 0, 0, 1, 1], out: [1, 0, 0, 0, 0], x: 50, y: 90 },
+    { id: 't5', in: [0, 0, 0, 1, 1], out: [1, 0, 0, 0, 0], x: 50, y: 90, lp: 'b' },
   ],
   places: [
     { x: 50, y: 14 },
     { x: 28, y: 42 },
     { x: 72, y: 42 },
-    { x: 28, y: 74 },
-    { x: 72, y: 74 },
+    { x: 28, y: 74, lp: 'b' },
+    { x: 72, y: 74, lp: 'b' },
   ],
   arcs: [
     { from: 0, to: 't1' }, { from: 't1', to: 1 }, { from: 't1', to: 2 },
     { from: 1, to: 't2' }, { from: 't2', to: 3 },
     { from: 2, to: 't3' }, { from: 't3', to: 4 },
     { from: 3, to: 't4' }, { from: 't4', to: 1 },
-    { from: 3, to: 't5' }, { from: 4, to: 't5' }, { from: 't5', to: 0 },
+    { from: 3, to: 't5' }, { from: 4, to: 't5' }, { from: 't5', to: 0, around: 110 },
   ],
 };
 
@@ -62,8 +66,8 @@ const NET_EJ2: RNet = {
   placeIds: ['p1', 'p2', 'p3'],
   m0: [1, 0, 0],
   trans: [
-    { id: 't1', in: [1, 0, 0], out: [1, 1, 0], x: 30, y: 22 },
-    { id: 't2', in: [1, 0, 0], out: [0, 0, 1], x: 30, y: 62 },
+    { id: 't1', in: [1, 0, 0], out: [1, 1, 0], x: 30, y: 22, lp: 'b' },
+    { id: 't2', in: [1, 0, 0], out: [0, 0, 1], x: 30, y: 62, lp: 'b' },
     { id: 't3', in: [0, 0, 1], out: [1, 0, 0], x: 70, y: 82 },
     { id: 't4', in: [0, 1, 1], out: [0, 0, 1], x: 70, y: 42 },
   ],
@@ -88,9 +92,9 @@ const NET_CARGA: RNet = {
   placeIds: ['esp', 'lib', 'carg', 'cupo', 'fin'],
   m0: [3, 2, 0, 4, 0],
   trans: [
-    { id: 't1', in: [1, 1, 0, 1, 0], out: [0, 0, 1, 0, 0], x: 30, y: 52 },
+    { id: 't1', in: [1, 1, 0, 1, 0], out: [0, 0, 1, 0, 0], x: 30, y: 52, lp: 'l' },
     { id: 't2', in: [0, 0, 1, 0, 0], out: [1, 1, 0, 0, 1], x: 70, y: 52 },
-    { id: 't3', in: [0, 0, 0, 0, 4], out: [0, 0, 0, 4, 0], inh: [2], x: 50, y: 88 },
+    { id: 't3', in: [0, 0, 0, 0, 4], out: [0, 0, 0, 4, 0], inh: [2], x: 50, y: 88, lp: 'b' },
   ],
   places: [
     { x: 50, y: 12 },
@@ -244,12 +248,10 @@ interface GEdge {
               </marker>
             </defs>
             @for (a of net().arcs; track $index) {
-              <line [attr.x1]="ax(a, true)" [attr.y1]="ay(a, true)"
-                    [attr.x2]="ax(a, false)" [attr.y2]="ay(a, false)"
-                    class="arc" [class.inh]="a.inhib"
+              <path [attr.d]="arcPath(a)" class="arc" [class.inh]="a.inhib"
                     [attr.marker-end]="a.inhib ? 'url(#rinhib)' : 'url(#rarrow)'" />
               @if (a.w && a.w > 1) {
-                <text [attr.x]="(ax(a, true) + ax(a, false)) / 2" [attr.y]="(ay(a, true) + ay(a, false)) / 2 - 1.4"
+                <text [attr.x]="(arcEnd(a, true).x + arcEnd(a, false).x) / 2" [attr.y]="(arcEnd(a, true).y + arcEnd(a, false).y) / 2 - 1.4"
                       font-size="3.6" fill="#c8d0e4" font-weight="800" text-anchor="middle">{{ a.w }}</text>
               }
             }
@@ -261,7 +263,7 @@ interface GEdge {
                   <text [attr.x]="p.x" [attr.y]="p.y + 1.7" text-anchor="middle" font-size="4.4"
                         fill="#e6edf3" font-weight="800">{{ marking()[i] }}</text>
                 }
-                <text [attr.x]="p.x" [attr.y]="p.y - 7.6" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
+                <text [attr.x]="p.x" [attr.y]="p.y + (p.lp === 'b' ? 10 : -7.6)" text-anchor="middle" font-size="3.2" fill="#9aa4bf">
                   {{ text(net().id).placeIds[i] }}
                 </text>
               </g>
@@ -274,7 +276,7 @@ interface GEdge {
                 <rect [attr.x]="tr.x - 1.5" [attr.y]="tr.y - 4.6" width="3" height="9.2" rx="0.6"
                       [attr.fill]="enabled().includes(tr.id) ? '#3fb950' : '#39445f'"
                       [attr.stroke]="enabled().includes(tr.id) ? '#7ee787' : 'none'" stroke-width="0.6" />
-                <text [attr.x]="tr.x + 3" [attr.y]="tr.y + 1.2" text-anchor="start" font-size="3.2"
+                <text [attr.x]="tlx(tr)" [attr.y]="tr.y + (tr.lp === 'b' ? 8 : 1.2)" [attr.text-anchor]="tanchor(tr)" font-size="3.2"
                       [attr.fill]="enabled().includes(tr.id) ? '#7ee787' : '#5c6a8e'">{{ tr.id }}</text>
               </g>
             }
@@ -290,13 +292,8 @@ interface GEdge {
                 <path d="M0,0 L6,3 L0,6 z" fill="#8b95b5" />
               </marker>
             </defs>
-            @for (e of edges(); track $index) {
-              <g>
-                <path [attr.d]="edgeGeom(e).d" class="gedge" [class.back]="edgeGeom(e).back"
-                      marker-end="url(#garrow)" />
-                <text [attr.x]="edgeGeom(e).lx" [attr.y]="edgeGeom(e).ly"
-                      font-size="2.8" fill="#9aa4bf">{{ e.label }}</text>
-              </g>
+            @for (e of edgeViews(); track $index) {
+              <path [attr.d]="e.d" class="gedge" [class.back]="e.back" marker-end="url(#garrow)" />
             }
             @for (n of nodes(); track n.key) {
               <g>
@@ -310,6 +307,10 @@ interface GEdge {
                   ({{ n.key }})
                 </text>
               </g>
+            }
+            <!-- las etiquetas, después de las cajas: entre dos filas de un grafo profundo casi no hay lugar -->
+            @for (e of edgeViews(); track $index) {
+              <text [attr.x]="e.lx" [attr.y]="e.ly" [attr.text-anchor]="e.end ? 'end' : 'start'" font-size="2.8" fill="#9aa4bf">{{ e.label }}</text>
             }
             @if (truncated()) {
               <text x="50" y="97" text-anchor="middle" font-size="3.6" fill="#ef9a9a" font-weight="700">
@@ -343,9 +344,9 @@ interface GEdge {
     /* halo oscuro: aristas y arcos no tachan el texto */
     .arena svg text { paint-order: stroke; stroke: #1b2336; stroke-width: 0.8px; stroke-linejoin: round; }
     .a-label { position: absolute; top: 6px; left: 10px; z-index: 2; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 1px; color: var(--st-idle); font-weight: 700; }
-    .arc { stroke: var(--st-idle); stroke-width: 0.35; }
+    .arc { fill: none; stroke: var(--st-idle); stroke-width: 0.35; }
     .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
-    .tr { cursor: pointer; }
+    .tr { cursor: pointer; outline: none; }
     .tr:focus-visible rect { stroke: #fff; stroke-width: 1; }
     .gedge { fill: none; stroke: #8b95b5; stroke-width: 0.35; }
     .gedge.back { stroke-dasharray: 1.2 0.9; }
@@ -422,25 +423,37 @@ export class ReachDetail implements OnInit {
   }
 
   /* --- geometría de la red --- */
-  private rNodePos(ref: number | string): { x: number; y: number; r: number } {
-    if (typeof ref === 'number') {
-      const p = this.net().places[ref];
-      return { x: p.x, y: p.y, r: 6.2 };
-    }
-    const t = this.net().trans.find((x) => x.id === ref)!;
-    return { x: t.x, y: t.y, r: 3.2 };
+  private rNodePos(ref: number | string): { x: number; y: number } {
+    if (typeof ref === 'number') return this.net().places[ref];
+    return this.net().trans.find((x) => x.id === ref)!;
   }
-  ax(a: RArc, start: boolean): number {
-    const f = this.rNodePos(a.from);
-    const t = this.rNodePos(a.to);
-    const d = Math.hypot(t.x - f.x, t.y - f.y) || 1;
-    return start ? f.x + ((t.x - f.x) / d) * f.r : t.x - ((t.x - f.x) / d) * t.r;
+
+  /** punta de un arco, en el borde del nodo del que sale o al que llega */
+  arcEnd(a: RArc, start: boolean): { x: number; y: number } {
+    const ref = start ? a.from : a.to;
+    const n = this.rNodePos(ref);
+    const q = a.around === undefined ? this.rNodePos(start ? a.to : a.from) : { x: a.around, y: n.y };
+    const d = Math.hypot(q.x - n.x, q.y - n.y) || 1;
+    const ux = (q.x - n.x) / d;
+    const uy = (q.y - n.y) / d;
+    const r = typeof ref === 'number' ? 6.2 : barReach(ux, uy, 1.5, 4.6, 3.2);
+    return { x: n.x + ux * r, y: n.y + uy * r };
   }
-  ay(a: RArc, start: boolean): number {
-    const f = this.rNodePos(a.from);
-    const t = this.rNodePos(a.to);
-    const d = Math.hypot(t.x - f.x, t.y - f.y) || 1;
-    return start ? f.y + ((t.y - f.y) / d) * f.r : t.y - ((t.y - f.y) / d) * t.r;
+
+  arcPath(a: RArc): string {
+    const s = this.arcEnd(a, true);
+    const e = this.arcEnd(a, false);
+    const from = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
+    const to = `${e.x.toFixed(1)} ${e.y.toFixed(1)}`;
+    return a.around === undefined ? `${from} L ${to}` : `${from} C ${a.around} ${s.y} ${a.around} ${e.y} ${to}`;
+  }
+
+  /* --- etiqueta de cada transición --- */
+  tlx(t: RNet['trans'][number]): number {
+    return t.lp === 'b' ? t.x : t.lp === 'l' ? t.x - 3 : t.x + 3;
+  }
+  tanchor(t: RNet['trans'][number]): string {
+    return t.lp === 'b' ? 'middle' : t.lp === 'l' ? 'end' : 'start';
   }
 
   /* --- geometría del grafo: layout por capas (una fila por profundidad BFS) --- */
@@ -490,7 +503,7 @@ export class ReachDetail implements OnInit {
    * las que vuelven a una capa anterior (ciclos) se curvan hacia un costado para no
    * pasar por detrás de las cajas intermedias.
    */
-  edgeGeom(e: GEdge): { d: string; lx: number; ly: number; back: boolean } {
+  private edgeGeom(e: GEdge): { d: string; lx: number; ly: number; end: boolean; back: boolean } {
     const f = this.pos(e.from);
     const t = this.pos(e.to);
     const fd = this.gNode(e.from)?.depth ?? 0;
@@ -527,11 +540,17 @@ export class ReachDetail implements OnInit {
     const d = back
       ? `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${en.x.toFixed(1)} ${en.y.toFixed(1)}`
       : `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} L ${en.x.toFixed(1)} ${en.y.toFixed(1)}`;
-    // etiqueta: sobre la curva (punto medio de la cuadrática) o al 40% de la recta
-    const lx = back ? 0.25 * s.x + 0.5 * c.x + 0.25 * en.x + 0.8 : s.x + (en.x - s.x) * 0.4 + 1;
+    // etiqueta: a la derecha del punto medio de la curva, o del 40% de la recta (+1 en y la centra en alto).
+    // Va a la izquierda si del otro lado taparía la punta (rectas cortas hacia la derecha) o las aristas
+    // de vuelta que llegan a la misma caja (verticales de la columna izquierda)
+    const dx = en.x - s.x;
+    const end = !back && (dx > 1 ? dx < 11 : dx > -1 && s.x < 49);
+    const lx = back ? 0.25 * s.x + 0.5 * c.x + 0.25 * en.x + 0.8 : s.x + dx * 0.4 + (end ? -1 : 1);
     const ly = back ? 0.25 * s.y + 0.5 * c.y + 0.25 * en.y : s.y + (en.y - s.y) * 0.4;
-    return { d, lx, ly, back };
+    return { d, lx, ly: ly + 1, end, back };
   }
+
+  readonly edgeViews = computed(() => this.edges().map((e) => ({ ...this.edgeGeom(e), label: e.label })));
 
   private addNode(marking: number[], depth: number): GNode {
     const key = marking.join(',');
