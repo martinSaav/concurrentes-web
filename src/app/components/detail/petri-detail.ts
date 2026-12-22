@@ -37,6 +37,7 @@ interface PNet {
   desc: string;
   /** click en un lugar cicla sus tokens (solo redes demo) */
   editable?: boolean;
+  /** en el orden en que se lee el marcado M */
   places: PPlace[];
   trans: PTrans[];
   arcs: PArc[];
@@ -84,10 +85,10 @@ const NET_PRODCONS: PNet = {
   places: [
     { id: 'p1', label: 'p1 · prod. listo', x: 16, y: 14, tokens: 1 },
     { id: 'p2', label: 'p2 · produjo', x: 16, y: 62, tokens: 0 },
-    { id: 'p6', label: 'p6 · libres (N)', x: 50, y: 24, tokens: 3 },
-    { id: 'p5', label: 'p5 · buffer', x: 50, y: 60, tokens: 0 },
     { id: 'p3', label: 'p3 · cons. listo', x: 84, y: 14, tokens: 1 },
-    { id: 'p4', label: 'p4 · consumió', x: 84, y: 62, tokens: 0 },
+    { id: 'p4', label: 'p4 · con ítem', x: 84, y: 62, tokens: 0 },
+    { id: 'p5', label: 'p5 · buffer', x: 50, y: 60, tokens: 0 },
+    { id: 'p6', label: 'p6 · libres (N)', x: 50, y: 24, tokens: 3 },
   ],
   trans: [
     { id: 't1', label: 't1 · producir', x: 16, y: 38 },
@@ -404,7 +405,7 @@ const EN: typeof ES = {
       name: 'Bounded prod-cons',
       desc: 'The one from the lectures: p5 = items in the buffer, p6 = free slots (N=3). Buffer full → p6=0 → t2 is disabled (producer blocked). Empty → p5=0 → t3 is disabled. p5+p6 = N always.',
       labels: {
-        p1: 'p1 · prod. ready', p2: 'p2 · produced', p6: 'p6 · free (N)', p5: 'p5 · buffer', p3: 'p3 · cons. ready', p4: 'p4 · consumed',
+        p1: 'p1 · prod. ready', p2: 'p2 · produced', p3: 'p3 · cons. ready', p4: 'p4 · has item', p5: 'p5 · buffer', p6: 'p6 · free (N)',
         t1: 't1 · produce', t2: 't2 · deposit', t3: 't3 · withdraw', t4: 't4 · consume',
       },
     },
@@ -711,6 +712,7 @@ export class PetriDetail implements OnDestroy {
   }
 
   resetNet(): void {
+    if (this.auto()) this.toggleAuto();
     this.places.set(structuredClone(this.net().places));
     this.history.set([]);
     this.msg.set(null);
@@ -720,7 +722,7 @@ export class PetriDetail implements OnDestroy {
     if (!this.net().editable) return;
     const ps = this.places().map((p) => ({ ...p }));
     const p = ps.find((x) => x.id === pid)!;
-    p.tokens = (p.tokens + 1) % 5;
+    p.tokens = p.tokens >= 4 ? 0 : p.tokens + 1; // disparando se puede pasar de 4
     this.places.set(ps);
     const n = p.tokens;
     this.msg.set((t) => t.placeTokens(pid, n));

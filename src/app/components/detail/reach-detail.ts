@@ -144,6 +144,7 @@ const ES = {
   bounded: (n: number, d: number) =>
     `Grafo completo: <strong>${n} marcados alcanzables</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodos sin salida), acotada (ningún lugar supera ${UNBOUND_LIMIT} tokens). Esto es VERIFICAR: propiedades demostradas para TODAS las ejecuciones posibles.`,
   bfsDone: (n: number) => `BFS terminado: exploró ${n} marcados siguiendo todas las transiciones habilitadas.`,
+  bfsCut: (n: number) => `BFS cortado en ${n} marcados: siempre queda alguno nuevo por explorar.`,
 };
 
 const EN: typeof ES = {
@@ -181,6 +182,7 @@ const EN: typeof ES = {
   bounded: (n, d) =>
     `Complete graph: <strong>${n} reachable markings</strong>, <strong>${d} deadlock${d === 1 ? '' : 's'}</strong> (nodes with no way out), bounded (no place goes past ${UNBOUND_LIMIT} tokens). This is VERIFYING: properties proven for ALL possible runs.`,
   bfsDone: (n) => `BFS finished: it explored ${n} markings following every enabled transition.`,
+  bfsCut: (n) => `BFS cut short at ${n} markings: there is always a new one left to explore.`,
 };
 
 type Text = typeof ES;
@@ -619,6 +621,6 @@ export class ReachDetail implements OnInit {
         html: (t) => t.bounded(n, deadlocks),
       });
     }
-    this.msg.set((t) => t.bfsDone(n));
+    this.msg.set((t) => (unbounded ? t.bfsCut(n) : t.bfsDone(n)));
   }
 }

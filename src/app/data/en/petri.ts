@@ -39,7 +39,7 @@ export const PETRI: Section = {
 <li><strong>Boundedness</strong>: the net is <em>k-bounded</em> if no place exceeds k tokens in any reachable marking (finite graph). Example 2 from the lectures is NOT bounded: one place grows without limit → infinite graph. When modelling a buffer, that's a buffer that blows up.</li>
 <li><strong>Deadlock</strong>: a <strong>dead marking</strong> = a node with no outgoing edges (no transition enabled). If there is none, the net is <strong>deadlock-free</strong>. Careful: that doesn't make it <strong>live</strong>. Liveness requires that <em>every</em> transition can fire again from <em>every</em> reachable marking, and a net can never get stuck and still have a transition that is never enabled again.</li>
 <li><strong>Reversibility</strong>: can M₀ be reached again from every marking?</li>
-<li><strong>Mutual exclusion</strong>: is there any reachable marking with tokens in P3 and P4 at the same time? If there isn't, exclusion is <strong>proven</strong> for every possible interleaving.</li>
+<li><strong>Mutual exclusion</strong>: is there any reachable marking with both processes in the critical section? In the "Mutex" net of the simulator, that means tokens in P3 and P4 at the same time. If there is none, exclusion is <strong>proven</strong> for every possible interleaving.</li>
 </ul>
 <span class="warn">"I tried it a thousand times and it never hung" vs "the reachability graph has no dead markings": the first is anecdotal evidence, the second is a PROOF. That contrast is exactly the value of modelling with Petri nets.</span>`,
     },

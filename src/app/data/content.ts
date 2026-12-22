@@ -736,7 +736,7 @@ if wait_result.is_leader() {
 <li><strong>Acotación</strong>: la red es <em>k-acotada</em> si ningún lugar supera k tokens en ningún marcado alcanzable (grafo finito). El Ejemplo 2 de la teórica NO es acotada: un lugar crece sin límite → grafo infinito. Modelando un buffer, eso es un buffer que explota.</li>
 <li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno, la red está <strong>libre de deadlock</strong>. Ojo: eso no la hace <strong>viva</strong>. Viva exige que <em>toda</em> transición pueda volver a dispararse desde <em>cualquier</em> marcado alcanzable, y una red puede no trabarse nunca y aun así tener una transición que no se habilita nunca más.</li>
 <li><strong>Reversibilidad</strong>: ¿desde todo marcado se puede volver a M₀?</li>
-<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
+<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con los dos procesos en la sección crítica? En la red "Mutex" del simulador, eso es tener tokens en P3 y P4 a la vez. Si no existe ninguno, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
 </ul>
 <span class="warn">"Lo probé mil veces y nunca se colgó" vs "el grafo de alcance no tiene marcados muertos": lo primero es evidencia anecdótica, lo segundo es una DEMOSTRACIÓN. Ese contraste es exactamente el valor de modelar con redes de Petri.</span>`,
       },
