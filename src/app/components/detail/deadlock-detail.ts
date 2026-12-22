@@ -46,11 +46,11 @@ const ES = {
   notes: {
     naive: 'Las 4 condiciones se cumplen → el deadlock es <strong>posible</strong> (no seguro: hace falta el timing exacto).',
     orden:
-      'Todos toman los tenedores en <strong>orden global creciente</strong> (F4 invierte su orden natural) → no puede cerrarse el ciclo: se rompe la espera circular.',
+      'Todos toman los tenedores en <strong>orden global creciente</strong> (así F0 empieza por el lado contrario al de los demás) → no puede cerrarse el ciclo: se rompe la espera circular.',
     mozo: `Un semáforo con <strong>${N - 1} permisos</strong>: nunca están los 5 sentados a la vez → siempre alguno consigue ambos tenedores: se rompe la espera circular.`,
   } as Record<Mode, string>,
   setMode: {
-    naive: 'Modo naïve: cada filósofo agarra primero SU tenedor derecho. Con el timing justo… deadlock.',
+    naive: 'Modo naïve: cada filósofo agarra primero SU tenedor izquierdo. Con el timing justo… deadlock.',
     orden: 'Orden global: los recursos se piden siempre en el mismo orden (jerarquía). Adiós ciclo.',
     mozo: `Mozo: a lo sumo ${N - 1} filósofos con hambre a la mesa (semáforo con N−1 permisos).`,
   } as Record<Mode, string>,
@@ -60,10 +60,10 @@ const ES = {
   grab: (p: number, f: number, g: number) => `F${p} agarra el tenedor ${f} y va por el ${g}.`,
   ate: (p: number, meals: number) => `F${p} termina de comer (${meals}) y suelta los dos tenedores.`,
   dead:
-    '<strong>DEADLOCK</strong>: F0→espera el tenedor de F1→espera el de F2→…→espera el de F0. ' +
+    '<strong>DEADLOCK</strong>: F0→espera el tenedor de F4→espera el de F3→…→espera el de F0. ' +
     'Ciclo cerrado, nadie suelta nada (hold and wait + sin desalojo). Cambiá de estrategia o tocá Reproducir para otra ronda.',
   allDone:
-    `<span class="evlog-end"><strong>Se pausó solo</strong>: los ${N} comieron ${ROUND} veces sin deadlock. ` +
+    `<span class="evlog-end"><strong>Se pausó solo</strong>: los ${N} terminaron de comer sin deadlock. ` +
     'Reproducir arranca otra ronda; en modo naïve probá <strong>Todos con hambre</strong>.</span>',
 };
 
@@ -93,11 +93,11 @@ const EN: typeof ES = {
   notes: {
     naive: 'All 4 conditions hold → deadlock is <strong>possible</strong> (not certain: it takes the exact timing).',
     orden:
-      'Everyone takes the forks in <strong>increasing global order</strong> (P4 reverses its natural order) → the cycle can\'t close: circular wait is broken.',
+      'Everyone takes the forks in <strong>increasing global order</strong> (so P0 starts on the opposite side from the rest) → the cycle can\'t close: circular wait is broken.',
     mozo: `A semaphore with <strong>${N - 1} permits</strong>: all 5 are never seated at once → someone always gets both forks: circular wait is broken.`,
   },
   setMode: {
-    naive: 'Naïve mode: each philosopher grabs ITS right fork first. With just the right timing… deadlock.',
+    naive: 'Naïve mode: each philosopher grabs ITS left fork first. With just the right timing… deadlock.',
     orden: 'Global order: resources are always requested in the same order (a hierarchy). Goodbye, cycle.',
     mozo: `Waiter: at most ${N - 1} hungry philosophers at the table (a semaphore with N−1 permits).`,
   },
@@ -107,10 +107,10 @@ const EN: typeof ES = {
   grab: (p, f, g) => `P${p} grabs fork ${f} and goes for fork ${g}.`,
   ate: (p, meals) => `P${p} finishes eating (${meals}) and puts down both forks.`,
   dead:
-    "<strong>DEADLOCK</strong>: P0→waits for P1's fork→waits for P2's→…→waits for P0's. " +
+    "<strong>DEADLOCK</strong>: P0→waits for P4's fork→waits for P3's→…→waits for P0's. " +
     'Closed cycle, nobody lets go of anything (hold and wait + no preemption). Switch strategy or press Play for another round.',
   allDone:
-    `<span class="evlog-end"><strong>It paused by itself</strong>: all ${N} ate ${ROUND} times without a deadlock. ` +
+    `<span class="evlog-end"><strong>It paused by itself</strong>: all ${N} finished eating without a deadlock. ` +
     'Play starts another round; in naïve mode, try <strong>Everyone hungry</strong>.</span>',
 };
 
@@ -353,7 +353,7 @@ export class DeadlockDetail implements OnDestroy {
     return this.fy(i) + (this.py(owner) - this.fy(i)) * 0.42;
   }
 
-  /* --- tenedores de cada filósofo: fork i (derecha) y fork i-1 (izquierda) --- */
+  /* --- tenedores, sentado de cara a la mesa: fork i (izquierda) y fork i-1 (derecha) --- */
   private forkA(id: number): number {
     return id; // el que agarra primero en modo naïve
   }
@@ -370,25 +370,25 @@ export class DeadlockDetail implements OnDestroy {
     return this.forkB(id);
   }
 
-  /* estado: pensando (gris) · esperando tenedores (ámbar) · comiendo (azul) · en deadlock (rojo) */
-  private st(p: Phil): 'idle' | 'want' | 'act' | 'dead' {
+  /* estado: pensando (gris) · esperando tenedores (ámbar) · comiendo (azul) · en deadlock (rojo) · terminó (verde) */
+  private st(p: Phil): 'idle' | 'want' | 'act' | 'dead' | 'done' {
     if (this.deadlocked()) return 'dead';
+    if (p.state === 'done') return 'done';
     if (p.state === 'eat') return 'act';
     if (p.state === 'think') return 'idle';
     return 'want';
   }
 
   philLabel(p: Phil): string {
-    const l = this.t().labels;
-    return p.state === 'done' ? l.done : l[this.st(p)];
+    return this.t().labels[this.st(p)];
   }
 
   philFill(p: Phil): string {
-    return { idle: '#161c24', want: '#241c0c', act: '#13254a', dead: '#2a1518' }[this.st(p)];
+    return { idle: '#161c24', want: '#241c0c', act: '#13254a', dead: '#2a1518', done: '#12261a' }[this.st(p)];
   }
 
   philStroke(p: Phil): string {
-    return { idle: '#8b97a6', want: '#e0a43a', act: '#4c8dff', dead: '#ef5350' }[this.st(p)];
+    return { idle: '#8b97a6', want: '#e0a43a', act: '#4c8dff', dead: '#ef5350', done: '#3fb950' }[this.st(p)];
   }
 
   philDash(p: Phil): string | null {
@@ -425,6 +425,11 @@ export class DeadlockDetail implements OnDestroy {
   }
 
   allHungry(): void {
+    // trabados no pueden tener hambre de nuevo: arranca otra ronda, ya con todos hambrientos
+    if (this.deadlocked()) {
+      this.logEv((t) => t.againDead);
+      this.softReset();
+    }
     const ps = this.phils().map((p) =>
       p.state === 'done' ? { ...p, state: 'think' as PState, left: 1, t: p.dur } : p.state === 'think' ? { ...p, t: p.dur } : { ...p },
     );
