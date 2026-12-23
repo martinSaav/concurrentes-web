@@ -142,40 +142,42 @@ const EN: typeof ES = {
       </div>
 
       <div class="canvas">
-        <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none">
-          @for (n of visibleNodes(); track n.id) {
-            @if (n.parent; as p) {
-              <line
-                [attr.x1]="nodeX(p)" [attr.y1]="nodeY(p) + 6"
-                [attr.x2]="n.x" [attr.y2]="n.y - 6"
-                [class.hot]="isActive(n)"
-              />
-            }
-          }
-        </svg>
-
-        @for (n of visibleNodes(); track n.id) {
-          <div
-            class="node"
-            [class.active]="isActive(n)"
-            [class.sorted]="isSorted(n) && !isActive(n)"
-            [style.left.%]="n.x"
-            [style.top.%]="n.y"
-          >
-            {{ nodeContent(n) }}
+        <div class="top">
+          <div class="badge" [class.max]="curThreads() === 4">
+            {{ t().threads }} <strong>{{ curThreads() }}</strong>
+            @if (curThreads() === 4) { {{ t().maxPar }} }
           </div>
-        }
-
-        <div class="badge" [class.max]="curThreads() === 4">
-          {{ t().threads }} <strong>{{ curThreads() }}</strong>
-          @if (curThreads() === 4) { {{ t().maxPar }} }
-        </div>
-        <div class="phase">
           @switch (curPhase()) {
             @case ('fork') { <span class="chip">FORK ↓</span> }
             @case ('work') { <span class="chip act">{{ t().parallel }}</span> }
             @case ('join') { <span class="chip">JOIN ↑</span> }
             @case ('done') { <span class="chip ok">{{ t().sorted }}</span> }
+          }
+        </div>
+
+        <div class="tree">
+          <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none">
+            @for (n of visibleNodes(); track n.id) {
+              @if (n.parent; as p) {
+                <line
+                  [attr.x1]="nodeX(p)" [attr.y1]="nodeY(p) + 6"
+                  [attr.x2]="n.x" [attr.y2]="n.y - 6"
+                  [class.hot]="isActive(n)"
+                />
+              }
+            }
+          </svg>
+
+          @for (n of visibleNodes(); track n.id) {
+            <div
+              class="node"
+              [class.active]="isActive(n)"
+              [class.sorted]="isSorted(n) && !isActive(n)"
+              [style.left.%]="n.x"
+              [style.top.%]="n.y"
+            >
+              {{ nodeContent(n) }}
+            </div>
           }
         </div>
       </div>
@@ -190,7 +192,9 @@ const EN: typeof ES = {
   `,
   styles: `
     /* el árbol no se estira más allá de 760px: en pantallas anchas quedaba desparramado */
-    .canvas { position: relative; min-height: 300px; max-width: 760px; margin: 0 auto; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; overflow: hidden; }
+    .canvas { max-width: 760px; margin: 0 auto; background: var(--w-stage); border: 1px solid var(--w-line); border-radius: 10px; overflow: hidden; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 10px 0; }
+    .tree { position: relative; height: 270px; }
     .wires { position: absolute; inset: 0; width: 100%; height: 100%; }
     .wires line { stroke: #3a4554; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; transition: stroke 0.3s; }
     .wires line.hot { stroke: var(--st-act); stroke-dasharray: none; }
@@ -204,12 +208,16 @@ const EN: typeof ES = {
     .node.active { background: var(--st-act-bg); border: 2px solid var(--st-act); color: #fff; }
     .node.sorted { background: var(--st-ok-bg); border-color: var(--st-ok); color: var(--st-ok-fg); }
 
-    .badge { position: absolute; top: 10px; left: 10px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; color: var(--text-dim); }
+    .badge { background: var(--w-card); border: 1px solid var(--w-line); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; color: var(--text-dim); }
     .badge strong { color: #fff; font-family: Consolas, monospace; }
     .badge.max { border-color: var(--st-act); color: var(--st-act-fg); }
     .badge.max strong { color: var(--st-act-fg); }
-    .phase { position: absolute; top: 10px; right: 10px; }
     .legend.under { justify-content: center; margin-top: 8px; }
+
+    /* en el celular no entran los dos en un renglón cuando los hilos llegan al máximo */
+    @media (max-width: 720px) {
+      .top { flex-direction: column; align-items: flex-start; }
+    }
   `,
 })
 export class ForkjoinDetail extends SteppedAnim implements OnDestroy {
