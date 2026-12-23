@@ -74,6 +74,7 @@ const ES = {
   executor: 'EXECUTOR (1 hilo)',
   allDone: 'todas las tareas completadas',
   idleExec: 'ocioso: espera que el waker encole algo',
+  notStarted: 'todavía no arrancó: las 3 tareas esperan en la ready queue',
   stuck: '<code>thread::sleep</code> NO devuelve Pending: el executor queda preso. Nadie más corre.',
   readyQueue: 'ready queue:',
   emptyQueue: 'vacía',
@@ -92,6 +93,8 @@ const ES = {
     'Ahora <code>timer</code> usa <code>std::thread::sleep</code> (bloqueante) en vez de <code>tokio::time::sleep(...).await</code>. Reset y mirá el desastre.',
   setAsync: '<code>timer</code> vuelve a usar el sleep async (devuelve Pending y libera el hilo).',
   poll: (name: string) => `executor hace <code>poll(${name})</code>: la tarea avanza hasta su próximo <code>.await</code>.`,
+  pollBlocking: (name: string) =>
+    `executor hace <code>poll(${name})</code>: en <code>thread::sleep</code> no hay ningún <code>.await</code>, así que no suelta el hilo hasta terminar.`,
   readyDone: (name: string) => `<code>${name}</code> devolvió <code>Ready</code>: tarea completada.`,
   pendingAt: (name: string, label: string) =>
     `<code>${name}</code> llegó a "${label}" → devuelve <code>Pending</code>, registra su <strong>waker</strong> y suelta el hilo.`,
@@ -114,6 +117,7 @@ const EN: typeof ES = {
   executor: 'EXECUTOR (1 thread)',
   allDone: 'all tasks completed',
   idleExec: 'idle: waiting for the waker to queue something',
+  notStarted: 'not started yet: the 3 tasks wait in the ready queue',
   stuck: "<code>thread::sleep</code> DOESN'T return Pending: the executor is held hostage. Nothing else runs.",
   readyQueue: 'ready queue:',
   emptyQueue: 'empty',
@@ -132,6 +136,8 @@ const EN: typeof ES = {
     'Now <code>timer</code> uses <code>std::thread::sleep</code> (blocking) instead of <code>tokio::time::sleep(...).await</code>. Reset and watch the disaster.',
   setAsync: '<code>timer</code> goes back to the async sleep (it returns Pending and frees the thread).',
   poll: (name) => `the executor calls <code>poll(${name})</code>: the task runs until its next <code>.await</code>.`,
+  pollBlocking: (name) =>
+    `the executor calls <code>poll(${name})</code>: there is no <code>.await</code> at <code>thread::sleep</code>, so it doesn't let go of the thread until it finishes.`,
   readyDone: (name) => `<code>${name}</code> returned <code>Ready</code>: task completed.`,
   pendingAt: (name, label) =>
     `<code>${name}</code> reached "${label}" → returns <code>Pending</code>, registers its <strong>waker</strong> and lets go of the thread.`,
@@ -187,7 +193,7 @@ type Text = typeof ES;
               } @else if (allDone()) {
                 <span class="ex-free">{{ t().allDone }}</span>
               } @else {
-                <span class="ex-free">{{ t().idleExec }}</span>
+                <span class="ex-free">{{ simT() === 0 ? t().notStarted : t().idleExec }}</span>
               }
             </div>
             @if (stuck()) {
@@ -230,14 +236,12 @@ type Text = typeof ES;
               <div class="strip">
                 @for (s of tk.segs; track $index; let i = $index) {
                   <div
-                    class="sg"
-                    [class.cpu]="s.kind === 'cpu'"
-                    [class.io]="s.kind === 'io'"
+                    [class]="'sg ' + segCls(tk, i)"
                     [style.flex]="s.ms"
-                    [title]="t().segLabels[tk.id][i]"
+                    [title]="segLabel(tk, i)"
                   >
                     <div class="seg-fill" [style.width.%]="segFill(tk, i)"></div>
-                    <span class="seg-label">{{ s.kind === 'io' ? 'I/O' : 'CPU' }} · {{ t().segLabels[tk.id][i] }}</span>
+                    <span class="seg-label">{{ segLabel(tk, i) }}</span>
                   </div>
                 }
               </div>
@@ -292,6 +296,8 @@ type Text = typeof ES;
     .seg-fill { position: absolute; inset: 0 auto 0 0; }
     .sg.cpu .seg-fill { background: var(--st-act); opacity: 0.55; }
     .sg.io .seg-fill { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 4px, #6b5118 4px, #6b5118 8px); }
+    /* thread::sleep: espera, pero sin soltar el hilo */
+    .sg.blk .seg-fill { background: var(--st-dead); opacity: 0.45; }
     .seg-label { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 6px; font-size: 0.6rem; color: var(--text); white-space: nowrap; overflow: hidden; }
 
     @media (max-width: 720px) {
@@ -357,6 +363,21 @@ export class AsyncDetail implements OnDestroy {
     return this.tasks()[id].name;
   }
 
+  /** con thread::sleep, el sleep de `timer` no es un .await: se queda con el hilo */
+  private sleepsBlocking(t: Task): boolean {
+    return this.blocking() && t.id === 2;
+  }
+
+  segCls(t: Task, i: number): 'cpu' | 'io' | 'blk' {
+    return t.segs[i].kind === 'io' && this.sleepsBlocking(t) ? 'blk' : t.segs[i].kind;
+  }
+
+  segLabel(t: Task, i: number): string {
+    const cls = this.segCls(t, i);
+    if (cls === 'blk') return 'thread::sleep(2s)';
+    return `${cls === 'io' ? 'I/O' : 'CPU'} · ${this.t().segLabels[t.id][i]}`;
+  }
+
   segFill(t: Task, i: number): number {
     if (i < t.segIdx || t.state === 'done') return 100;
     if (i > t.segIdx) return 0;
@@ -404,7 +425,8 @@ export class AsyncDetail implements OnDestroy {
       this.currentId.set(id);
       ts[id].state = 'running';
       const name = ts[id].name;
-      this.logEv((x) => x.poll(name));
+      const blocks = this.sleepsBlocking(ts[id]) && ts[id].segIdx === 0;
+      this.logEv((x) => (blocks ? x.pollBlocking(name) : x.poll(name)));
     }
 
     // avanzar la tarea que tiene el hilo
@@ -413,7 +435,7 @@ export class AsyncDetail implements OnDestroy {
       this.busyT.update((v) => v + dt);
       const t = ts[curId];
       const seg = t.segs[t.segIdx];
-      const isBlockingIo = seg.kind === 'io' && this.blocking() && t.id === 2;
+      const isBlockingIo = seg.kind === 'io' && this.sleepsBlocking(t);
       if (seg.kind === 'cpu' || isBlockingIo) {
         t.segT += dt;
         if (t.segT >= seg.ms) {
@@ -424,7 +446,7 @@ export class AsyncDetail implements OnDestroy {
             this.currentId.set(null);
             const name = t.name;
             this.logEv((x) => x.readyDone(name));
-          } else if (t.segs[t.segIdx].kind === 'io' && !(this.blocking() && t.id === 2)) {
+          } else if (t.segs[t.segIdx].kind === 'io' && !this.sleepsBlocking(t)) {
             t.state = 'pending';
             this.currentId.set(null);
             const { name, id, segIdx } = t;
