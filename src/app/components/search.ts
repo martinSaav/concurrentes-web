@@ -404,9 +404,6 @@ export class Search {
 
   go(h: Hit): void {
     this.close();
-    this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx }).then(() => {
-      // el fragment no siempre alcanza (el tema puede montarse después): scroll manual
-      setTimeout(() => document.getElementById('t' + h.idx)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    void this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx });
   }
 }

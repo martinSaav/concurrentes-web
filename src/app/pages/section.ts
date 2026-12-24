@@ -1,7 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+} from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { I18n } from '../i18n';
+import { PageScroller } from '../scroll';
 import { RaceDetail } from '../components/detail/race-detail';
 import { MutexDetail } from '../components/detail/mutex-detail';
 import { SemDetail } from '../components/detail/sem-detail';
@@ -381,6 +391,20 @@ export class SectionPage {
     ),
   );
 
+  constructor() {
+    // otro idioma cambia el HTML de todos los temas, y con él se pliegan las respuestas. El efecto
+    // corre antes de que la página se actualice: todavía se puede anotar lo que se estaba viendo
+    const scroller = inject(PageScroller);
+    const injector = inject(Injector);
+    let shown = this.i18n.lang();
+    effect(() => {
+      const lang = this.i18n.lang();
+      if (lang === shown) return;
+      shown = lang;
+      afterNextRender(scroller.hold(), { injector });
+    });
+  }
+
   readonly prev = computed(() => {
     const all = this.i18n.sections();
     const i = all.findIndex((s) => s.slug === this.slug());
@@ -397,11 +421,7 @@ export class SectionPage {
     const href = a?.getAttribute('href');
     if (!href?.startsWith('/s/')) return;
     e.preventDefault();
-    const frag = href.split('#')[1];
-    void this.router.navigateByUrl(href).then(() => {
-      // el tema puede montarse después de navegar (otra sección)
-      if (frag) setTimeout(() => document.getElementById(frag)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    void this.router.navigateByUrl(href);
   }
 
   readonly next = computed(() => {

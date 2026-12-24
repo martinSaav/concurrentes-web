@@ -66,6 +66,7 @@ src/
 └── app/
     ├── app.routes.ts           "/" (home) and "/s/:slug" (a section)
     ├── i18n.ts                 language signal, localStorage, injectText(es, en)
+    ├── scroll.ts               where the page lands after navigating (widgets load late and move it)
     ├── pages/
     │   ├── home.ts             landing page with the list of sections
     │   └── section.ts          renders a section's topics and picks each topic's widget

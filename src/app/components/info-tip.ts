@@ -461,14 +461,12 @@ export class InfoTip {
     if (!e.shiftKey) this.focusAfter(a);
   }
 
-  /** link a un tema: navegar sin recargar y bajar hasta el tema (puede montarse después de navegar) */
+  /** link a un tema: navegar sin recargar */
   goTo(e: MouseEvent, to: TopicRef): void {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     this.close();
-    this.router.navigate(['/s', to.slug], { fragment: 't' + to.idx }).then(() => {
-      setTimeout(() => this.doc.getElementById('t' + to.idx)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    void this.router.navigate(['/s', to.slug], { fragment: 't' + to.idx });
   }
 
   private itemFor(code: Element): RustItem | null {
