@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { LoadError } from '../load-error';
 import { I18n } from '../../i18n';
 
 export interface Question {
@@ -1832,7 +1833,7 @@ function shuffled(n: number): number[] {
 
 @Component({
   selector: 'app-quiz-detail',
-  imports: [Icon],
+  imports: [Icon, LoadError],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -1843,6 +1844,10 @@ function shuffled(n: number): number[] {
         </div>
         <div class="score">{{ t().score }} <b>{{ score() }}</b> / {{ answeredCount() }}</div>
       </div>
+
+      @if (enFailed()) {
+        <app-load-error english />
+      }
 
       <div class="filters">
         <button type="button" class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">{{ t().all }} ({{ total }})</button>
@@ -1962,6 +1967,8 @@ export class QuizDetail {
 
   /** banco en inglés: se baja recién cuando hace falta */
   private readonly enBank = signal<Question[] | null>(null);
+  /** no se pudo bajar: las preguntas quedan en castellano y se avisa */
+  readonly enFailed = signal(false);
   private readonly bank = computed(() => (this.i18n.lang() === 'en' && this.enBank()) || QUESTIONS);
 
   /**
@@ -1991,8 +1998,15 @@ export class QuizDetail {
 
   constructor() {
     effect(() => {
+      this.enFailed.set(false);
       if (this.i18n.lang() !== 'en' || this.enBank()) return;
-      void import('./quiz-questions.en').then((m) => this.enBank.set(m.QUESTIONS_EN));
+      import('./quiz-questions.en').then(
+        (m) => this.enBank.set(m.QUESTIONS_EN),
+        (e) => {
+          console.error(e);
+          this.enFailed.set(this.i18n.lang() === 'en');
+        },
+      );
     });
   }
 

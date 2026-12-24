@@ -74,6 +74,7 @@ src/
     │   ├── kit/                shared widget pieces (event log, icons, common texts)
     │   ├── info-tip.ts         Rust and glossary popovers
     │   ├── search.ts           the Ctrl+K search
+    │   ├── load-error.ts       the notice shown when part of the page can't be downloaded
     │   └── refs.ts             "further reading" links under a topic
     └── data/
         ├── content.ts          the Spanish sections and topics (HTML strings)
@@ -93,7 +94,7 @@ src/
 - **Both languages, always.** Spanish topics live in `data/content.ts`, and their English versions in `data/en/<slug>.ts`, with the same slugs and the same topic order. Widgets keep their texts in an `ES` object and an `EN` object read through `injectText(ES, EN)`.
 - **Topics are HTML strings.** Besides plain HTML you can use `.tip` and `.warn` callouts, `.rust` code blocks, `.formula`, and `<div class="tablewrap"><table>` for tables that scroll on mobile.
 - **Code and pseudocode are in English** on both versions of the site.
-- **A new widget** is a standalone component in `components/detail/`. Register it in the `@switch` in `pages/section.ts` inside `@defer (on viewport; prefetch on idle)`, then set `widget: '<name>'` on the topic.
+- **A new widget** is a standalone component in `components/detail/`. Register it in the `@switch` in `pages/section.ts` inside `@defer (on viewport; prefetch on idle)`, with the same `@placeholder` and `@error` as the others, then set `widget: '<name>'` on the topic.
 - **A new Rust item** in a `<code>` tag needs an entry or alias in `data/rust-items.ts`, and **new jargon** goes in `data/glossary.ts`, so their popovers work.
 - **A new topic** should come with quiz questions, in `components/detail/quiz-detail.ts` and `components/detail/quiz-questions.en.ts`.
 - **A new final** is a `Final` entry in `data/finales.ts` and `data/en/finales.ts`. Tag each exercise with its themes (`k`) so it shows up in the "what repeats" table.

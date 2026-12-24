@@ -4,6 +4,7 @@ import { Meta, Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { InfoTip } from './components/info-tip';
+import { LoadError } from './components/load-error';
 import { Search } from './components/search';
 import { I18n, Lang } from './i18n';
 
@@ -31,7 +32,7 @@ const EN: typeof ES = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Search, InfoTip],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Search, InfoTip, LoadError],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -40,6 +41,9 @@ export class App {
   private readonly router = inject(Router);
 
   readonly lang = this.i18n.lang;
+  readonly enFailed = this.i18n.failed;
+  /** el botón marcado: lo elegido, aunque todavía esté bajando; si no se pudo, lo que se ve */
+  readonly picked = computed(() => (this.enFailed() ? this.lang() : this.i18n.wanted()));
   readonly sections = this.i18n.sections;
   readonly t = computed(() => (this.lang() === 'en' ? EN : ES));
   readonly menuOpen = signal(false);
@@ -70,7 +74,7 @@ export class App {
   }
 
   setLang(l: Lang): void {
-    this.i18n.set(l);
+    void this.i18n.set(l);
   }
 
   toggleMenu(): void {

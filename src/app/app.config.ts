@@ -14,7 +14,7 @@ export const appConfig: ApplicationConfig = {
     // si el idioma guardado es inglés, el contenido llega antes del primer render (sin parpadeo en castellano)
     provideAppInitializer(() => {
       const i18n = inject(I18n);
-      return i18n.lang() === 'en' ? i18n.loadEn() : undefined;
+      return i18n.set(i18n.wanted());
     }),
     provideRouter(
       routes,
