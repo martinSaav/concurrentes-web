@@ -9,7 +9,7 @@ import { Injectable } from '@angular/core';
 const BLOCKS = '.page > :not(article), .page > article > *, .topic-body :is(p, li, pre, tr, summary)';
 const DETAILS = '.topic-body details';
 /** lo que no se ve de una respuesta plegada */
-const FOLDED = 'details:not([open]) > :not(summary)';
+export const FOLDED = 'details:not([open]) > :not(summary)';
 
 /** lo que se estaba viendo al salir de una página */
 interface Place {
@@ -36,6 +36,8 @@ export class PageScroller extends ViewportScroller {
   private stop = (): void => {};
   /** el router guarda la posición de cada página y la devuelve tal cual: sirve de clave */
   private readonly places = new WeakMap<[number, number], Place>();
+  /** qué mostrar en el próximo salto a un tema */
+  private aimed: { id: string; find: (topic: Element) => Element | null } | null = null;
 
   /** el router la llama al salir de una página */
   override getScrollPosition(): [number, number] {
@@ -64,7 +66,18 @@ export class PageScroller extends ViewportScroller {
   }
 
   override scrollToAnchor(id: string): void {
-    this.settle(() => document.getElementById(id)?.scrollIntoView());
+    const topic = document.getElementById(id);
+    const target = topic && this.aimed?.id === id ? this.aimed.find(topic) : null;
+    this.aimed = null;
+    this.settle(() => {
+      if (target?.isConnected) target.scrollIntoView({ block: 'center' });
+      else document.getElementById(id)?.scrollIntoView();
+    });
+  }
+
+  /** el próximo salto al tema `id` va a lo que devuelva `find` adentro de él; si es null, al comienzo */
+  aim(id: string, find: (topic: Element) => Element | null): void {
+    this.aimed = { id, find };
   }
 
   /** para cuando la página se rearma sin navegar: anota lo que se está viendo y devuelve cómo volver ahí */

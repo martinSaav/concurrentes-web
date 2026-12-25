@@ -2,9 +2,17 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, injec
 import { Router } from '@angular/router';
 import { Section } from '../data/content';
 import { I18n } from '../i18n';
+import { FOLDED, PageScroller } from '../scroll';
 
 /* Buscador global sobre todos los temas: título + contenido.
    Se abre con Ctrl/Cmd+K y navega a /s/{slug}#t{i}. */
+
+/** cuántos resultados se listan, como mucho */
+const MAX_HITS = 40;
+/** lo más que suma una palabra por repetirse en el texto */
+const MAX_REPEATS = 8;
+/** secciones para practicar: son largas y repiten lo que explica el resumen */
+const PRACTICE = ['finales', 'ejercicios', 'quiz'];
 
 interface Entry {
   slug: string;
@@ -64,6 +72,38 @@ function buildIndex(sections: Section[]): Entry[] {
   return out;
 }
 
+/** el texto de un elemento, como lo ve el buscador */
+function textOf(el: Element): string {
+  return norm(el.textContent ?? '').replace(/\s+/g, ' ');
+}
+
+/**
+ * Si en el tema no se ve lo que se buscó porque está en una respuesta plegada, abre la primera que
+ * lo tiene y devuelve el elemento donde aparece.
+ */
+function unfold(topic: Element, words: string[]): Element | null {
+  const visible = topic.cloneNode(true) as Element;
+  visible.querySelectorAll(FOLDED).forEach((x) => x.remove());
+  const seen = textOf(visible);
+  const folded = Array.from(topic.querySelectorAll<HTMLDetailsElement>('details:not([open])'));
+  // primero la frase completa; si no está en ningún lado, las palabras que no se ven
+  for (const want of [[words.join(' ')], words.filter((w) => !seen.includes(w))]) {
+    if (want.every((w) => seen.includes(w))) return null;
+    const has = (el: Element) => {
+      const text = textOf(el);
+      return want.every((w) => text.includes(w));
+    };
+    const answer = folded.find(has);
+    if (!answer) continue;
+    answer.open = true;
+    // el elemento más chico que lo tiene: el párrafo, y no la respuesta entera
+    let at: Element = answer;
+    for (let el: Element | undefined = at; el; el = Array.from(at.children).find(has)) at = el;
+    return at;
+  }
+  return null;
+}
+
 const ES = {
   search: 'Buscar',
   opener: 'Buscar…',
@@ -71,7 +111,7 @@ const ES = {
   clear: 'Limpiar',
   noHits: 'Sin resultados para',
   noHitsTip: 'Probá con menos palabras o un término de la materia.',
-  hits: (n: number) => `${n} resultado${n === 1 ? '' : 's'}`,
+  hits: (n: number, total: number) => (n < total ? `${n} de ${total} resultados` : `${n} resultado${n === 1 ? '' : 's'}`),
   keys: 'Atajos',
   move: 'moverse',
   open: 'abrir',
@@ -86,7 +126,7 @@ const EN: typeof ES = {
   clear: 'Clear',
   noHits: 'No results for',
   noHitsTip: 'Try fewer words or a term from the course.',
-  hits: (n: number) => `${n} result${n === 1 ? '' : 's'}`,
+  hits: (n, total) => (n < total ? `${n} of ${total} results` : `${n} result${n === 1 ? '' : 's'}`),
   keys: 'Shortcuts',
   move: 'move',
   open: 'open',
@@ -96,7 +136,6 @@ const EN: typeof ES = {
 };
 
 interface Hit extends Entry {
-  score: number;
   snippet: { txt: string; hit: boolean }[];
 }
 
@@ -141,7 +180,7 @@ interface Hit extends Entry {
           }
 
           @if (hits().length > 0) {
-            <div class="count">{{ t().hits(hits().length) }}</div>
+            <div class="count">{{ t().hits(hits().length, found().length) }}</div>
             <ul class="res">
               @for (h of hits(); track h.slug + '-' + h.idx; let i = $index) {
                 <li>
@@ -267,6 +306,7 @@ interface Hit extends Entry {
 })
 export class Search {
   private readonly router = inject(Router);
+  private readonly scroller = inject(PageScroller);
   private readonly boxRef = viewChild<ElementRef<HTMLInputElement>>('box');
 
   readonly isOpen = signal(false);
@@ -291,14 +331,19 @@ export class Search {
     }
   }
 
-  readonly hits = computed<Hit[]>(() => {
+  /** las palabras que se buscan; ninguna mientras el texto sea muy corto */
+  private readonly words = computed(() => {
     const raw = this.term().trim();
-    if (raw.length < 2) return [];
-    const idx = buildIndex(this.i18n.sections());
-    const words = norm(raw).split(/\s+/).filter(Boolean);
+    return raw.length < 2 ? [] : norm(raw).split(/\s+/).filter(Boolean);
+  });
 
-    const out: Hit[] = [];
-    for (const e of idx) {
+  /** todos los temas que las tienen, del que más coincide al que menos */
+  readonly found = computed<Entry[]>(() => {
+    const words = this.words();
+    if (!words.length) return [];
+
+    const out: { e: Entry; score: number }[] = [];
+    for (const e of buildIndex(this.i18n.sections())) {
       // todas las palabras deben aparecer en algún lado del tema
       if (!words.every((w) => e.hay.includes(w))) continue;
 
@@ -310,13 +355,21 @@ export class Search {
       for (const w of words) {
         if (e.titleNorm.includes(w)) score += 100;
         const n = e.hay.split(w).length - 1;
-        score += Math.min(n, 8);
+        score += Math.min(n, MAX_REPEATS);
+        // a igual título o frase, primero el tema que lo explica
+        if (PRACTICE.includes(e.slug)) score -= MAX_REPEATS;
       }
-      out.push({ ...e, score, snippet: this.makeSnippet(e.text, words) });
+      out.push({ e, score });
     }
-    out.sort((a, b) => b.score - a.score);
-    return out.slice(0, 40);
+    return out.sort((a, b) => b.score - a.score).map((x) => x.e);
   });
+
+  /** los que entran en la lista */
+  readonly hits = computed<Hit[]>(() =>
+    this.found()
+      .slice(0, MAX_HITS)
+      .map((e) => ({ ...e, snippet: this.makeSnippet(e.text, this.words()) })),
+  );
 
   /** fragmento del texto alrededor del primer match, con las palabras resaltadas */
   private makeSnippet(text: string, words: string[]): { txt: string; hit: boolean }[] {
@@ -404,6 +457,8 @@ export class Search {
 
   go(h: Hit): void {
     this.close();
+    const words = this.words();
+    this.scroller.aim('t' + h.idx, (topic) => unfold(topic, words));
     void this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx });
   }
 }
