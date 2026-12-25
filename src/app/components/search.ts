@@ -142,7 +142,8 @@ interface Hit extends Entry {
 @Component({
   selector: 'app-search',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // atajo global Ctrl/Cmd + K (Angular saca el listener solo al destruir el componente)
+  // atajo global Ctrl/Cmd + K, y todo el teclado mientras está abierto (Angular saca el listener
+  // solo al destruir el componente)
   host: { '(document:keydown)': 'onGlobalKey($event)' },
   template: `
     <button class="opener" (click)="open()" [attr.aria-label]="t().search">
@@ -153,7 +154,14 @@ interface Hit extends Entry {
 
     @if (isOpen()) {
       <div class="ov" (click)="close()">
-        <div class="panel" (click)="$event.stopPropagation()">
+        <div
+          #panel
+          class="panel"
+          role="dialog"
+          aria-modal="true"
+          [attr.aria-label]="t().search"
+          (click)="$event.stopPropagation()"
+        >
           <div class="ibar">
             <span class="ii">🔍</span>
             <input
@@ -162,7 +170,6 @@ interface Hit extends Entry {
               [placeholder]="t().placeholder(topicCount())"
               [value]="term()"
               (input)="onInput($event)"
-              (keydown)="onKey($event)"
               autocomplete="off"
               spellcheck="false"
             />
@@ -189,7 +196,8 @@ interface Hit extends Entry {
                     [class.sel]="i === cursor()"
                     [style.--c]="h.color"
                     (click)="go(h)"
-                    (mouseenter)="cursor.set(i)"
+                    (focus)="cursor.set(i)"
+                    (mousemove)="onMouse($event, i)"
                   >
                     <span class="rsec"><span class="rico">{{ h.icon }}</span>{{ h.secShort }}</span>
                     <span class="rtit">{{ h.title }}</span>
@@ -263,7 +271,7 @@ interface Hit extends Entry {
       flex: 1; min-width: 0; background: transparent; border: none; outline: none;
       color: var(--text); font: inherit; font-size: 1rem;
     }
-    .ibar input::placeholder { color: #5c6a8e; }
+    .ibar input::placeholder { color: var(--text-dim); }
     .clr { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 0.8rem; padding: 2px 6px; border-radius: 5px; }
     .clr:hover { background: var(--panel-2); color: var(--text); }
 
@@ -288,7 +296,7 @@ interface Hit extends Entry {
     .empty span { display: block; margin-top: 5px; font-size: 0.76rem; }
 
     .hintbox { padding: 14px 16px 18px; }
-    .hh { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: #5c6a8e; font-weight: 700; margin-bottom: 7px; }
+    .hh { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 700; margin-bottom: 7px; }
     .hl { display: flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--text-dim); margin-bottom: 16px; flex-wrap: wrap; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chip {
@@ -308,6 +316,9 @@ export class Search {
   private readonly router = inject(Router);
   private readonly scroller = inject(PageScroller);
   private readonly boxRef = viewChild<ElementRef<HTMLInputElement>>('box');
+  private readonly panelRef = viewChild<ElementRef<HTMLElement>>('panel');
+  /** lo que tenía el foco antes de abrir */
+  private back: Element | null = null;
 
   readonly isOpen = signal(false);
   readonly term = signal('');
@@ -328,6 +339,8 @@ export class Search {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       this.isOpen() ? this.close() : this.open();
+    } else if (this.isOpen()) {
+      this.onKey(e);
     }
   }
 
@@ -413,12 +426,15 @@ export class Search {
   }
 
   open(): void {
+    this.back = document.activeElement;
     this.isOpen.set(true);
     this.cursor.set(0);
   }
 
+  /** cierra y devuelve el foco, sin mover la página */
   close(): void {
     this.isOpen.set(false);
+    if (this.back instanceof HTMLElement) this.back.focus({ preventScroll: true });
   }
 
   focusBox(): void {
@@ -430,33 +446,49 @@ export class Search {
     this.cursor.set(0);
   }
 
-  onKey(e: KeyboardEvent): void {
+  private onKey(e: KeyboardEvent): void {
     const n = this.hits().length;
     if (e.key === 'Escape') {
       e.preventDefault();
       this.close();
-    } else if (e.key === 'ArrowDown' && n) {
+    } else if (e.key === 'Tab') {
+      this.keepInside(e);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
       e.preventDefault();
-      this.cursor.update((c) => (c + 1) % n);
+      this.cursor.update((c) => (c + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
       this.scrollToCursor();
-    } else if (e.key === 'ArrowUp' && n) {
-      e.preventDefault();
-      this.cursor.update((c) => (c - 1 + n) % n);
-      this.scrollToCursor();
-    } else if (e.key === 'Enter' && n) {
+      // si el foco había quedado en un resultado, Enter abriría ese y no el marcado
+      this.focusBox();
+    } else if (e.key === 'Enter' && n && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       this.go(this.hits()[this.cursor()]);
     }
   }
 
+  /** lo de atrás está tapado: del último control, Tab vuelve al primero */
+  private keepInside(e: KeyboardEvent): void {
+    const panel = this.panelRef()?.nativeElement;
+    if (!panel) return;
+    const all = Array.from(panel.querySelectorAll<HTMLElement>('input, button'));
+    if (e.shiftKey) all.reverse();
+    const at = document.activeElement;
+    if (at !== all[all.length - 1] && panel.contains(at)) return;
+    e.preventDefault();
+    all[0].focus();
+  }
+
+  /** solo si se mueve de verdad: con las flechas la lista se desplaza y las filas pasan bajo el mouse quieto */
+  onMouse(e: MouseEvent, i: number): void {
+    if (e.movementX || e.movementY) this.cursor.set(i);
+  }
+
   private scrollToCursor(): void {
-    queueMicrotask(() => {
-      document.querySelector('app-search .row.sel')?.scrollIntoView({ block: 'nearest' });
-    });
+    // por posición y no por .sel: la clase recién cambia de fila en el próximo render
+    document.querySelectorAll('app-search .row')[this.cursor()]?.scrollIntoView({ block: 'nearest' });
   }
 
   go(h: Hit): void {
-    this.close();
+    this.isOpen.set(false);
     const words = this.words();
     this.scroller.aim('t' + h.idx, (topic) => unfold(topic, words));
     void this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx });

@@ -14,6 +14,8 @@
   gap: 18px;
   position: sticky;
   top: 0;
+  /* el overlay del buscador vive acá adentro: tiene que tapar el contenido y las ventanitas (150) */
+  z-index: 160;
   height: 100vh;
   overflow-y: auto;
 }
