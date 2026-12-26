@@ -1197,7 +1197,7 @@ ${sub('1.2 b) And starvation of mapping?')}
 <div class="tablewrap"><table>
 <tr><th>Actor</th><th>Responsibility</th><th>Internal state</th></tr>
 <tr><td><strong>Coordinator</strong> (one)</td><td>Receives the editors' operations and forwards them to the song's actor; if the song has no actor yet, it creates one. It only routes: it doesn't apply changes or wait for replies.</td><td><code>songs: id → Addr&lt;Song&gt;</code> and the audit's address.</td></tr>
-<tr><td><strong>Song</strong> (one per song)</td><td>Sole owner of its song's state. Applies, queries and undoes changes one at a time, in the order they reach its mailbox; replies to the editor and sends each confirmed change to the audit.</td><td><code>id</code>, <code>tracks</code>, <code>metadata</code>, <code>version</code>, <code>history</code> (a stack of applied changes, for undo) and the audit's address.</td></tr>
+<tr><td><strong>Song</strong> (one per song)</td><td>Sole owner of its song's state. Applies, queries and undoes changes one at a time, in the order they reach its mailbox; replies to the editor and sends each confirmed change to the audit.</td><td><code>id</code>, <code>tracks</code>, <code>metadata</code>, <code>version</code>, <code>history</code> (the applied changes, the last one on top, for undo) and the audit's address.</td></tr>
 <tr><td><strong>Audit</strong> (one, or a pool)</td><td>Records a copy of each confirmed change. Nobody waits for its reply: if it falls behind, messages just pile up in its mailbox.</td><td>The change log.</td></tr>
 <tr><td><strong>Editor</strong> (one per connected user)</td><td>Sends operations and receives the confirmation or the rejection.</td><td>Its pending operations, by <code>op_id</code>.</td></tr>
 </table></div>

@@ -1001,7 +1001,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p>El talón de Aquiles del modelo cooperativo: como el cambio de tarea <strong>solo ocurre en un <code>await</code></strong>, una función que hace un <strong>cómputo largo sin awaits</strong> no le da lugar a ninguna otra tarea. El executor queda preso.</p>
 <p>Las dos herramientas para eso:</p>
 <ul>
-<li><strong><code>task::yield_now().await</code></strong>: favorece la concurrencia cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para intercalar un loop pesado.</li>
+<li><strong><code>task::yield_now().await</code></strong>: favorece la concurrencia cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para partir un loop pesado en tramos.</li>
 <li><strong><code>task::spawn_blocking(closure)</code></strong>: manda el trabajo bloqueante o pesado a <strong>otro thread del SO</strong> dedicado, para no congelar el executor.</li>
 </ul>
 <span class="warn">Regla mental de la cátedra (el meme de Drake): async <strong>SÍ</strong> para consultar servicios externos, leer archivos, servir requests HTTP. Async <strong>NO</strong> para calcular un factorial, multiplicar matrices, los filósofos o estado compartido con locks: eso es CPU y va con threads/rayon.</span>`,

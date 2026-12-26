@@ -138,7 +138,8 @@ function host(url: string): string {
  * Ventanita con explicaciones de dos cosas del contenido:
  * - los ítems de Rust que aparecen como <code> (clase `rs`): qué son y el link a la documentación oficial;
  * - los conceptos del glosario en el texto de los temas (envueltos en `.gl`, la primera
- *   aparición en cada tema): la definición y el tema que los explica o una referencia.
+ *   aparición en cada tema y en cada respuesta plegada): la definición y el tema que los
+ *   explica o una referencia.
  * Marca todo a medida que se renderiza. Se abre al pasar el mouse, al enfocar con el teclado
  * o al tocar; pasar el mouse la abre de paso, y un clic, un tap o Enter la dejan fija.
  */
@@ -541,7 +542,8 @@ export class InfoTip {
   /**
    * Envuelve en `.gl` la primera aparición de cada término del glosario en el texto de un
    * tema, salvo en el tema que lo explica (a menos que tenga `markHome`) o si el tema lo
-   * define en una tabla `.defs`.
+   * define en una tabla `.defs`. Lo plegado se abre o no, y por su cuenta: cada <details>
+   * lleva sus propias marcas, aparte de las del texto que se ve.
    * Volver a escanear no cambia nada: lo ya marcado cuenta.
    */
   private scan(body: Element): void {
@@ -549,7 +551,15 @@ export class InfoTip {
     if (!g) return;
     const { re, idOf } = g.termMatcher(this.i18n.lang());
     const { slug, idx } = placeOf(body);
-    const done = new Set(Array.from(body.querySelectorAll<HTMLElement>('.gl'), (e) => e.dataset['term']));
+    const marked = new Map<Element, Set<string>>();
+    const markedIn = (el: Element): Set<string> => {
+      const part = el.closest('details') ?? body;
+      const ids = marked.get(part) ?? new Set();
+      marked.set(part, ids);
+      return ids;
+    };
+    for (const e of body.querySelectorAll<HTMLElement>('.gl')) markedIn(e).add(e.dataset['term']!);
+    const defined = new Set<string>();
     // una tabla de definiciones (table.defs) explica los términos de su primera columna: en
     // este tema esos términos ya están definidos y no llevan ventanita en ningún lado
     for (const cell of body.querySelectorAll('table.defs tr > td:first-child')) {
@@ -557,7 +567,7 @@ export class InfoTip {
       re.lastIndex = 0;
       for (let m = re.exec(s); m; m = re.exec(s)) {
         const id = idOf(m[1]);
-        if (id) done.add(id);
+        if (id) defined.add(id);
       }
     }
 
@@ -569,11 +579,12 @@ export class InfoTip {
 
     for (const node of texts) {
       const s = node.data;
+      const done = markedIn(node.parentElement!);
       const cuts: [number, number, TermId][] = [];
       re.lastIndex = 0;
       for (let m = re.exec(s); m; m = re.exec(s)) {
         const id = idOf(m[1]);
-        if (!id || done.has(id)) continue;
+        if (!id || defined.has(id) || done.has(id)) continue;
         const term = g.TERMS[id];
         if (term.sections && !term.sections.includes(slug)) continue;
         const home = this.topicOf(id);
