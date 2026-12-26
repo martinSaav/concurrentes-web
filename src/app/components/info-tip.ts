@@ -66,9 +66,9 @@ const EN: typeof ES = {
 };
 
 /** dónde un <code> no es un ítem para explicar: bloques de código y controles que ya hacen algo al tocarlos */
-const SKIP_CODE = 'pre, .rust, a, button, label, .rtip';
+const SKIP_CODE = 'pre, .rust, a, button, label, summary, .rtip';
 /** dónde no se buscan términos del glosario dentro del texto de un tema */
-const SKIP_TEXT = 'code, pre, .rust, a, button, label, .gl, h1, h2, h3, h4, h5, h6, svg';
+const SKIP_TEXT = 'code, pre, .rust, a, button, label, summary, .gl, h1, h2, h3, h4, h5, h6, svg';
 const ANCHOR = 'code.rs, .gl';
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
@@ -455,7 +455,11 @@ export class InfoTip {
   tipKey(e: KeyboardEvent): void {
     const a = this.anchor;
     if (!a || e.key !== 'Tab') return;
-    // la ventanita está al final de la página: Tab vuelve al ancla y sigue desde ahí
+    // entre los links de la ventanita, Tab hace lo de siempre
+    const links = Array.from((e.currentTarget as Element).querySelectorAll('a'));
+    const at = links.findIndex((l) => l === this.doc.activeElement);
+    if (e.shiftKey ? at > 0 : at < links.length - 1) return;
+    // la ventanita está al final de la página: al salir, Tab vuelve al ancla y sigue desde ahí
     e.preventDefault();
     this.close(true);
     if (!e.shiftKey) this.focusAfter(a);
@@ -658,6 +662,13 @@ export class InfoTip {
     if (!a || a === this.anchor) return;
     this.clearTimers();
     this.open(a, false);
+    // el foco puede llegar antes de que el navegador traiga el término a la pantalla, y ahí no hay
+    // dónde ponerla: probar de nuevo cuando ya se movió
+    if (!this.anchor) {
+      requestAnimationFrame(() => {
+        if (!this.anchor && this.doc.activeElement === a) this.open(a, false);
+      });
+    }
   }
 
   private focusOut(e: FocusEvent): void {
@@ -667,7 +678,12 @@ export class InfoTip {
     if (from !== this.anchor && !this.inTip(from)) return;
     const to = e.relatedTarget as Node | null;
     if (to && (this.anchor.contains(to) || this.inTip(to))) return;
-    this.close();
+    // el foco también se pierde cuando el paso de una animación reemplaza el texto del ancla: eso
+    // pasa en medio de un render, donde no se pueden escribir signals, así que se cierra después
+    const a = this.anchor;
+    queueMicrotask(() => {
+      if (this.anchor === a) this.close();
+    });
   }
 
   private open(a: HTMLElement, pinned: boolean): void {
