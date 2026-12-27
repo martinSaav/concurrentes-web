@@ -1,4 +1,10 @@
 <div class="shell">
+  <!-- antes que el menú, para que Tab siga del botón a lo que abrió -->
+  <button #burger class="burger" (click)="toggleMenu()" [attr.aria-label]="t().menu"
+          [attr.aria-expanded]="menuOpen()" aria-controls="sidebar">
+    {{ menuOpen() ? '✕' : '☰' }}
+  </button>
+
   <aside id="sidebar" class="sidebar" [class.open]="menuOpen()">
     <a class="brand" routerLink="/" (click)="closeMenu()">
       <span class="logo">🦀</span>
@@ -46,11 +52,6 @@
 
     <div class="side-foot">{{ t().foot }}</div>
   </aside>
-
-  <button class="burger" (click)="toggleMenu()" [attr.aria-label]="t().menu"
-          [attr.aria-expanded]="menuOpen()" aria-controls="sidebar">
-    {{ menuOpen() ? '✕' : '☰' }}
-  </button>
 
   @if (menuOpen()) {
     <div class="backdrop" (click)="closeMenu()"></div>

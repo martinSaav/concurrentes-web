@@ -322,7 +322,7 @@ code {
 
 /* control segmentado: modos, velocidad, pestañas de algoritmo */
 .anim .seg, .anim .modes, .anim .speeds {
-  display: inline-flex; gap: 3px; padding: 3px; background: var(--panel-2);
+  display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: var(--panel-2);
   border: 1px solid var(--border); border-radius: 10px;
 }
 .anim .seg button, .anim .mode, .anim .spd {

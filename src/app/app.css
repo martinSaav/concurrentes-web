@@ -127,10 +127,12 @@
     left: -290px; /* ancho + la sombra, para que no asome */
     top: 0;
     z-index: 50;
-    transition: left 0.22s ease;
+    /* cerrado, tampoco existe para Tab ni para el lector de pantalla */
+    visibility: hidden;
+    transition: left 0.22s ease, visibility 0.22s;
     box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
   }
-  .sidebar.open { left: 0; }
+  .sidebar.open { left: 0; visibility: visible; }
   .sidebar { padding-top: 64px; } /* deja lugar al botón ✕, que es fijo */
   .backdrop {
     display: block;

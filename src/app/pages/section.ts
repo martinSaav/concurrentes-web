@@ -327,6 +327,8 @@ import { Refs } from '../components/refs';
     .toc-item:hover { color: var(--c); border-color: var(--c); }
 
     .topic { margin-bottom: 36px; scroll-margin-top: 20px; }
+    /* debajo del botón ☰, que es fijo */
+    @media (max-width: 880px) { .topic { scroll-margin-top: 64px; } }
     /* lugar reservado mientras carga un widget diferido, para que el scroll no salte */
     .wph { min-height: 420px; margin: 18px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
     .topic h2 {

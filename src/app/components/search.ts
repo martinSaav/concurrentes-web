@@ -246,6 +246,7 @@ interface Hit extends Entry {
     }
 
     .ov {
+      visibility: visible; /* con Ctrl+K se abre aunque el menú del celular, donde vive, esté cerrado */
       position: fixed; inset: 0; z-index: 200;
       background: rgba(3, 6, 14, 0.72);
       backdrop-filter: blur(3px);
