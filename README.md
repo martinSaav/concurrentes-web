@@ -10,14 +10,14 @@ The site is written in Spanish (rioplatense), and every page, widget and quiz qu
 
 ## What's inside
 
-**The summary**: 8 sections, 63 topics, 31 interactive widgets.
+**The summary**: 8 sections, 61 topics, 30 interactive widgets.
 
 | Section | Topics | Widgets |
 | --- | --- | --- |
 | Concurrency and Rust | Definitions, concurrency models, processes vs threads, preemptive vs cooperative scheduling | Process memory map |
 | Fork-Join and data parallelism | Fork-join, Rayon, work stealing, SIMD, GPUs | Fork-join mergesort, work stealing, SIMD vs scalar, GPU workgroups |
 | Shared state: correctness and locks | Race conditions, `Mutex`, `Arc`, `RwLock`, poisoned locks | Race condition, mutex, `Rc` vs `Arc`, readers-writer lock |
-| Synchronization | Semaphores, producer-consumer, condvars, monitors, barriers, deadlock, the banker's algorithm | Semaphore, condvar, barrier, dining philosophers |
+| Synchronization | Semaphores, producer-consumer, condvars, monitors, barriers, deadlock, the banker's problem | Semaphore, condvar, barrier, dining philosophers |
 | Petri nets | The model, reachability graphs, the course's lab models | Net simulator with 9 nets, reachability graph builder |
 | Channels and actors | `mpsc`, message passing, RPC, Actix | Producers and consumers on a channel, actor mailbox |
 | Async/await | Futures, executors, `Pin`, not blocking the executor | Sync vs async timeline, polling a future, executor |
@@ -32,7 +32,7 @@ The site is written in Spanish (rioplatense), and every page, widget and quiz qu
 **Around the content**
 
 - **Search** with <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> across every topic title and text.
-- **Rust popovers**: hover over (or tap) a Rust item such as `Arc`, `Mutex::lock` or `mpsc::channel` to see what it is and a link to the official docs (107 items).
+- **Rust popovers**: hover over (or tap) a Rust item such as `Arc`, `Mutex::lock` or `mpsc::Sender` to see what it is and a link to the official docs (114 items).
 - **Glossary popovers**: jargon such as *starvation*, *livelock* or *2PC* is underlined the first time it shows up in a topic, with a short definition and a link to the topic that explains it (70 terms).
 - **Language toggle** (ES/EN) in the sidebar, remembered between visits.
 - Works on mobile, and the widgets load lazily as you scroll.
@@ -72,7 +72,7 @@ src/
     │   └── section.ts          renders a section's topics and picks each topic's widget
     ├── components/
     │   ├── detail/             one component per widget (race-detail.ts, petri-detail.ts, ...)
-    │   ├── kit/                shared widget pieces (event log, icons, common texts)
+    │   ├── kit/                shared widget pieces (event log, icons, net arcs, common texts)
     │   ├── info-tip.ts         Rust and glossary popovers
     │   ├── search.ts           the Ctrl+K search
     │   ├── load-error.ts       the notice shown when part of the page can't be downloaded
