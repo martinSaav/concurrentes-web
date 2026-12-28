@@ -204,7 +204,7 @@ handle(request):
 <ul>
 <li><code>waitC(cond)</code>: <strong>always</strong> blocks the process, puts it at the end of <code>cond</code>'s queue and releases the monitor.</li>
 <li><code>signalC(cond)</code>: wakes up the first process in the queue; if the queue is empty it <strong>does nothing</strong>.</li>
-<li><code>empty(cond)</code>: tells whether the queue is empty.</li>
+<li><code>emptyC(cond)</code>: tells whether the queue is empty.</li>
 </ul></li>
 <li>An <strong>initialization</strong> routine for the variables.</li>
 </ul>
@@ -242,7 +242,7 @@ handle(request):
     d := remove from buf
     signalC(notFull)
     return d</span>
-<p><strong>Justification:</strong> with semaphores you need three (empty = N, full = 0, mutex = 1) and every producer and consumer must do the waits <strong>in the right order</strong>: if one does <code>wait(mutex)</code> before <code>wait(empty)</code> with the buffer full, it blocks holding the mutex and nobody can consume: deadlock. With the monitor that logic lives in one place and callers only call <code>append</code> and <code>take</code>: they can't get the order wrong or forget to release mutual exclusion.</p>`,
+<p><strong>Justification:</strong> with semaphores you need three (notFull = N, notEmpty = 0, mutex = 1) and every producer and consumer must do the waits <strong>in the right order</strong>: if one does <code>wait(mutex)</code> before <code>wait(notFull)</code> with the buffer full, it blocks holding the mutex and nobody can consume: deadlock. With the monitor that logic lives in one place and callers only call <code>append</code> and <code>take</code>: they can't get the order wrong or forget to release mutual exclusion.</p>`,
     R.monitor,
     R.prodcons,
   ),
@@ -263,7 +263,7 @@ handle(request):
   forkjoin: part(
     `${sub('Fork-join')}
 <p>A <strong>data parallelism</strong> model: a task is <strong>split</strong> (fork) into subtasks solved in parallel, and their results are <strong>combined</strong> (join) into the total result. It is applied recursively: the execution graph is a tree. Examples: mergesort (each half in a thread; the merge is the join) or counting words in a file by chunks and adding up the counts.</p>
-<p>Advantage: the subtasks are independent, so they <strong>need no synchronization</strong> and the result is <strong>deterministic</strong>. Disadvantages: it only fits problems that split this way; the join waits for the slowest subtask; splitting and joining has a cost.</p>
+<p>Advantage: the subtasks are independent, so they <strong>don't need to synchronize with each other</strong> (the join is the only synchronization point) and the result is <strong>deterministic</strong>. Disadvantages: it only fits problems that split this way; the join waits for the slowest subtask; splitting and joining has a cost.</p>
 ${sub('Work stealing')}
 <p>A <strong>scheduling</strong> algorithm that distributes subtasks among the pool's threads:</p>
 <ul>
@@ -288,7 +288,7 @@ ${sub('Why not a single task queue?')}
     `<div class="tablewrap"><table>
 <tr><th>Model</th><th>How it works</th><th>Advantages</th><th>Disadvantages</th><th>Use cases</th></tr>
 <tr><td><strong>Shared mutable state</strong> (mutual exclusion)</td><td>Threads read and write the same memory, protected with locks, semaphores or atomics.</td><td>Direct, fast access to the data, without copying; natural on one machine.</td><td>Race conditions, deadlocks, starvation; hard to reason about and test; locks serialize and limit scaling.</td><td>A shared cache or counter; a structure many threads read (<code>RwLock</code> if it's mostly reads).</td></tr>
-<tr><td><strong>Fork-join</strong></td><td>Work is split into independent subtasks that run in parallel, and the results are joined.</td><td>No synchronization or races; deterministic; near-linear speedup; work stealing balances the load.</td><td>Only for problems that split into independent tasks; the join waits for the slowest.</td><td>Batch data processing: sorting, processing thousands of images, MapReduce (Rayon).</td></tr>
+<tr><td><strong>Fork-join</strong></td><td>Work is split into independent subtasks that run in parallel, and the results are joined.</td><td>No races and no synchronization between subtasks; deterministic; near-linear speedup; work stealing balances the load.</td><td>Only for problems that split into independent tasks; the join waits for the slowest.</td><td>Batch data processing: sorting, processing thousands of images, MapReduce (Rayon).</td></tr>
 <tr><td><strong>Message passing</strong> (channels)</td><td>No shared memory: threads send each other data over channels, which transfer ownership.</td><td>No data races (each value has one owner); decouples producers and consumers; extends to distributed systems (sockets).</td><td>Moving or copying data costs; deadlock if two wait to receive from each other; global state is spread out.</td><td>Staged pipelines (read → parse → process), producer-consumer, workers that receive jobs.</td></tr>
 <tr><td><strong>Actors</strong></td><td>Each actor has private state and a mailbox; it handles one message at a time and only communicates through asynchronous messages.</td><td>No locks (the mailbox serializes); scales and distributes; fault tolerance through supervision.</td><td>Hard to debug; no global order; messaging overhead; a blocking handler stalls its Arbiter.</td><td>Many independent entities with their own state: chats, online games, order systems.</td></tr>
 </table></div>
@@ -360,7 +360,7 @@ ${sub('Why not a single task queue?')}
   arbiter: part(
     `<p>In Actix, an <strong>Arbiter</strong> is <strong>an operating-system thread with its own event loop</strong> (a futures executor). Actors don't get a thread each: they <strong>live inside an Arbiter</strong>, which runs their handlers and their asynchronous tasks (futures, timers, message delivery).</p>
 <ul>
-<li>When the system starts, the <strong>System Arbiter</strong> is created; a plain <code>.start()</code> puts the actor there.</li>
+<li>When the system starts, the <strong>System Arbiter</strong> is created; a plain <code>.start()</code> puts the actor in the Arbiter it is called from (in <code>main</code>, the System Arbiter).</li>
 <li><code>Arbiter::new()</code> creates another thread with its own event loop, to spread actors across cores.</li>
 <li><code>SyncArbiter::start(n, …)</code> creates a pool of n threads for synchronous actors, meant for blocking or CPU-bound work.</li>
 </ul>
@@ -480,7 +480,7 @@ ${DG.cliSrv}
   cliSrvGrafo: part(
     `<p><strong>Reachability graph</strong> of the client-server net (each marking as the set of places holding a token):</p>
 ${DG.cliSrvGrafo}
-<p>There are <strong>9 markings</strong> and none is dead: the net is <strong>live</strong> (no deadlock), <strong>safe</strong> (no place exceeds 1 token) and <strong>reversible</strong> (M0 can always be reached again). Invariants: <span class="formula">p1 + p2 + p3 = 1</span> (the client is in exactly one state), <span class="formula">p6 + p7 + p8 = 1</span> (so is the server) and <span class="formula">p2 = p4 + p7 + p5</span> (the client waits if and only if its request is somewhere in the loop).</p>`,
+<p>There are <strong>9 markings</strong> and none is dead: the net is <strong>deadlock-free</strong>. It is <strong>safe</strong> (no place exceeds 1 token), <strong>reversible</strong> (M0 can always be reached again) and <strong>live</strong>: M0 can be reached from every marking, and from M0 every transition can fire again. Careful: that is what makes it live, having no dead markings isn't enough. Invariants: <span class="formula">p1 + p2 + p3 = 1</span> (the client is in exactly one state), <span class="formula">p6 + p7 + p8 = 1</span> (so is the server) and <span class="formula">p2 = p4 + p7 + p5</span> (the client waits if and only if its request is somewhere in the loop).</p>`,
     R.grafo,
   ),
 
@@ -502,7 +502,7 @@ ${DG.cliSrvGrafo}
 
   socket: part(
     `<p>A <strong>socket</strong> is the abstraction the operating system provides for <strong>one end of a network communication</strong>, identified by <strong>IP address + port</strong> (and protocol). The program uses it like a file: it writes to it and reads from it. It is the interface between the application and the transport layer.</p>
-<p><strong>Model it implements:</strong> <strong>message passing</strong> between processes that <strong>share no memory</strong> (they may be on different machines), with the <strong>client-server</strong> scheme: the server does <code>bind</code> to a port, <code>listen</code>, and waits in <code>accept</code>; the client does <code>connect</code>. Then both <code>read</code> and <code>write</code> on the connection.</p>
+<p><strong>Model it implements:</strong> <strong>message passing</strong> between processes that <strong>share no memory</strong> (they may be on different machines), with the <strong>client-server</strong> scheme: the server does <code>bind</code> to a port, <code>listen</code>, and waits in <code>accept</code>; the client does <code>connect</code>. Then both <code>read</code> and <code>write</code> on the connection. The socket doesn't define how the server handles several clients at once: it can use one thread per connection (as in the example), a thread pool, async tasks or actors.</p>
 <span class="rust">// server
 let listener = TcpListener::bind("0.0.0.0:8080")?;
 for stream in listener.incoming() {         // accept: blocks until a client arrives
@@ -669,7 +669,7 @@ ${DG.emToken}`,
 <li><strong>No global clock</strong>: you can't tell who asked first by looking at the time, because machine clocks drift. <strong>Logical clocks</strong> (Lamport) are needed to order requests.</li>
 <li><strong>Partial knowledge</strong>: each process knows its own state and what reached it by message; nobody has the global picture of who is inside or waiting.</li>
 <li><strong>Variable delays</strong>: messages may take any finite time, arrive out of order or be lost; the algorithm must work with any delay.</li>
-<li><strong>Partial failures</strong>: a process or a link can fail while the others keep running. On one machine, if a thread dies the OS frees its resources; here a dead node can leave everyone waiting for its OK (or lose the token), and a dead node can't be told apart from a slow one.</li>
+<li><strong>Partial failures</strong>: a process or a link can fail while the others keep running. On one machine, if a process dies the OS notices and frees its resources; here a dead node can leave everyone waiting for its OK (or lose the token), and a dead node can't be told apart from a slow one.</li>
 <li><strong>Cost</strong>: on one machine, an atomic hardware instruction (test-and-set, compare-and-swap) costs nanoseconds; here each CS entry costs several network messages.</li>
 </ul>`,
     R.dist,
@@ -850,8 +850,8 @@ const D = {
 <p><strong>Scheme: a temporary hold with a short lock, and two-phase commit at checkout.</strong></p>
 <ol>
 <li><strong>Pick seats (short transaction, strict 2PL):</strong> the seats service takes an <strong>exclusive lock</strong> on each chosen seat (<code>SELECT … FOR UPDATE</code>), <strong>always in the same order</strong> (by id), checks they're FREE, moves them to <strong>HELD</strong> with owner and expiry (10 minutes) and commits, which releases the locks right away. What holds the seat while the person fills in their details is a <strong>state with an expiry</strong>, not an open lock: never leave a lock held while waiting for a person.</li>
-<li><strong>Checkout (2PC):</strong> the orders service coordinates a two-phase commit with two participants: seats (votes YES if the hold is still valid and belongs to this user) and payments (votes YES if it authorizes the charge). All YES: COMMIT, the seats become SOLD, the charge is captured and the tickets are issued. Any NO: ABORT, the authorization is voided and the seats go back to FREE.</li>
-<li><strong>Expiry:</strong> the worker moves expired holds back to FREE. It and the confirmation both use a <strong>conditional</strong> update (<code>… WHERE state = HELD AND expires &gt; now</code>), so if payment and expiry race, exactly one wins. A hold that has already voted YES in a running 2PC doesn't expire.</li>
+<li><strong>Checkout (2PC):</strong> the orders service coordinates a two-phase commit with two participants: seats (if the hold is still valid and belongs to this user, it moves them to <strong>PREPARED</strong> and votes YES) and payments (votes YES if it authorizes the charge). All YES: COMMIT, the seats become SOLD, the charge is captured and the tickets are issued. Any NO: ABORT, the authorization is voided and the seats go back to FREE.</li>
+<li><strong>Expiry:</strong> the worker moves expired holds back to FREE. It and the checkout vote use <strong>conditional</strong> updates with opposite conditions: the vote, <code>HELD → PREPARED … WHERE expires &gt; now</code>; the worker, <code>HELD → FREE … WHERE expires &lt;= now</code>. If payment and expiry race, exactly one wins. A PREPARED seat no longer expires: the worker leaves it alone, and COMMIT moves it to SOLD without checking the deadline again, even if it arrives late.</li>
 </ol>
 ${DG.conciertos}
 <div class="tablewrap"><table>
@@ -973,15 +973,16 @@ ${sub('3. Cases')}
 <li><strong>Server crash after assigning:</strong> the assignment must not be lost (the user is paying) nor stay held forever.</li>
 </ul>
 ${sub('Solution')}
+<p>Since a booking is for a given time, the resource isn't the whole vehicle but the pair <strong>(vehicle, time slot)</strong>, like the hotel's (room, night): one row per combination, each with its own state. The same vehicle can be BOOKED at 10 am and FREE at 2 pm.</p>
 <ol>
-<li><strong>Assign (short transaction):</strong> <code>SELECT … WHERE zone = z AND type = t AND state = FREE … FOR UPDATE SKIP LOCKED LIMIT 1</code> takes an exclusive lock on a free vehicle, skipping the ones another transaction is assigning at that moment (so they don't wait for each other). It moves it to <strong>ASSIGNED</strong> with user and <code>expires = now + 8 min</code>, and commits.</li>
+<li><strong>Assign (short transaction):</strong> <code>SELECT … WHERE zone = z AND type = t AND slot = s AND state = FREE … FOR UPDATE SKIP LOCKED LIMIT 1</code> takes an exclusive lock on the row of a vehicle that is free in that slot, skipping the ones another transaction is assigning at that moment (so they don't wait for each other). It moves the row to <strong>ASSIGNED</strong> with user and <code>expires = now + 8 min</code>, and commits.</li>
 <li><strong>Pay:</strong> a conditional confirmation <code>ASSIGNED → BOOKED … WHERE user = u AND expires &gt; now</code>.</li>
-<li><strong>Expire:</strong> a worker moves expired ASSIGNED vehicles to FREE, with the opposite condition.</li>
+<li><strong>Expire:</strong> a worker moves expired ASSIGNED rows to FREE, with the opposite condition.</li>
 </ol>
 ${sub('The three situations')}
 <div class="tablewrap"><table>
 <tr><th>Situation</th><th>What happens</th></tr>
-<tr><td>Two users, the same vehicle</td><td>The row lock means a vehicle is assigned by one transaction at a time: the first assigns it; the second skips it (SKIP LOCKED) or, if it waits, on getting the lock already sees it ASSIGNED and looks for another. If none is left, "no availability".</td></tr>
+<tr><td>Two users, the same vehicle</td><td>The lock on the (vehicle, time slot) row means it is assigned by one transaction at a time: the first assigns it; the second skips it (SKIP LOCKED) or, if it waits, on getting the lock already sees it ASSIGNED and looks for another vehicle. If none is left in that slot, "no availability".</td></tr>
 <tr><td>The payment deadline expires</td><td>After 8 minutes the worker frees it. If the payment arrives just after, the conditional confirmation fails and it is refunded (or another vehicle is assigned). If it arrives before, the worker doesn't find it expired. Between the two, only one wins.</td></tr>
 <tr><td>The server crashes after assigning</td><td>The assignment committed: it's in the database's <strong>log</strong> and survives the crash (durability). On restart, the user can pay if still within the deadline; if not, the worker frees it on expiry. If it crashed <strong>before</strong> the commit, the transaction is undone and the vehicle stays FREE. Since the expiry is stored data and not an in-memory timer, the crash doesn't lose it.</td></tr>
 </table></div>`,
@@ -1001,15 +1002,15 @@ ${sub('The three situations')}
 ${DG.tiendaActores}
 <p>The client sends <code>NewOrder(7, items)</code> to the supervisor:</p>
 ${DG.tiendaSeq}
-<p><strong>Messages:</strong> <code>NewOrder(id, items)</code>; <code>Reserve(id, items)</code> → <code>Reserved(id)</code> or <code>OutOfStock(id)</code>; <code>Charge(id, amount, key)</code> → <code>PaymentOk(id)</code> or <code>PaymentDeclined(id)</code>; <code>Confirm(id)</code>; <code>Release(id)</code> (compensation); <code>Save(id, state)</code>.</p>
+<p><strong>Messages:</strong> <code>NewOrder(id, items)</code>; <code>Reserve(id, items)</code> → <code>Reserved(id)</code> or <code>OutOfStock(id)</code>; <code>Charge(id, amount, key)</code> → <code>PaymentOk(id)</code> or <code>PaymentDeclined(id)</code>; <code>Confirm(id)</code>; <code>Release(id)</code> (compensation); <code>Save(id, state)</code> → <code>Saved(id)</code>.</p>
 <p><strong>Resilience:</strong></p>
 <ul>
 <li><strong>Supervision:</strong> an actor that fails is restarted ("let it crash") and resumes from its last saved state.</li>
 <li><strong>Timeouts</strong> on every wait (in Actix, <code>ctx.run_later</code>): if Inventory or Payments don't answer, retry with backoff or cancel the order.</li>
 <li><strong>Compensations:</strong> if the payment fails, <code>Release(id)</code> returns the reserved stock. No distributed locks or 2PC between actors are needed.</li>
-<li><strong>Idempotency:</strong> the charge carries a key (the order id), so a retry after a timeout doesn't charge twice.</li>
+<li><strong>Idempotency:</strong> the charge carries a key (the order id), so a retry after a timeout doesn't charge twice. <code>Reserve</code> works the same way: Inventory remembers which orders already have a reservation and, if one arrives again, it answers <code>Reserved</code> without taking stock again.</li>
 </ul>
-<p><strong>Persistence and recovery:</strong> each transition is saved before moving on, like a write-ahead log. If the system crashes, on startup the OrderSupervisor asks Persistence for unfinished orders, recreates an OrderProcessor for each, and each resumes from its last saved state (in its <code>started</code>).</p>`,
+<p><strong>Persistence and recovery:</strong> each transition is saved before moving on (the OrderProcessor waits for <code>Saved</code>), like a write-ahead log. If the system crashes, on startup the OrderSupervisor asks Persistence for unfinished orders, recreates an OrderProcessor for each, and each resumes from its last saved state (in its <code>started</code>).</p>`,
     R.actores,
     R.actix,
     R.impl,
@@ -1120,9 +1121,9 @@ ${DG.robotsSeq}
 <ul>
 <li><strong>Why centralized:</strong> the coordinator comes naturally (a product's stock lives in one place), there are few robots per store on a local network, and it costs 3 messages per access versus 2(n − 1) for Ricart-Agrawala. Each product has its own coordinator, so two robots with different products don't wait for each other.</li>
 <li><strong>Deadlock:</strong> if a robot needs several products, it asks for them <strong>in id order</strong> and releases them at the end, so there's no circular wait. Simpler still: the robot asks to "take k units" in a single message and Stock handles it in one go; the mailbox already serializes requests, and the actor model itself provides the mutual exclusion.</li>
-<li><strong>Failures:</strong> if a robot dies holding the GRANT, Stock uses a <strong>timeout</strong> (a lease): if it doesn't get RELEASE in time, it takes access back and gives it to the next one.</li>
+<li><strong>Failures:</strong> if a robot dies holding the GRANT, Stock uses a <strong>timeout</strong> (a lease): if it doesn't get RELEASE in time, it takes access back and gives it to the next one. But the robot may be slow rather than dead. That's why the GRANT says how long it is valid, and the robot renews it or leaves before it expires; it also carries an increasing number, and Stock rejects anything that arrives with an old one. That way, a late robot doesn't touch the stock when it's already someone else's turn.</li>
 </ul>
-<p><strong>Messages:</strong> <code>Order(id, address, items)</code> from the router to the store; <code>Assemble(order)</code> from the store to a robot; <code>Request</code>, <code>Grant</code> and <code>Release(units)</code> between robot and stock; <code>OrderReady(id)</code> from the robot to the store.</p>`,
+<p><strong>Messages:</strong> <code>Order(id, address, items)</code> from the router to the store; <code>Assemble(order)</code> from the store to a robot; <code>Request</code>, <code>Grant(n, expires)</code> and <code>Release(n, units)</code> between robot and stock; <code>OrderReady(id)</code> from the robot to the store.</p>`,
     R.em,
     R.actores,
   ),
@@ -1196,7 +1197,7 @@ ${sub('1.2 b) And starvation of mapping?')}
 <div class="tablewrap"><table>
 <tr><th>Actor</th><th>Responsibility</th><th>Internal state</th></tr>
 <tr><td><strong>Coordinator</strong> (one)</td><td>Receives the editors' operations and forwards them to the song's actor; if the song has no actor yet, it creates one. It only routes: it doesn't apply changes or wait for replies.</td><td><code>songs: id → Addr&lt;Song&gt;</code> and the audit's address.</td></tr>
-<tr><td><strong>Song</strong> (one per song)</td><td>Sole owner of its song's state. Applies, queries and undoes changes one at a time, in the order they reach its mailbox; replies to the editor and sends each confirmed change to the audit.</td><td><code>id</code>, <code>tracks</code>, <code>metadata</code>, <code>version</code>, <code>history</code> (a stack of applied changes, for undo) and the audit's address.</td></tr>
+<tr><td><strong>Song</strong> (one per song)</td><td>Sole owner of its song's state. Applies, queries and undoes changes one at a time, in the order they reach its mailbox; replies to the editor and sends each confirmed change to the audit.</td><td><code>id</code>, <code>tracks</code>, <code>metadata</code>, <code>version</code>, <code>history</code> (the applied changes, the last one on top, for undo) and the audit's address.</td></tr>
 <tr><td><strong>Audit</strong> (one, or a pool)</td><td>Records a copy of each confirmed change. Nobody waits for its reply: if it falls behind, messages just pile up in its mailbox.</td><td>The change log.</td></tr>
 <tr><td><strong>Editor</strong> (one per connected user)</td><td>Sends operations and receives the confirmation or the rejection.</td><td>Its pending operations, by <code>op_id</code>.</td></tr>
 </table></div>
@@ -1330,7 +1331,7 @@ const PASAJES: Final = {
 </ul>
 <p><strong>2 · Deadlocks.</strong> 2PL doesn't prevent them. If one family buys 12A and 12B while another buys 12B and 12A, each takes one seat and waits for the other. There are three ways to handle it:</p>
 <ul>
-<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and accounts by id. That breaks Coffman's circular wait.</li>
+<li><strong>Global lock order</strong>, the simplest: always seats before accounts, seats sorted by number and, among the accounts, the customer's first and the airline's last. That breaks Coffman's circular wait.</li>
 <li><strong>Wait-die or wound-wait</strong> with timestamps, if you can't know in advance which locks will be needed.</li>
 <li><strong>Timeout</strong>: if a lock is waited on for too long, abort and retry.</li>
 </ul>
@@ -1367,11 +1368,11 @@ release_expired():                       // periodic, also under the lock
 <p><strong>Success and failure cases</strong> (what they ask you to explain):</p>
 <div class="tablewrap"><table>
 <tr><th>Case</th><th>What happens</th></tr>
-<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is SOLD and the charge is made.</td></tr>
-<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees RESERVED and gets UNAVAILABLE. No overbooking.</td></tr>
-<tr><td>❌ Payment rejected</td><td>Payments votes NO, the coordinator sends ABORT to everyone, and the seat goes back to FREE. There's no seat reserved without payment and no charge without a seat.</td></tr>
-<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to FREE. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
-<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. If the coordinator crashes in the middle of 2PC, the participants that voted YES wait; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
+<tr><td>✅ Normal purchase</td><td>Reservation OK, pays within the deadline, both participants vote YES, COMMIT: the seat is <code>SOLD</code> and the charge is made.</td></tr>
+<tr><td>✅ Two users want the last seat</td><td>The first one to take the lock reserves it. The second blocks on the lock, then sees <code>RESERVED</code> and gets UNAVAILABLE. No overbooking.</td></tr>
+<tr><td>❌ Payment rejected</td><td>Payments votes NO and the coordinator sends ABORT to everyone. The seat stays <code>RESERVED</code> until it expires: the user can try another card and, if they don't pay in time, it goes back to <code>FREE</code>. No seat stays reserved forever and there's no charge without a seat.</td></tr>
+<tr><td>❌ The deadline expires</td><td>The user doesn't pay in time: the reservation expires and the seat goes back to <code>FREE</code>. If they try to pay later, the "not expired" check fails in the PREPARE and they aren't charged.</td></tr>
+<tr><td>❌ The lock server or the coordinator crashes</td><td>Locks and reservations have an <strong>expiry</strong>, so they aren't held forever. The exception is the locks of a participant that has already voted YES: those don't expire, because the decision may be COMMIT. If the coordinator crashes in the middle of 2PC, the ones that voted YES wait with their locks held; when it comes back, the coordinator reads its <strong>log</strong> and resends the decision. To avoid depending on a single node, the service is replicated and, if the leader crashes, another one is elected (bully or ring).</td></tr>
 <tr><td>❌ A participant crashes after voting YES</td><td>When it comes back it reads its log, sees it was "prepared" and asks the coordinator for the decision: it can't decide on its own.</td></tr>
 </table></div>`,
           R.twopl,
@@ -2059,7 +2060,7 @@ const GUIDE = {
 <li><strong>Concurrency problems:</strong> overselling (a race condition on the same resource), resources stuck because of users who leave or servers that crash, deadlock from locks taken in different orders, and charges without a booking (or bookings without a charge) when several services are involved.</li>
 <li><strong>Temporary hold:</strong> a short transaction with an exclusive lock (strict 2PL) that moves the resource to HELD, with owner and expiry, and releases the lock right away. Never leave a lock held while waiting for a person, and always take locks in the same order.</li>
 <li><strong>Confirmation:</strong> two-phase commit between inventory and payments (or a conditional update, if there's a single service). The payment, idempotent.</li>
-<li><strong>Expiry:</strong> the worker frees expired holds with a conditional update, just like the confirmation: between payment and expiry only one wins.</li>
+<li><strong>Expiry:</strong> the worker frees expired holds with a conditional update whose condition is the opposite of the confirmation's (<code>expires &lt;= now</code> against <code>expires &gt; now</code>): between payment and expiry only one wins. With 2PC, a hold that has voted YES no longer expires.</li>
 <li>A <strong>diagram</strong> of the messages between the entities and a <strong>table of cases</strong>: success, two users for the same resource, payment declined, timeout, a server crash.</li>
 </ol>
 <p>The next topic solves a complete one, step by step: buying plane tickets. The one after it does the same with the second most common kind of exercise 5, modelling with a Petri net: the charging station.</p>

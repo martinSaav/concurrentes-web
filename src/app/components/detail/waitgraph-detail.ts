@@ -42,6 +42,9 @@ const PRESETS: Record<string, Edge[]> = {
   ],
 };
 
+/** muestra de color de cada renglón de la leyenda: los textos salen de t().legendItems, en el mismo orden */
+const LEGEND_KEYS = ['circle', 'square', 'circle wait', 'circle cyc', 'line wait', 'line'];
+
 const ES = {
   ...COMMON_ES,
   title: 'Grafo de espera: buscar el ciclo',
@@ -54,12 +57,12 @@ const ES = {
   clear: 'Limpiar',
   legend: 'leyenda',
   legendItems: [
-    '<span class="k circle"></span> proceso',
-    '<span class="k square"></span> recurso',
-    '<span class="k circle wait"></span> proceso <em>bloqueado</em> (espera)',
-    '<span class="k circle cyc"></span> en el <em>ciclo</em>: deadlock',
-    '<span class="k line wait"></span> P→R: <em>espera</em> el recurso',
-    '<span class="k line"></span> R→P: <em>asignado</em> al proceso',
+    'proceso',
+    'recurso',
+    'proceso <em>bloqueado</em> (espera)',
+    'en el <em>ciclo</em>: deadlock',
+    'P→R: <em>espera</em> el recurso',
+    'R→P: <em>asignado</em> al proceso',
   ],
   edgeChasing: 'edge chasing (distribuido)',
   edgeNote:
@@ -77,7 +80,9 @@ const ES = {
     `Seleccionaste <strong>${n}</strong>. Ahora clickeá ${proc ? 'un recurso (R) para decir que lo espera' : 'un proceso (P) para asignárselo'}.`,
   removed: (a: string, b: string) => `Borrada la arista ${a} → ${b}.`,
   waits: (p: string, r: string) => `<strong>${p} espera ${r}</strong>: se bloquea hasta que se libere.`,
-  holds: (p: string, r: string) => `<strong>${p} tiene ${r}</strong>: el recurso le está asignado.`,
+  holds: (p: string, r: string, before?: string) =>
+    `<strong>${p} tiene ${r}</strong>: el recurso le está asignado.` +
+    (before ? ` Cada recurso es de uno solo, así que ${before} deja de tenerlo.` : ''),
   deadlock: (c: string) =>
     `<strong>Deadlock</strong>: hay un ciclo <code>${c}</code>. Cada uno retiene algo que el siguiente necesita: la <strong>espera circular</strong> de Coffman. Para romperlo hay que abortar a alguien (la "víctima") o quitarle el recurso.`,
   presetCycle: (c: string) =>
@@ -105,12 +110,12 @@ const EN: typeof ES = {
   clear: 'Clear',
   legend: 'legend',
   legendItems: [
-    '<span class="k circle"></span> process',
-    '<span class="k square"></span> resource',
-    '<span class="k circle wait"></span> <em>blocked</em> process (waiting)',
-    '<span class="k circle cyc"></span> in the <em>cycle</em>: deadlock',
-    '<span class="k line wait"></span> P→R: <em>waits for</em> the resource',
-    '<span class="k line"></span> R→P: <em>assigned</em> to the process',
+    'process',
+    'resource',
+    '<em>blocked</em> process (waiting)',
+    'in the <em>cycle</em>: deadlock',
+    'P→R: <em>waits for</em> the resource',
+    'R→P: <em>assigned</em> to the process',
   ],
   edgeChasing: 'edge chasing (distributed)',
   edgeNote:
@@ -128,7 +133,9 @@ const EN: typeof ES = {
     `You selected <strong>${n}</strong>. Now click ${proc ? 'a resource (R) to say it waits for it' : 'a process (P) to assign it'}.`,
   removed: (a, b) => `Removed the edge ${a} → ${b}.`,
   waits: (p, r) => `<strong>${p} waits for ${r}</strong>: it blocks until it is released.`,
-  holds: (p, r) => `<strong>${p} holds ${r}</strong>: the resource is assigned to it.`,
+  holds: (p, r, before) =>
+    `<strong>${p} holds ${r}</strong>: the resource is assigned to it.` +
+    (before ? ` Each resource has a single owner, so ${before} no longer holds it.` : ''),
   deadlock: (c) =>
     `<strong>Deadlock</strong>: there is a cycle <code>${c}</code>. Each one holds something the next one needs: Coffman's <strong>circular wait</strong>. To break it you have to abort someone (the "victim") or take the resource away.`,
   presetCycle: (c) =>
@@ -225,7 +232,7 @@ type Text = typeof ES;
           <div class="panel">
             <div class="p-title">{{ t().legend }}</div>
             @for (item of t().legendItems; track $index) {
-              <div class="lg" [innerHTML]="item"></div>
+              <div class="lg"><span [class]="'k ' + legendKeys[$index]"></span><span [innerHTML]="item"></span></div>
             }
           </div>
 
@@ -267,7 +274,7 @@ type Text = typeof ES;
     .stage { flex: 1; justify-content: center; transition: border-color 0.3s; }
     .stage.dead { border-color: var(--st-dead); }
     .stage svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
-    .node { cursor: pointer; }
+    .node { cursor: pointer; outline: none; }
     .node:focus-visible > :first-child { stroke: #fff; stroke-width: 1.2; }
     .nl { fill: #e6e9f0; font-size: 3.4px; font-weight: 800; font-family: Consolas, monospace; }
     .halo { paint-order: stroke; stroke: #121820; stroke-width: 0.8px; }
@@ -299,6 +306,7 @@ type Text = typeof ES;
 })
 export class WaitgraphDetail implements OnDestroy {
   readonly nodes = NODES;
+  readonly legendKeys = LEGEND_KEYS;
 
   readonly edges = signal<Edge[]>(PRESETS['deadlock']);
   readonly selected = signal<string | null>(null);
@@ -421,32 +429,31 @@ export class WaitgraphDetail implements OnDestroy {
 
   clickNode(n: string): void {
     const sel = this.selected();
-    if (sel === null) {
-      this.selected.set(n);
-      const proc = this.isProc(n);
-      this.msg.set((t) => t.selected(n, proc));
-      return;
-    }
     if (sel === n) {
       this.selected.set(null);
       this.msg.set(null);
       return;
     }
-    if (this.isProc(sel) === this.isProc(n)) {
-      // mismo tipo: cambio de selección
+    if (sel === null || this.isProc(sel) === this.isProc(n)) {
+      // el primer nodo, u otro del mismo tipo: queda seleccionado este
       this.selected.set(n);
+      const proc = this.isProc(n);
+      this.msg.set((t) => t.selected(n, proc));
       return;
     }
-    // crear o borrar la arista sel → n
+    // crear o borrar la arista sel → n; un probe en viaje sigue el grafo de antes, así que se corta
+    this.stopProbe();
     const exists = this.edges().some((e) => e.from === sel && e.to === n);
     this.presetId.set(null);
     if (exists) {
       this.edges.update((es) => es.filter((e) => !(e.from === sel && e.to === n)));
       this.msg.set((t) => t.removed(sel, n));
     } else {
-      this.edges.update((es) => [...es, { from: sel, to: n }]);
       const proc = this.isProc(sel);
-      this.msg.set((t) => (proc ? t.waits(sel, n) : t.holds(n, sel)));
+      // con más de un dueño por recurso, un ciclo no alcanza para que haya deadlock
+      const before = proc ? undefined : this.edges().find((e) => e.from === sel)?.to;
+      this.edges.update((es) => [...es.filter((e) => proc || e.from !== sel), { from: sel, to: n }]);
+      this.msg.set((t) => (proc ? t.waits(sel, n) : t.holds(n, sel, before)));
     }
     this.selected.set(null);
     this.checkCycle();

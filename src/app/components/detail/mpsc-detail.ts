@@ -90,11 +90,13 @@ const ES = {
     'Tocá Reproducir. El <code>Sender</code> se clona (P1, P2, P3); el <code>Receiver</code> es único: por eso "mpsc". Después probá dropear productores de a uno.',
   cons: { ok: 'terminó', idle: 'en pausa', act: 'procesando', want: 'esperando' } as Record<string, string>,
   prod: { dead: 'dropeado', want: 'bloqueado', act: 'produciendo', idle: 'en pausa' } as Record<string, string>,
-  setBounded: `Canal acotado <code>sync_channel(${CAP})</code>: si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`,
-  setUnbounded: 'Canal sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
+  setBounded: `Canal nuevo, acotado: <code>sync_channel(${CAP})</code>. Si está lleno, <code>send()</code> BLOQUEA al productor (backpressure).`,
+  setUnbounded: 'Canal nuevo, sin límite: send() nunca bloquea… y la cola puede crecer sin control si el consumidor no da abasto.',
   dropLeft: (p: number, left: number) => `P${p} dropea su <code>Sender</code>. Quedan ${left}: el canal sigue abierto.`,
   dropLast: (p: number) =>
     `P${p} era el último: <strong>no quedan Senders</strong>. El consumidor va a drenar la cola y recv() devolverá Err.`,
+  busySending: (p: number) =>
+    `P${p} está bloqueado adentro de <code>send()</code>, que está usando su <code>Sender</code>: no lo puede dropear hasta que haya lugar.`,
   again: `Otra ronda: tres Senders nuevos, ${QUOTA} mensajes cada uno.`,
   full: (p: number) => `P${p} quiere mandar pero el canal está lleno → <code>send()</code> lo bloquea.`,
   quotaLeft: (p: number, left: number) => `P${p} mandó sus ${QUOTA} mensajes y su <code>Sender</code> se dropea. Quedan ${left}.`,
@@ -133,11 +135,13 @@ const EN: typeof ES = {
     'Press Play. The <code>Sender</code> is cloned (P1, P2, P3); the <code>Receiver</code> is unique, hence "mpsc". Then try dropping producers one by one.',
   cons: { ok: 'finished', idle: 'paused', act: 'processing', want: 'waiting' },
   prod: { dead: 'dropped', want: 'blocked', act: 'producing', idle: 'paused' },
-  setBounded: `Bounded channel <code>sync_channel(${CAP})</code>: when it is full, <code>send()</code> BLOCKS the producer (backpressure).`,
-  setUnbounded: "Unbounded channel: send() never blocks… and the queue can grow out of control if the consumer can't keep up.",
+  setBounded: `New bounded channel, <code>sync_channel(${CAP})</code>: when it is full, <code>send()</code> BLOCKS the producer (backpressure).`,
+  setUnbounded: "New unbounded channel: send() never blocks… and the queue can grow out of control if the consumer can't keep up.",
   dropLeft: (p, left) => `P${p} drops its <code>Sender</code>. ${left} left, so the channel stays open.`,
   dropLast: (p) =>
     `P${p} was the last one: <strong>no Senders left</strong>. The consumer will drain the queue and recv() will return Err.`,
+  busySending: (p) =>
+    `P${p} is blocked inside <code>send()</code>, which is using its <code>Sender</code>: it can't drop it until there is room.`,
   again: `Another round: three new Senders, ${QUOTA} messages each.`,
   full: (p) => `P${p} wants to send but the channel is full → <code>send()</code> blocks it.`,
   quotaLeft: (p, left) => `P${p} sent its ${QUOTA} messages and its <code>Sender</code> is dropped. ${left} left.`,
@@ -229,6 +233,7 @@ type Text = typeof ES;
               [attr.data-st]="prodCls(p)"
               [attr.role]="p.alive ? 'button' : null"
               [attr.tabindex]="p.alive ? 0 : null"
+              [attr.aria-disabled]="p.blocked ? 'true' : null"
               [attr.aria-label]="t().dropAria(p.id + 1)"
               (click)="dropProducer(p.id)"
               (keydown.enter)="dropProducer(p.id)"
@@ -578,8 +583,10 @@ export class MpscDetail implements OnDestroy {
     this.consSpeed.set(+(ev.target as HTMLInputElement).value);
   }
 
+  /** la capacidad se elige al crear el canal: cambiar de tipo es empezar de nuevo con otro */
   toggleBounded(): void {
     this.bounded.update((v) => !v);
+    this.newChannel();
     const b = this.bounded();
     this.logEv((t) => (b ? t.setBounded : t.setUnbounded));
   }
@@ -587,6 +594,10 @@ export class MpscDetail implements OnDestroy {
   dropProducer(id: number): void {
     const ps = this.producers().map((p) => ({ ...p }));
     if (!ps[id].alive) return;
+    if (ps[id].blocked) {
+      this.logEv((t) => t.busySending(id + 1));
+      return;
+    }
     ps[id].alive = false;
     this.producers.set(ps);
     const left = ps.filter((p) => p.alive).length;
@@ -599,21 +610,23 @@ export class MpscDetail implements OnDestroy {
       cancelAnimationFrame(this.rafId);
     } else {
       // la ronda anterior terminó (canal cerrado y vacío): tres Senders nuevos
-      if (this.consumerDone()) this.newRound();
+      if (this.consumerDone()) {
+        this.newChannel();
+        this.logEv((t) => t.again);
+      }
       this.running.set(true);
       this.lastTs = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
   }
 
-  private newRound(): void {
+  private newChannel(): void {
     this.producers.set(this.fresh());
     this.queue.set([]);
     this.processing.set(null);
     this.consT.set(0);
     this.received.set(0);
     this.consumerDone.set(false);
-    this.logEv((t) => t.again);
   }
 
   private readonly tick = (now: number): void => {

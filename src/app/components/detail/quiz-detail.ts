@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
+import { LoadError } from '../load-error';
 import { I18n } from '../../i18n';
 
 export interface Question {
@@ -539,7 +540,7 @@ const QUESTIONS: Question[] = [
       'Se decrementa en 1.',
     ],
     correct: 0,
-    explain: 'Solo si L está vacío se hace S.V := S.V + 1. Si hay alguien esperando, el "recurso" se le pasa directo a ese proceso. Invariante: S.V = k + #signal − #wait.',
+    explain: 'Solo si L está vacío se hace S.V := S.V + 1. Si hay alguien esperando, el "recurso" se le pasa directo a ese proceso. Invariante: S.V = k + #signal − #wait, contando solo los wait completados.',
   },
   {
     sec: 'Sincronización',
@@ -636,7 +637,7 @@ const QUESTIONS: Question[] = [
       'Sí, pero la condition variable solo existe en Rust.',
     ],
     correct: 0,
-    explain: 'Una imagen útil: el monitor es la sala de control y la condition variable es la lista de espera. No guarda valor, solo una cola FIFO, con waitC, signalC y empty.',
+    explain: 'Una imagen útil: el monitor es la sala de control y la condition variable es la lista de espera. No guarda valor, solo una cola FIFO, con waitC, signalC y emptyC.',
   },
   {
     sec: 'Sincronización',
@@ -677,7 +678,7 @@ const QUESTIONS: Question[] = [
 
   {
     sec: 'Sincronización',
-    q: 'Un semáforo arranca en k. ¿Qué invariante se cumple siempre?',
+    q: 'Un semáforo arranca en k. Si #wait(S) cuenta solo los wait completados, ¿qué invariante se cumple siempre?',
     options: [
       'S.V = k + #signal(S) − #wait(S), y S.V ≥ 0.',
       'S.V = k siempre.',
@@ -721,7 +722,7 @@ const QUESTIONS: Question[] = [
       'Que todos coman a la vez.',
     ],
     correct: 0,
-    explain: 'Es un semáforo con N − 1 permisos. Con 5 filósofos y 4 sentados, hay 5 tenedores para 4: por el palomar, alguno tiene los dos.',
+    explain: 'Es un semáforo con N − 1 permisos. Con 5 filósofos y 4 sentados, hay 5 tenedores para 4: aunque cada uno ya haya tomado uno, queda otro libre, y el que lo tiene al lado puede tomarlo y comer.',
   },
   {
     sec: 'Sincronización',
@@ -751,13 +752,13 @@ const QUESTIONS: Question[] = [
     sec: 'Sincronización',
     q: '¿Cuál es la gran ventaja de un monitor frente a los semáforos?',
     options: [
-      'Encapsula el estado y la sincronización: la exclusión mutua es automática y no podés olvidarte un signal suelto en el código.',
+      'Encapsula el estado y la sincronización: la exclusión mutua es automática, así que no podés olvidarte de liberarla.',
       'Que es más rápido en todos los casos.',
       'Que permite varios procesos adentro a la vez.',
       'Que no necesita condition variables.',
     ],
     correct: 0,
-    explain: 'Con semáforos, un wait o signal de más o de menos en cualquier parte del programa rompe todo. Con un monitor, esa lógica vive en un solo lugar.',
+    explain: 'Con semáforos, un wait o signal de más o de menos en cualquier parte del programa rompe todo. Con un monitor, esa lógica vive en un solo lugar. Lo que sigue siendo manual es el signalC: si falta, los que esperan esa condición quedan bloqueados.',
   },
 
   /* ---------- Petri ---------- */
@@ -1117,7 +1118,7 @@ const QUESTIONS: Question[] = [
   },
   {
     sec: 'Mensajes',
-    q: 'En los filósofos resueltos con canales, cada tenedor es un canal con un valor true. ¿Qué importancia tiene ese valor?',
+    q: 'En los filósofos con canales, cada tenedor es un canal con un valor true. ¿Qué importancia tiene ese valor?',
     options: [
       'Ninguna: es un dato "dummy". Lo que sincroniza es el acto de recibir (tomar el tenedor) y enviar (devolverlo).',
       'Indica si el tenedor está limpio.',
@@ -1125,7 +1126,7 @@ const QUESTIONS: Question[] = [
       'Si es false, el filósofo no puede comer.',
     ],
     correct: 0,
-    explain: 'Un canal con un elemento funciona como un semáforo binario: recv() es el wait y send() es el signal.',
+    explain: 'Un canal con un elemento funciona como un semáforo binario: recv() es el wait y send() es el signal. Por eso también hereda el deadlock: si los cinco toman primero el tenedor del mismo lado, se traban.',
   },
 
   /* ---------- Async ---------- */
@@ -1509,7 +1510,7 @@ const QUESTIONS: Question[] = [
     sec: 'Distribuidos',
     q: '¿En qué se diferencia el control optimista de un private workspace solo?',
     options: [
-      'El optimista valida al commitear si otra transacción modificó lo mismo, y si es así aborta.',
+      'El optimista valida al commitear si otra transacción modificó lo que esta leyó, y si es así aborta.',
       'El optimista toma locks y el private workspace no.',
       'El private workspace usa timestamps y el optimista no.',
       'No hay diferencia.',
@@ -1832,7 +1833,7 @@ function shuffled(n: number): number[] {
 
 @Component({
   selector: 'app-quiz-detail',
-  imports: [Icon],
+  imports: [Icon, LoadError],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="anim">
@@ -1843,6 +1844,10 @@ function shuffled(n: number): number[] {
         </div>
         <div class="score">{{ t().score }} <b>{{ score() }}</b> / {{ answeredCount() }}</div>
       </div>
+
+      @if (enFailed()) {
+        <app-load-error english />
+      }
 
       <div class="filters">
         <button type="button" class="fchip" [class.on]="filter() === 'all'" (click)="setFilter('all')">{{ t().all }} ({{ total }})</button>
@@ -1962,6 +1967,8 @@ export class QuizDetail {
 
   /** banco en inglés: se baja recién cuando hace falta */
   private readonly enBank = signal<Question[] | null>(null);
+  /** no se pudo bajar: las preguntas quedan en castellano y se avisa */
+  readonly enFailed = signal(false);
   private readonly bank = computed(() => (this.i18n.lang() === 'en' && this.enBank()) || QUESTIONS);
 
   /**
@@ -1991,8 +1998,15 @@ export class QuizDetail {
 
   constructor() {
     effect(() => {
+      this.enFailed.set(false);
       if (this.i18n.lang() !== 'en' || this.enBank()) return;
-      void import('./quiz-questions.en').then((m) => this.enBank.set(m.QUESTIONS_EN));
+      import('./quiz-questions.en').then(
+        (m) => this.enBank.set(m.QUESTIONS_EN),
+        (e) => {
+          console.error(e);
+          this.enFailed.set(this.i18n.lang() === 'en');
+        },
+      );
     });
   }
 

@@ -14,6 +14,8 @@
   gap: 18px;
   position: sticky;
   top: 0;
+  /* el overlay del buscador vive acá adentro: tiene que tapar el contenido y las ventanitas (150) */
+  z-index: 160;
   height: 100vh;
   overflow-y: auto;
 }
@@ -58,6 +60,10 @@
 .lang button:hover { color: var(--text); }
 .lang button.on { background: var(--bg-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 .lang button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* el aviso de que falló el inglés va junto a los botones y, como en el celular el menú arranca
+   cerrado, ahí además arriba del contenido */
+.lang-error { margin: 0 8px; padding: 10px 12px; font-size: 0.78rem; }
+.lang-error.top { display: none; }
 
 .nav { display: flex; flex-direction: column; gap: 2px; }
 
@@ -121,10 +127,12 @@
     left: -290px; /* ancho + la sombra, para que no asome */
     top: 0;
     z-index: 50;
-    transition: left 0.22s ease;
+    /* cerrado, tampoco existe para Tab ni para el lector de pantalla */
+    visibility: hidden;
+    transition: left 0.22s ease, visibility 0.22s;
     box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
   }
-  .sidebar.open { left: 0; }
+  .sidebar.open { left: 0; visibility: visible; }
   .sidebar { padding-top: 64px; } /* deja lugar al botón ✕, que es fijo */
   .backdrop {
     display: block;
@@ -134,4 +142,5 @@
     z-index: 40;
   }
   .content { padding-top: 52px; }
+  .lang-error.top { display: flex; margin: 14px 16px 0; font-size: 0.88rem; }
 }

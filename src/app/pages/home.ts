@@ -21,7 +21,7 @@ const EN: typeof ES = {
   titleHi: 'concurrency',
   sub:
     'The whole course in one place, from threads and locks to distributed systems, in Rust, with ' +
-    '<strong>interactive simulations</strong>: data races, semaphores, dining philosophers, actors, ' +
+    '<strong>interactive simulations</strong>: race conditions, semaphores, dining philosophers, actors, ' +
     'leader election and two-phase commit.',
   all: 'All sections',
   topics: (n: number) => `${n} topic${n === 1 ? '' : 's'}`,
@@ -159,6 +159,7 @@ export class Home {
   readonly t = computed(() => (this.i18n.lang() === 'en' ? EN : ES));
 
   animCount(s: Section): number {
-    return s.topics.filter((t) => t.widget).length;
+    // el quiz también es un widget, pero no una animación
+    return s.topics.filter((t) => t.widget && t.widget !== 'quiz-detail').length;
   }
 }

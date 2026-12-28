@@ -205,7 +205,7 @@ let result = handle.join().unwrap(); // waits and gets the value back</span>
 <li>Que se pueda desarrollar <strong>recursivamente</strong>.</li>
 <li>Que cada subtarea sea <strong>independiente / aislada</strong>: tiene todos los datos que necesita antes de iniciar, no precisa datos nuevos ni de otras tareas ni de nadie.</li>
 </ul>
-<p><strong>La gran ventaja</strong>: no requiere sincronización y es <strong>determinístico</strong>. No hay race conditions porque las tareas no compiten por recursos; los threads están aislados y el programa produce el mismo resultado independientemente de la velocidad de cada uno.</p>
+<p><strong>La gran ventaja</strong>: las subtareas no necesitan sincronizarse entre sí (el único punto de sincronización es el join) y el resultado es <strong>determinístico</strong>. No hay race conditions porque las tareas no compiten por recursos; los threads están aislados y el programa produce el mismo resultado independientemente de la velocidad de cada uno.</p>
 <p>Ejemplos de la materia: <code>mergesort.rs</code> (cada mitad se ordena en un hilo y el merge es el join) y <code>wordcountpar.rs</code> (cada hilo cuenta un pedazo del archivo y al final se suman los HashMap).</p>
 <p>Performance ideal: <span class="formula">t(secuencial) / N(threads)</span>, o sea un speedup lineal. Puede desviarse si hay una tarea grande y otra chica, más el costo del procesamiento de combinación.</p>
 <p><strong>Desventajas del modelo:</strong></p>
@@ -263,7 +263,7 @@ let s = ['a','b','c','d','e'].par_iter()
         widget: 'simd-detail',
         html: `
 <p>Fork-join tiene un piso de costo: <strong>lanzar incluso una task cuesta</strong> cómputo y accesos a memoria (se pierde localidad), y los cores de la CPU son pocos. Cuando el problema es <strong>un cómputo simple sobre un conjunto enorme de datos</strong> (procesar sonido, imágenes o video, entrenar redes neuronales) y <strong>cada dato es independiente</strong>, hay una herramienta más fina: la vectorización.</p>
-<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. En su lugar se agregaron <strong>múltiples ALUs que operan sobre los mismos registros de forma concurrente</strong>. De ahí nacieron los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): MMX, SSE y AVX en x86, y NEON en ARM.</p>
+<p>Cuando la frecuencia de reloj dejó de subir (a mediados de los 2000, con el fin del <em>escalado de Dennard</em>), los transistores extra que seguía dando la ley de Moore ya no se podían convertir en más velocidad de un solo core. Una parte se usó para tener más <strong>ALUs que operan sobre los mismos registros de forma concurrente</strong>: es lo que aprovechan los juegos de instrucciones <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>). No nacieron ahí (en x86, MMX es de 1997 y SSE de 1999), pero desde entonces sus registros se fueron ensanchando: 128 bits en SSE, 256 en AVX y 512 en AVX-512. En ARM, el equivalente es NEON.</p>
 <ul>
 <li>Cada variable (registro) es un <strong>vector de tamaño fijo</strong>, generalmente de 128 a 512 bits.</li>
 <li>Se divide en <strong>N lanes</strong> (carriles) según el tamaño de los datos. Un registro de 512 bits aloja 16 enteros de 32 bits, o bien 8 flotantes de 64.</li>
@@ -299,7 +299,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li>La performance es óptima cuando la cantidad de threads de un workgroup es <strong>múltiplo de 32</strong>, porque las implementaciones definen operaciones con esa cantidad de lanes ("<em>warp</em>" en CUDA, "<em>SIMD-group</em>" en Metal).</li>
 <li>Cada thread sabe qué dato le toca por sus índices: <code>workgroup_id</code>, <code>local_invocation_id</code> y <code>global_invocation_id = workgroup_id × tamaño + local</code>. Es lo que imprime <code>threadindexing.rs</code>.</li>
 </ul>
-<p><strong>WGSL</strong> (WebGPU Shader Language) es el lenguaje de los kernels en la práctica: parecido a Rust, fuertemente tipado y portable (corre sobre Vulkan, Metal y Direct3D 12). Desde Rust se usa con el crate <strong><code>wgpu</code></strong>.</p>
+<p><strong>WGSL</strong> (WebGPU Shading Language) es el lenguaje de los kernels en la práctica: parecido a Rust, fuertemente tipado y portable (corre sobre Vulkan, Metal y Direct3D 12). Desde Rust se usa con el crate <strong><code>wgpu</code></strong>.</p>
 <span class="rust">@compute @workgroup_size(32) fn computeSomething(
   @builtin(num_workgroups) num_workgroups: vec3&lt;u32&gt;,
   @builtin(global_invocation_id) global_invocation_id: vec3&lt;u32&gt;) {
@@ -307,7 +307,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);   // the top byte (alpha) ends up 0
 }</span>
 <p><strong>El típico programa</strong> (host = CPU, device = GPU):</p>
 <ol>
@@ -358,7 +358,7 @@ let s = ['a','b','c','d','e'].par_iter()
         html: `
 <p>El ejemplo canónico: dos hilos hacen <code>contador += 1</code>. Parece una operación, pero son <strong>tres</strong>: <strong>leer</strong> el valor a un registro, <strong>sumar</strong> 1, <strong>escribir</strong> el resultado. Entre cualquiera de esas el scheduler puede cambiar de hilo.</p>
 <p>Si ambos hilos leen <strong>antes</strong> de que el otro escriba, los dos ven el mismo valor, los dos escriben lo mismo → un incremento se <strong>pierde</strong> (<em>lost update</em>). El resultado depende del entrelazado: <strong>no determinismo</strong>.</p>
-<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido: el borrow checker lo rechaza. Para escribirlo "mal" necesitás <code>unsafe</code>/<code>static mut</code>. La solución idiomática: <code>Mutex</code> o <code>AtomicUsize::fetch_add</code>.</span>`,
+<span class="warn">En Rust este código NI COMPILA con <code>&amp;mut</code> compartido: el borrow checker lo rechaza. Para tener un <strong>data race</strong> necesitás <code>unsafe</code>/<code>static mut</code>. Pero el <strong>lost update</strong> también se puede escribir en Rust seguro: con un atómico, haciendo <code>load</code> y después <code>store</code>, o con un <code>Mutex</code> que se suelta entre la lectura y la escritura. La solución idiomática es que las tres operaciones sean una: <code>AtomicUsize::fetch_add</code>, o un <code>Mutex</code> tomado de principio a fin.</span>`,
       },
       {
         title: 'Sección crítica y propiedades de corrección',
@@ -532,7 +532,7 @@ else
   q4: consume(d)</span></td></tr>
 </table></div>
 <p>El semáforo cuenta <strong>cuánto espacio disponible tengo</strong> para colocar elementos; <code>notEmpty</code> cuenta los elementos disponibles para consumir. <strong>No es necesario que productor y consumidor sean el mismo hilo.</strong></p>
-<p>Este código asume <strong>un solo productor y un solo consumidor</strong>. Con un buffer circular, el productor solo escribe en el índice <code>in</code> y el consumidor solo lee de <code>out</code>, y los semáforos garantizan que nunca apunten al mismo lugar: no hace falta nada más.</p>
+<p>Este código asume <strong>un solo productor y un solo consumidor</strong>. Con un buffer circular, el productor solo escribe en el índice <code>in</code> y el consumidor solo lee de <code>out</code>. Los dos índices coinciden cuando el buffer está vacío o lleno, pero justo ahí un semáforo frena a uno de los dos: nunca usan el mismo lugar a la vez, y no hace falta nada más.</p>
 <p><strong>Varios productores o consumidores</strong>: dos productores pueden pasar <code>wait(notFull)</code> a la vez, leer el mismo <code>in</code> y escribir en el mismo lugar, y se pierde un ítem. Para cumplir el requisito 3 (al buffer se accede de a uno) se agrega un <code>mutex</code>, un semáforo inicializado en 1, alrededor de <code>append</code> y <code>take</code>. Es la versión que muestra la simulación, con dos productores y dos consumidores:</p>
 <div class="tablewrap"><table>
 <tr><th>Productor</th><th>Consumidor</th></tr>
@@ -575,20 +575,20 @@ while !*started {
     started = cvar.wait(started).unwrap();
 }</span>
 <span class="warn">SIEMPRE <code>while</code>, nunca <code>if</code>: existen los <strong>spurious wakeups</strong> (despertares espurios) y además otro hilo pudo colarse y falsificar la condición entre el notify y tu re-adquisición del lock. La condición se re-chequea con el lock en mano.</span>
-<p>Una condition variable <strong>no guarda ningún valor</strong>, tiene asociada una <strong>cola FIFO</strong> y consta de tres operaciones atómicas: <code>waitC(cond)</code>, <code>signalC(cond)</code> y <code>emptyC(cond)</code>. Su nombre representa la condición que se quiere: <code>waitC(not True)</code> se lee "wait for not true to be true".</p>
+<p>Una condition variable <strong>no guarda ningún valor</strong>, tiene asociada una <strong>cola FIFO</strong> y consta de tres operaciones atómicas: <code>waitC(cond)</code>, <code>signalC(cond)</code> y <code>emptyC(cond)</code>. Su nombre representa la condición que se quiere: <code>waitC(not True)</code> se lee "wait for not true to be true". La cola FIFO es parte de esta definición: la <code>Condvar</code> de Rust no promete a cuál de los que esperan despierta <code>notify_one()</code>.</p>
 <p>Mutex + condvars + la disciplina de "toda la espera y el aviso pasan por el lock" = un <strong>monitor</strong>.</p>`,
       },
       {
         title: 'Monitores',
         html: `
-<p>Son mecanismos de sincronización que <strong>combinan exclusión mutua con condiciones de espera/notificación</strong> (wait/notify). Son como semáforos <em>sin</em> busy-wait, que usan condition variables para notificar recursos: una estructura que combina exclusión mutua y sincronización de condiciones <strong>en uno</strong>.</p>
+<p>Son mecanismos de sincronización que <strong>combinan exclusión mutua con condiciones de espera/notificación</strong> (wait/notify). Igual que los semáforos, bloquean al que espera, <em>sin</em> busy-wait. La diferencia es que la exclusión mutua es automática y la espera se hace con condition variables: las dos cosas vienen <strong>en una sola estructura</strong>.</p>
 <p>Un monitor:</p>
 <ul>
 <li>Permite <strong>exclusión mutua</strong> entre hilos: si se llaman múltiples operaciones de un monitor, la implementación asegura que se corren en exclusión mutua.</li>
 <li>Permite que un hilo <strong>espere (block)</strong> hasta que una condición sea verdadera.</li>
 <li>Tiene un mecanismo para <strong>señalar</strong> a otros hilos cuando su condición se cumple.</li>
 </ul>
-<p>Todo este manejo se hace de manera <strong>interna</strong>, para evitar errores comunes (como olvidarse de hacer signal en un semáforo). Sus componentes:</p>
+<p>Todo este manejo se hace de manera <strong>interna</strong>, para evitar errores comunes (como olvidarse del <code>signal</code> que libera una sección crítica hecha con un semáforo). Sus componentes:</p>
 <ul>
 <li>Un nombre identificador.</li>
 <li><strong>Variables internas</strong>, accesibles solo dentro del monitor (protegen el estado compartido).</li>
@@ -684,6 +684,7 @@ if wait_result.is_leader() {
 <li><strong>Semáforo del barbero</strong> para avisar que está listo para atender o que está ocupado: el cliente espera al barbero; el barbero libera el recurso cuando está listo para atender a un cliente.</li>
 <li><strong>Semáforo del barbero</strong> para avisarle al cliente que terminó de cortarle el pelo: el cliente espera mientras que le corta el pelo; el barbero libera el recurso cuando terminó el corte.</li>
 </ol>
+<p>Con esos tres semáforos solos, la sala no tiene límite. Para las <strong>K sillas</strong> hace falta además un contador de clientes esperando, protegido por un mutex: el que llega y ya encuentra K se va sin cortarse el pelo.</p>
 <p><strong>Fumadores, resuelto con monitores.</strong> Un agente pone 2 de 3 ingredientes en la mesa; debe fumar el que tiene el tercero. El problema: si cada elemento de la mesa fuera un semáforo, cuando el agente los pone en la mesa se mandan la señal de que están habilitados y, según el orden de ejecución, <strong>podemos llegar a un deadlock</strong> (si el fumador de papel agarra el tabaco y otro se le adelanta con los fósforos).</p>
 <p>La solución es poner un <strong>"adaptador"/agente en el medio</strong>: 1 agente, 3 fumadores y <strong>1 monitor "mesa"</strong> que protege el acceso y contiene una condvar por fumador. Cada fumador espera en su condvar hasta que estén todas las cosas que necesita; si no están todas, vuelve a dormir <strong>soltando el lock</strong>. El agente pone elementos y despierta a todos (<code>notify_all</code>).</p>
 <p><strong>El problema del banquero.</strong> Un viejo banquero invierte su plata mediante amigos en diversos fondos de inversión: al inicio de cada semana les envía dinero, y espera al final de la semana el resultado de esas inversiones. Las inversiones pueden dar entre −50% y +50%.</p>
@@ -735,7 +736,7 @@ if wait_result.is_leader() {
 <li><strong>Acotación</strong>: la red es <em>k-acotada</em> si ningún lugar supera k tokens en ningún marcado alcanzable (grafo finito). El Ejemplo 2 de la teórica NO es acotada: un lugar crece sin límite → grafo infinito. Modelando un buffer, eso es un buffer que explota.</li>
 <li><strong>Deadlock</strong>: un <strong>marcado muerto</strong> = nodo sin aristas de salida (ninguna transición habilitada). Si no existe ninguno, la red está <strong>libre de deadlock</strong>. Ojo: eso no la hace <strong>viva</strong>. Viva exige que <em>toda</em> transición pueda volver a dispararse desde <em>cualquier</em> marcado alcanzable, y una red puede no trabarse nunca y aun así tener una transición que no se habilita nunca más.</li>
 <li><strong>Reversibilidad</strong>: ¿desde todo marcado se puede volver a M₀?</li>
-<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con tokens en P3 y P4 a la vez? Si no existe, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
+<li><strong>Exclusión mutua</strong>: ¿existe algún marcado alcanzable con los dos procesos en la sección crítica? En la red "Mutex" del simulador, eso es tener tokens en P3 y P4 a la vez. Si no existe ninguno, la exclusión está <strong>demostrada</strong> para todos los entrelazados posibles.</li>
 </ul>
 <span class="warn">"Lo probé mil veces y nunca se colgó" vs "el grafo de alcance no tiene marcados muertos": lo primero es evidencia anecdótica, lo segundo es una DEMOSTRACIÓN. Ese contraste es exactamente el valor de modelar con redes de Petri.</span>`,
       },
@@ -811,10 +812,10 @@ let received = rx.recv().unwrap();</span>
 <li>Son <strong>tipados</strong> (transmiten valores de un tipo específico).</li>
 <li>Seguros para múltiples productores pero <strong>un solo receptor</strong>: se puede clonar el extremo de transmisión (<code>tx</code>), pero <strong>no</strong> el de recepción.</li>
 <li>El mensaje <strong>transfiere ownership</strong>: después del <code>send(dato)</code>, el productor ya no puede tocarlo, y eso evita problemas de acceso a la misma región de memoria. El borrow checker convierte "no compartas memoria" en regla compilada.</li>
-<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> cuando <strong>todos</strong> los senders se droppearon (así se detecta el fin: cerrar el canal es el "join" natural).</li>
+<li><code>recv()</code> bloquea hasta que haya mensaje; devuelve <code>Err</code> recién cuando <strong>todos</strong> los senders se droppearon <strong>y la cola quedó vacía</strong>: lo que ya se había enviado se recibe igual. Así se detecta el fin: cerrar el canal es el "join" natural.</li>
 <li>Variante acotada: <code>sync_channel(N)</code>: si el buffer está lleno, <code>send()</code> bloquea: <strong>backpressure</strong> gratis.</li>
 </ul>
-<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir.</span>`,
+<span class="tip">Los <strong>filósofos con canales</strong>: se define un arreglo de 5 canales de booleanos, uno por tenedor, cada uno con un <code>true</code> adentro. El filósofo i recibe del canal i y del canal (i+1) mod 5 (espera por los 2 tenedores) y al terminar los devuelve enviando <code>true</code> a cada uno. No importa el valor: se usa como dato "dummy": lo que sincroniza es el <em>acto</em> de enviar y recibir. Así como está puede haber <strong>deadlock</strong>: si los 5 reciben a la vez de su primer canal, cada uno se queda esperando el segundo para siempre. Se arregla como con los semáforos: que uno los pida en el orden inverso, o que se sienten como mucho 4 a la vez.</span>`,
       },
       {
         title: 'Remote Procedure Calls (RPC)',
@@ -868,7 +869,7 @@ let received = rx.recv().unwrap();</span>
 <p><strong>Actix</strong> usa <strong>Tokio</strong> (runtime asincrónico) y futures. Cada actor se ejecuta en un contexto de ejecución <code>Context&lt;A&gt;</code> que gestiona su casilla de mensajes, ejecuta su lógica y puede detenerse o reiniciarse.</p>
 <p><strong>¿Qué es un Arbiter?</strong> Es <strong>un thread del sistema operativo con su propio event loop</strong> (un executor de futures). Los actores no tienen un hilo cada uno: viven <strong>dentro de un Arbiter</strong>, que aloja uno o más actores y administra sus tareas asincrónicas: futures, timers y el envío de mensajes entre actores.</p>
 <ul>
-<li>Al arrancar el sistema (<code>System::new()</code> o <code>#[actix::main]</code>) se crea el <strong>System Arbiter</strong>, el principal. Un <code>.start()</code> común pone al actor ahí.</li>
+<li>Al arrancar el sistema (<code>System::new()</code> o <code>#[actix::main]</code>) se crea el <strong>System Arbiter</strong>, el principal. Un <code>.start()</code> común pone al actor en el Arbiter desde el que se lo llama (en el <code>main</code>, el System Arbiter).</li>
 <li><code>Arbiter::new()</code> crea <strong>otro thread</strong> con su propio event loop. Con <code>Actor::start_in_arbiter(&amp;arbiter.handle(), …)</code> se arranca un actor en ese hilo.</li>
 <li><code>SyncArbiter::start(n, || MiActor)</code> arma un <strong>pool de n threads</strong> para actores <strong>sincrónicos</strong> (con <code>SyncContext</code>), pensados para trabajo bloqueante o de CPU.</li>
 </ul>
@@ -923,7 +924,7 @@ let received = rx.recv().unwrap();</span>
 <tr><td>Cambio de contexto</td><td>Muy eficiente: no involucra al sistema operativo</td><td>Costoso: cambio de stack, registros, etc.</td></tr>
 <tr><td>Escalabilidad</td><td>Excelente: puede manejar <strong>miles/millones</strong> de tareas</td><td>Limitada: decenas/miles de threads</td></tr>
 <tr><td>Bloqueo de recursos</td><td>Evita bloqueos si se usa correctamente</td><td>Bloqueo común (mutex, semáforos, etc.)</td></tr>
-<tr><td>Consumo de CPU inactivo</td><td>Muy bajo (espera sin bloquear)</td><td>Puede desperdiciar CPU si hay threads bloqueados</td></tr>
+<tr><td>Consumo de CPU inactivo</td><td>Muy bajo (espera sin bloquear)</td><td>También muy bajo: un thread bloqueado no usa CPU. Lo que cuesta es su stack y el cambio de contexto al despertarlo</td></tr>
 </table></div>
 <p><strong>Ventajas y desventajas de cada modelo:</strong></p>
 <div class="tablewrap"><table>
@@ -980,7 +981,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <li>La expresión <code>await</code> toma ownership del future, le hace poll: si da <code>Ready</code>, el valor se desenvuelve y la ejecución <strong>continúa</strong>; si da <code>Pending</code>, propaga Pending a quien la invocó.</li>
 <li>El future <strong>almacena el punto donde retomar</strong>: el siguiente poll continúa desde ese await, no desde el principio. Por eso las variables locales viven adentro del future, no en el stack.</li>
 </ul>
-<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones <code>async</code>. Tiene sentido: son justamente los puntos donde la función necesita poder pausarse y ceder, algo que una función sincrónica común no sabe hacer.</span>`,
+<span class="warn">Las expresiones <code>await</code> solo se pueden usar dentro de funciones o bloques <code>async</code>. Tiene sentido: son justamente los puntos donde ese código necesita poder pausarse y ceder, algo que una función sincrónica común no sabe hacer.</span>`,
       },
       {
         title: 'Executors: block_on, spawn y el pool',
@@ -1000,7 +1001,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p>El talón de Aquiles del modelo cooperativo: como el cambio de tarea <strong>solo ocurre en un <code>await</code></strong>, una función que hace un <strong>cómputo largo sin awaits</strong> no le da lugar a ninguna otra tarea. El executor queda preso.</p>
 <p>Las dos herramientas para eso:</p>
 <ul>
-<li><strong><code>task::yield_now().await</code></strong>: favorece el paralelismo cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para intercalar un loop pesado.</li>
+<li><strong><code>task::yield_now().await</code></strong>: favorece la concurrencia cediendo voluntariamente el control. La primera vez que se pollea retorna <code>Pending</code> (y se re-agenda); la siguiente, <code>Ready(())</code>. Sirve para partir un loop pesado en tramos.</li>
 <li><strong><code>task::spawn_blocking(closure)</code></strong>: manda el trabajo bloqueante o pesado a <strong>otro thread del SO</strong> dedicado, para no congelar el executor.</li>
 </ul>
 <span class="warn">Regla mental de la cátedra (el meme de Drake): async <strong>SÍ</strong> para consultar servicios externos, leer archivos, servir requests HTTP. Async <strong>NO</strong> para calcular un factorial, multiplicar matrices, los filósofos o estado compartido con locks: eso es CPU y va con threads/rayon.</span>`,
@@ -1125,7 +1126,7 @@ enum Poll&lt;T&gt; { Ready(T), Pending }</span>
 <p><strong>Sockets en UNIX</strong>: <code>STREAM</code> → TCP (entrega garantizada del flujo de bytes); <code>DATAGRAM</code> → UDP (entrega no garantizada, sin conexión); <code>RAW</code> → permite enviar paquetes IP; <code>SEQUENCED PACKET</code> → como stream pero preservando delimitadores de registro (SPP).</p>
 <p><strong>Secuencia del servidor</strong>: <code>socket()</code> reserva recursos → <code>bind()</code> le asigna una dirección local (imprescindible: el cliente necesita saber a dónde conectarse) → <code>listen()</code> lo convierte en <strong>socket pasivo</strong> (empieza a escuchar y encola las conexiones entrantes) → <code>accept()</code> extrae de la cola una conexión ya establecida y devuelve un file descriptor para comunicarse con ese cliente. <strong><code>accept()</code> es bloqueante</strong>: si no hay ninguna conexión, el programa queda a la espera.</p>
 <p><strong>Secuencia del cliente</strong>: <code>socket()</code> → <code>connect()</code>, que lanza la conexión TCP hacia el servidor (el handshake), también <strong>bloqueante</strong>. Después ambos usan <code>read()</code>/<code>write()</code> (o <code>send()</code>/<code>recv()</code> en stream, <code>sendto()</code>/<code>recvfrom()</code> en datagram) y cierran con <code>close()</code>.</p>
-<span class="rust">// Rust: creating the socket and binding it is a single step
+<span class="rust">// Rust: bind() does socket + bind + listen in a single step
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
     let stream = stream.unwrap();   // each stream = one open connection
@@ -1134,7 +1135,7 @@ for stream in listener.incoming() {
 let socket = TcpStream::connect("localhost:8080")?;</span>
 <span class="warn">El <strong>cierre de conexión en TCP es unilateral</strong>: cualquiera de los dos extremos puede enviar un mensaje de cierre, y cada parte decide cerrar la conexión de su lado. Por eso se hace close → se recibe close ACK ← se envía close ← y se envía un último ACK →. En Rust, la conexión se cierra cuando el <code>TcpStream</code> se dropea (<code>shutdown()</code> permite cerrar solo escritura, solo lectura, o ambas).</span>
 <p><strong>¿Qué es un socket?</strong> Una abstracción que da el sistema operativo para mandar y recibir datos entre procesos, en la misma máquina o por la red. Una conexión queda identificada por <em>(IP origen, puerto origen, IP destino, puerto destino, protocolo)</em>.</p>
-<p><strong>¿Qué modelo de concurrencia usan?</strong> El socket en sí no impone ninguno: es el servidor el que decide cómo atender muchas conexiones a la vez. Las opciones son justamente los modelos de la materia:</p>
+<p><strong>¿Qué modelo de concurrencia usan?</strong> <strong>Pasaje de mensajes</strong> entre procesos que no comparten memoria, con el esquema <strong>cliente-servidor</strong>. Lo que el socket no impone es cómo atiende el servidor muchas conexiones a la vez: eso lo decide él, y las opciones son justamente los modelos de la materia:</p>
 <ul>
 <li><strong>Un thread por conexión</strong>: el <code>for stream in listener.incoming()</code> de arriba con un <code>thread::spawn</code> por cliente. Es simple, pero no escala a miles de clientes (cada hilo tiene su stack).</li>
 <li><strong>Pool de threads</strong>: una cantidad fija de hilos que se reparten las conexiones. Acota la memoria, pero un cliente lento ocupa un hilo entero.</li>
@@ -1169,8 +1170,8 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 </ul>
 <p>Cada proceso mantiene un contador <strong>C</strong> y aplica tres reglas:</p>
 <ol>
-<li>Antes de cada evento local, <strong>incrementa</strong> su contador: <span class="formula">C = C + 1</span>.</li>
-<li>Al <strong>enviar</strong> un mensaje, le adjunta su valor de C como <strong>timestamp</strong>.</li>
+<li>Antes de cada evento propio, sea un paso local o un envío, <strong>incrementa</strong> su contador: <span class="formula">C = C + 1</span>.</li>
+<li>Al <strong>enviar</strong> un mensaje, le adjunta ese valor de C como <strong>timestamp</strong>.</li>
 <li>Al <strong>recibir</strong> un mensaje con timestamp ts: <span class="formula">C = max(C, ts) + 1</span>. Si su reloj venía atrasado, lo adelanta.</li>
 </ol>
 <p>Con eso se garantiza la <strong>condición de reloj</strong>: si <span class="formula">a → b</span> entonces <span class="formula">C(a) &lt; C(b)</span>. Para tener un <strong>orden total</strong> (que dos eventos nunca empaten), se desempata por número de proceso: el par <span class="formula">(C, id)</span>. Esto es lo que usan Ricart-Agrawala, los timestamps de transacciones y wait-die / wound-wait.</p>
@@ -1285,7 +1286,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Ventajas</strong>: es <strong>robusto</strong> frente a problemas eléctricos (si se venía modificando algo y ocurre un desperfecto, se vuelve a colocar en un estado válido llevándolo al inicio de la transacción cortada); garantiza <strong>durabilidad</strong>; facilita la <strong>recuperación</strong> frente a fallas.</li>
 <li><strong>Desventaja</strong>: se debe escribir dos veces (en el log antes de aplicar los cambios). <em>Ejemplo: PostgreSQL.</em></li>
 </ul>
-<p><strong>3 · Commit de dos fases</strong>: el de la sección siguiente.</p>`,
+<p><strong>3 · Commit de dos fases</strong> (two-phase commit, 2PC): para una transacción que toca varios nodos. Tiene su propio tema más adelante, <em>Transacciones distribuidas</em>. No es el two-phase <strong>locking</strong> del tema siguiente, que es control de concurrencia.</p>`,
       },
       {
         title: 'Control de concurrencia I: two-phase locking',
@@ -1309,7 +1310,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
         refs: REFS.distribuidos.optimistic,
         widget: 'optimistic-detail',
         html: `
-<p><strong>Concurrencia optimista</strong> (el modelo de GitHub). Los cambios se hacen <strong>sin lockeos</strong>, porque se asume que no va a haber conflictos. El proceso modifica los archivos sin ningún control; al commitear <strong>se verifica</strong> si el resto de las transacciones modificó los mismos archivos y, si es así, <strong>se aborta la transacción</strong>.</p>
+<p><strong>Concurrencia optimista</strong> (el modelo de GitHub). Los cambios se hacen <strong>sin lockeos</strong>, porque se asume que no va a haber conflictos. El proceso modifica los archivos sin ningún control; al commitear <strong>se verifica</strong> si otra transacción modificó mientras tanto los archivos que esta <strong>leyó o modificó</strong> y, si es así, <strong>se aborta la transacción</strong>.</p>
 <ul>
 <li><strong>Diferencia con private workspace</strong>: los dos trabajan sobre una copia privada, pero private workspace por sí solo no dice qué hacer si otro modificó lo mismo. El control optimista agrega la <strong>validación</strong> al commitear, y si hay conflicto aborta.</li>
 <li><strong>Ventaja</strong>: libre de deadlocks, por lo que favorece el paralelismo.</li>
@@ -1488,7 +1489,7 @@ signal(mutexN)</span>
 <li><strong>Capacidad</strong>: <code>slots</code> deja a lo sumo 3 autos entre <code>wait(slots)</code> y <code>signal(slots)</code>, es decir, arriba del puente.</li>
 <li><strong>Puente vacío</strong>: <code>bridge</code> vale 1 y <code>slots</code> vale 3, así que el primer auto no se bloquea en ningún lado.</li>
 </ul>
-<span class="warn">El orden importa: primero el sentido (<code>bridge</code>), después el lugar (<code>slots</code>). Si un auto tomara <code>slots</code> antes de tener el sentido, tres autos del sur podrían ocupar los 3 lugares mientras esperan <code>bridge</code>. Un auto del norte que ya sumó su contador necesita un lugar para cruzar y nunca lo consigue, así que el norte nunca suelta el puente: deadlock.</span>
+<span class="warn">El orden importa, y tiene que ser <strong>el mismo en los dos sentidos</strong>: primero el sentido (<code>bridge</code>), después el lugar (<code>slots</code>). Si solo el sur lo hiciera al revés, tres autos del sur podrían ocupar los 3 lugares mientras esperan <code>bridge</code>. Un auto del norte que ya tiene el puente necesita un lugar para cruzar y nunca lo consigue, así que el norte nunca suelta el puente: deadlock. Si lo invirtieran los dos no habría deadlock, pero los autos que esperan su turno ocuparían lugares y cruzarían menos a la vez.</span>
 </details>
 <details>
 <summary>Para pensar: ¿es justa esta solución?</summary>
@@ -1543,7 +1544,7 @@ signal(turnstile)</span>
 <li><strong><code>while</code> y no <code>if</code></strong>: el que hace la señal sigue adentro del monitor hasta salir, y otro trabajo puede entrar antes que el despertado y llevarse las GPUs. Al volver, el despertado tiene que chequear de nuevo.</li>
 <li><strong><code>signalAllC</code> y no <code>signalC</code></strong>: cada uno espera una cantidad distinta, así que despertar al primero de la cola no alcanza (pista 2).</li>
 </ul>
-<span class="warn">Con <code>signalC</code> la solución parece andar en las pruebas y falla en un caso puntual: quedan 4 GPUs libres, el primero de la cola pide 6 y vuelve a dormirse, y un trabajo de 2 se queda esperando aunque entraba. Si nadie más llama a <code>release</code>, espera para siempre.</span>
+<span class="warn">Con <code>signalC</code> la solución parece andar en las pruebas y falla en un caso puntual: quedan 4 GPUs libres, el primero de la cola pide 6 y vuelve a dormirse, y un trabajo de 2 se queda esperando aunque entraba. No es para siempre, porque algún <code>release</code> posterior lo va a despertar, pero mientras tanto hay GPUs libres sin usar y no se cumple el punto 3.</span>
 </details>
 <details>
 <summary>Para pensar: ¿es justa esta solución?</summary>

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, signal } from '@angular/core';
 import { Icon } from '../kit/icon';
 import { EventLog } from '../kit/event-log';
+import { barReach } from '../kit/net';
 import { COMMON_EN, COMMON_ES } from '../kit/text';
 import { injectText } from '../../i18n';
 
@@ -10,6 +11,8 @@ interface PPlace {
   x: number;
   y: number;
   tokens: number;
+  /** etiqueta abajo: arriba taparía la punta de un arco que llega */
+  lp?: 'b';
 }
 
 interface PTrans {
@@ -17,8 +20,8 @@ interface PTrans {
   label: string;
   x: number;
   y: number;
-  /** posición de la etiqueta: abajo (default), derecha o izquierda */
-  lp?: 'r' | 'l';
+  /** posición de la etiqueta: abajo (default), arriba, derecha o izquierda */
+  lp?: 't' | 'r' | 'l';
 }
 
 interface PArc {
@@ -37,6 +40,7 @@ interface PNet {
   desc: string;
   /** click en un lugar cicla sus tokens (solo redes demo) */
   editable?: boolean;
+  /** en el orden en que se lee el marcado M */
   places: PPlace[];
   trans: PTrans[];
   arcs: PArc[];
@@ -51,8 +55,8 @@ const NET_MUTEX: PNet = {
     { id: 'P0', label: 'P0 · A afuera', x: 22, y: 16, tokens: 1 },
     { id: 'P1', label: 'P1 · B afuera', x: 78, y: 16, tokens: 1 },
     { id: 'P2', label: 'P2 · lock libre', x: 50, y: 48, tokens: 1 },
-    { id: 'P3', label: 'P3 · A en CS', x: 22, y: 60, tokens: 0 },
-    { id: 'P4', label: 'P4 · B en CS', x: 78, y: 60, tokens: 0 },
+    { id: 'P3', label: 'P3 · A en CS', x: 22, y: 60, tokens: 0, lp: 'b' },
+    { id: 'P4', label: 'P4 · B en CS', x: 78, y: 60, tokens: 0, lp: 'b' },
   ],
   trans: [
     { id: 'T0', label: 'T0 · A entra', x: 22, y: 38 },
@@ -83,11 +87,11 @@ const NET_PRODCONS: PNet = {
   desc: 'El de la teórica: p5 = ítems en el buffer, p6 = lugares libres (N=3). Buffer lleno → p6=0 → t2 queda deshabilitada (productor bloqueado). Vacío → p5=0 → t3 queda deshabilitada. p5+p6 = N siempre.',
   places: [
     { id: 'p1', label: 'p1 · prod. listo', x: 16, y: 14, tokens: 1 },
-    { id: 'p2', label: 'p2 · produjo', x: 16, y: 62, tokens: 0 },
-    { id: 'p6', label: 'p6 · libres (N)', x: 50, y: 24, tokens: 3 },
-    { id: 'p5', label: 'p5 · buffer', x: 50, y: 60, tokens: 0 },
+    { id: 'p2', label: 'p2 · produjo', x: 16, y: 62, tokens: 0, lp: 'b' },
     { id: 'p3', label: 'p3 · cons. listo', x: 84, y: 14, tokens: 1 },
-    { id: 'p4', label: 'p4 · consumió', x: 84, y: 62, tokens: 0 },
+    { id: 'p4', label: 'p4 · con ítem', x: 84, y: 62, tokens: 0, lp: 'b' },
+    { id: 'p5', label: 'p5 · buffer', x: 50, y: 60, tokens: 0 },
+    { id: 'p6', label: 'p6 · libres (N)', x: 50, y: 24, tokens: 3 },
   ],
   trans: [
     { id: 't1', label: 't1 · producir', x: 16, y: 38 },
@@ -117,22 +121,22 @@ const NET_CLISERV: PNet = {
   name: 'Cliente-Servidor',
   desc: 'El de la teórica: el cliente manda pedidos por p4 y espera respuestas por p5; el servidor los procesa. t3 solo se habilita cuando llegó la respuesta: la ESPERA es un lugar vacío.',
   places: [
-    { id: 'p1', label: 'p1 · cli. listo', x: 22, y: 12, tokens: 1 },
-    { id: 'p2', label: 'p2 · esperando', x: 22, y: 48, tokens: 0 },
-    { id: 'p3', label: 'p3 · respondido', x: 22, y: 84, tokens: 0 },
+    { id: 'p1', label: 'p1 · cli. listo', x: 25, y: 12, tokens: 1 },
+    { id: 'p2', label: 'p2 · esperando', x: 25, y: 48, tokens: 0, lp: 'b' },
+    { id: 'p3', label: 'p3 · respondido', x: 25, y: 84, tokens: 0, lp: 'b' },
     { id: 'p4', label: 'p4 · pedidos', x: 50, y: 22, tokens: 0 },
     { id: 'p5', label: 'p5 · respuestas', x: 50, y: 70, tokens: 0 },
-    { id: 'p6', label: 'p6 · srv. listo', x: 78, y: 12, tokens: 1 },
-    { id: 'p7', label: 'p7 · procesando', x: 78, y: 48, tokens: 0 },
-    { id: 'p8', label: 'p8 · respondió', x: 78, y: 84, tokens: 0 },
+    { id: 'p6', label: 'p6 · srv. listo', x: 75, y: 12, tokens: 1 },
+    { id: 'p7', label: 'p7 · procesando', x: 75, y: 48, tokens: 0, lp: 'b' },
+    { id: 'p8', label: 'p8 · respondió', x: 75, y: 84, tokens: 0, lp: 'b' },
   ],
   trans: [
-    { id: 't2', label: 't2 · pedir', x: 22, y: 30, lp: 'l' },
-    { id: 't3', label: 't3 · recibir', x: 22, y: 66, lp: 'l' },
-    { id: 't1', label: 't1', x: 7, y: 48 },
-    { id: 't4', label: 't4 · atender', x: 78, y: 30, lp: 'r' },
-    { id: 't5', label: 't5 · responder', x: 78, y: 66, lp: 'r' },
-    { id: 't6', label: 't6', x: 93, y: 48 },
+    { id: 't2', label: 't2 · pedir', x: 25, y: 30, lp: 'l' },
+    { id: 't3', label: 't3 · recibir', x: 25, y: 66, lp: 'l' },
+    { id: 't1', label: 't1', x: 7, y: 48, lp: 'l' },
+    { id: 't4', label: 't4 · atender', x: 75, y: 30, lp: 'r' },
+    { id: 't5', label: 't5 · responder', x: 75, y: 66, lp: 'r' },
+    { id: 't6', label: 't6', x: 93, y: 48, lp: 'r' },
   ],
   arcs: [
     { from: 'p1', to: 't2', w: 1 },
@@ -163,7 +167,7 @@ const NET_INHIB: PNet = {
   places: [
     { id: 'P1', label: 'P1', x: 32, y: 22, tokens: 1 },
     { id: 'P2', label: 'P2 (inhibidor)', x: 68, y: 22, tokens: 0 },
-    { id: 'P3', label: 'P3', x: 50, y: 78, tokens: 0 },
+    { id: 'P3', label: 'P3', x: 50, y: 78, tokens: 0, lp: 'b' },
   ],
   trans: [{ id: 'T1', label: 'T1', x: 50, y: 48 }],
   arcs: [
@@ -180,9 +184,9 @@ const NET_RW: PNet = {
   desc: 'El lector-escritor de la práctica: T0 (entra lector) está inhibida por P4 (hay escritor); T2 (entra escritor) está inhibida por P1 (hay lectores) y por P4 (ya hay escritor). Varios lectores O un escritor.',
   places: [
     { id: 'P0', label: 'P0 · lectores', x: 30, y: 12, tokens: 3 },
-    { id: 'P1', label: 'P1 · leyendo', x: 30, y: 58, tokens: 0 },
+    { id: 'P1', label: 'P1 · leyendo', x: 30, y: 58, tokens: 0, lp: 'b' },
     { id: 'P3', label: 'P3 · escritores', x: 70, y: 12, tokens: 2 },
-    { id: 'P4', label: 'P4 · escribiendo', x: 70, y: 58, tokens: 0 },
+    { id: 'P4', label: 'P4 · escribiendo', x: 70, y: 58, tokens: 0, lp: 'b' },
   ],
   trans: [
     { id: 'T0', label: 'T0 · entra lector', x: 30, y: 34, lp: 'l' },
@@ -214,11 +218,11 @@ const NET_BARBERO: PNet = {
     { id: 'D', label: 'durmiendo', x: 16, y: 22, tokens: 1 },
     { id: 'C', label: 'cortando', x: 62, y: 22, tokens: 0 },
     { id: 'E', label: 'cliente esperando', x: 39, y: 54, tokens: 0 },
-    { id: 'K', label: 'clientes', x: 39, y: 88, tokens: 4 },
+    { id: 'K', label: 'clientes', x: 39, y: 88, tokens: 4, lp: 'b' },
   ],
   trans: [
-    { id: 'T0', label: 'T0 · empieza corte', x: 39, y: 22 },
-    { id: 'T2', label: 'T2 · termina', x: 86, y: 22 },
+    { id: 'T0', label: 'T0 · empieza corte', x: 39, y: 22, lp: 't' },
+    { id: 'T2', label: 'T2 · termina', x: 86, y: 22, lp: 't' },
     { id: 'TE', label: 'TE · entra cliente', x: 39, y: 71, lp: 'l' },
   ],
   arcs: [
@@ -240,15 +244,15 @@ const NET_BANQUERO: PNet = {
   desc: 'Basada en el banquero de la práctica: el banco tiene 4 unidades; C1 necesita 3 y C2 necesita 2 (pesos). Nunca pueden tener crédito A LA VEZ. Cada cliente pide todo junto, así que nadie espera con una parte asignada: eso PREVIENE el deadlock (rompe "retener y esperar"). El algoritmo del banquero, en cambio, lo EVITA: concede pedidos parciales solo si el estado resultante es seguro.',
   places: [
     { id: 'B', label: 'banco (4)', x: 50, y: 14, tokens: 4 },
-    { id: 'C1e', label: 'C1 espera', x: 16, y: 40, tokens: 1 },
-    { id: 'C1c', label: 'C1 con crédito', x: 16, y: 78, tokens: 0 },
-    { id: 'C2e', label: 'C2 espera', x: 84, y: 40, tokens: 1 },
-    { id: 'C2c', label: 'C2 con crédito', x: 84, y: 78, tokens: 0 },
+    { id: 'C1e', label: 'C1 espera', x: 20, y: 40, tokens: 1 },
+    { id: 'C1c', label: 'C1 con crédito', x: 20, y: 78, tokens: 0, lp: 'b' },
+    { id: 'C2e', label: 'C2 espera', x: 80, y: 40, tokens: 1 },
+    { id: 'C2c', label: 'C2 con crédito', x: 80, y: 78, tokens: 0, lp: 'b' },
   ],
   trans: [
-    { id: 't1', label: 't1 · C1 pide', x: 16, y: 58, lp: 'l' },
+    { id: 't1', label: 't1 · C1 pide', x: 20, y: 58, lp: 'l' },
     { id: 't2', label: 't2 · C1 devuelve', x: 40, y: 92, lp: 'l' },
-    { id: 't3', label: 't3 · C2 pide', x: 84, y: 58, lp: 'r' },
+    { id: 't3', label: 't3 · C2 pide', x: 80, y: 58, lp: 'r' },
     { id: 't4', label: 't4 · C2 devuelve', x: 60, y: 92, lp: 'r' },
   ],
   arcs: [
@@ -404,7 +408,7 @@ const EN: typeof ES = {
       name: 'Bounded prod-cons',
       desc: 'The one from the lectures: p5 = items in the buffer, p6 = free slots (N=3). Buffer full → p6=0 → t2 is disabled (producer blocked). Empty → p5=0 → t3 is disabled. p5+p6 = N always.',
       labels: {
-        p1: 'p1 · prod. ready', p2: 'p2 · produced', p6: 'p6 · free (N)', p5: 'p5 · buffer', p3: 'p3 · cons. ready', p4: 'p4 · consumed',
+        p1: 'p1 · prod. ready', p2: 'p2 · produced', p3: 'p3 · cons. ready', p4: 'p4 · has item', p5: 'p5 · buffer', p6: 'p6 · free (N)',
         t1: 't1 · produce', t2: 't2 · deposit', t3: 't3 · withdraw', t4: 't4 · consume',
       },
     },
@@ -560,7 +564,7 @@ type Text = typeof ES;
                   <text [attr.x]="p.x" [attr.y]="p.y + 1.5" text-anchor="middle" font-size="3.9"
                         fill="#e6edf3" font-weight="800">{{ p.tokens }}</text>
                 }
-                <text [attr.x]="p.x" [attr.y]="p.y - 6.6" text-anchor="middle" font-size="2.9" fill="#9aa4bf">
+                <text [attr.x]="p.x" [attr.y]="p.y + (p.lp === 'b' ? 8.7 : -6.6)" text-anchor="middle" font-size="2.9" fill="#9aa4bf">
                   {{ label(p.id, p.label) }}
                 </text>
               </g>
@@ -622,17 +626,17 @@ type Text = typeof ES;
     .netdesc { color: var(--text-dim); font-size: 0.78rem; margin-bottom: 10px; line-height: 1.5; min-height: 34px; }
 
     .board { display: flex; gap: 12px; align-items: stretch; }
-    .arena { position: relative; flex: 1; min-height: 560px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
+    .arena { position: relative; flex: 1; min-height: 584px; background: var(--w-stage); border: 1px solid var(--border); border-radius: 10px; transition: border-color 0.3s; }
     .arena.dead { border-color: var(--st-dead); }
-    .arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    /* abajo queda una franja para el cartel de marcado muerto: que no tape la red */
+    .arena svg { position: absolute; inset: 0; width: 100%; height: calc(100% - 24px); }
     /* halo oscuro: los arcos que pasan por detrás no tachan las etiquetas */
     .arena svg text { paint-order: stroke; stroke: #1b2336; stroke-width: 0.9px; stroke-linejoin: round; }
     .arc { fill: none; stroke: var(--st-idle); stroke-width: 0.35; }
     .arc.inh { stroke: var(--st-dead-fg); stroke-dasharray: 1.2 1.2; }
-    .tr { cursor: pointer; }
-    .editable { cursor: pointer; }
+    .tr, .editable { cursor: pointer; outline: none; }
     .tr:focus-visible rect, .editable:focus-visible > circle:first-child { stroke: #fff; stroke-width: 1; }
-    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+    .dead-banner { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(8, 12, 22, 0.95); border: 1.5px solid var(--st-dead); color: var(--st-dead-fg); border-radius: 9px; padding: 4px 12px; font-size: 0.74rem; font-weight: 700; line-height: 1.35; text-align: center; width: max-content; max-width: calc(100% - 16px); }
 
     .side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
     .panel { background: var(--w-card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
@@ -649,7 +653,7 @@ type Text = typeof ES;
     @media (max-width: 720px) {
       .board { flex-direction: column; }
       .side { width: 100%; }
-      .arena { min-height: 420px; }
+      .arena { min-height: 444px; }
     }
   `,
 })
@@ -711,6 +715,7 @@ export class PetriDetail implements OnDestroy {
   }
 
   resetNet(): void {
+    if (this.auto()) this.toggleAuto();
     this.places.set(structuredClone(this.net().places));
     this.history.set([]);
     this.msg.set(null);
@@ -720,7 +725,7 @@ export class PetriDetail implements OnDestroy {
     if (!this.net().editable) return;
     const ps = this.places().map((p) => ({ ...p }));
     const p = ps.find((x) => x.id === pid)!;
-    p.tokens = (p.tokens + 1) % 5;
+    p.tokens = p.tokens >= 4 ? 0 : p.tokens + 1; // disparando se puede pasar de 4
     this.places.set(ps);
     const n = p.tokens;
     this.msg.set((t) => t.placeTokens(pid, n));
@@ -742,13 +747,14 @@ export class PetriDetail implements OnDestroy {
     return [-1.7, -1.7, 1.7, 1.7][i];
   }
 
-  /* --- etiquetas de transiciones: abajo, o al costado en layouts de columna --- */
+  /* --- etiquetas de transiciones: abajo, o arriba o al costado, donde no tapen los arcos --- */
   tlx(t: PTrans): number {
     if (t.lp === 'r') return t.x + 3;
     if (t.lp === 'l') return t.x - 3;
     return t.x;
   }
   tly(t: PTrans): number {
+    if (t.lp === 't') return t.y - 5.5;
     return t.lp ? t.y + 1 : t.y + 7;
   }
   tanchor(t: PTrans): string {
@@ -758,11 +764,20 @@ export class PetriDetail implements OnDestroy {
   }
 
   /* --- geometría de arcos: curvos opcionales, recortados en los nodos --- */
-  private nodePos(id: string): { x: number; y: number; r: number } {
+  private nodePos(id: string): { x: number; y: number; bar: boolean } {
     const p = this.net().places.find((x) => x.id === id);
-    if (p) return { x: p.x, y: p.y, r: 5.4 };
+    if (p) return { x: p.x, y: p.y, bar: false };
     const t = this.net().trans.find((x) => x.id === id)!;
-    return { x: t.x, y: t.y, r: 3 };
+    return { x: t.x, y: t.y, bar: true };
+  }
+
+  /** punta de un arco que sale o llega en la dirección de q, en el borde del nodo n */
+  private clip(n: { x: number; y: number; bar: boolean }, q: { x: number; y: number }): { x: number; y: number } {
+    const d = Math.hypot(q.x - n.x, q.y - n.y) || 1;
+    const ux = (q.x - n.x) / d;
+    const uy = (q.y - n.y) / d;
+    const r = n.bar ? barReach(ux, uy, 1.3, 4, 3) : 5.4;
+    return { x: n.x + ux * r, y: n.y + uy * r };
   }
 
   /** punto de control de la curva (o punto medio si es recta) */
@@ -778,18 +793,12 @@ export class PetriDetail implements OnDestroy {
   }
 
   arcPath(a: PArc): string {
-    const f = this.nodePos(a.from);
-    const t = this.nodePos(a.to);
     const c = this.ctrl(a);
     // recorte: los extremos apuntan hacia el control
-    const df = Math.hypot(c.x - f.x, c.y - f.y) || 1;
-    const dt = Math.hypot(c.x - t.x, c.y - t.y) || 1;
-    const sx = f.x + ((c.x - f.x) / df) * f.r;
-    const sy = f.y + ((c.y - f.y) / df) * f.r;
-    const ex = t.x + ((c.x - t.x) / dt) * t.r;
-    const ey = t.y + ((c.y - t.y) / dt) * t.r;
-    if (!a.bend) return `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
-    return `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    const s = this.clip(this.nodePos(a.from), c);
+    const e = this.clip(this.nodePos(a.to), c);
+    if (!a.bend) return `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} L ${e.x.toFixed(1)} ${e.y.toFixed(1)}`;
+    return `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${e.x.toFixed(1)} ${e.y.toFixed(1)}`;
   }
 
   arcLabelX(a: PArc): number {

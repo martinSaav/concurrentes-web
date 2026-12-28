@@ -21,7 +21,7 @@ export const FORKJOIN: Section = {
 <li>It can be solved <strong>recursively</strong>.</li>
 <li>Each subtask is <strong>independent / isolated</strong>: it has all the data it needs before it starts, and needs no new data from other tasks or from anyone else.</li>
 </ul>
-<p><strong>The big advantage</strong>: it needs no synchronization and is <strong>deterministic</strong>. There are no race conditions because tasks don't compete for resources; threads are isolated and the program produces the same result regardless of how fast each one runs.</p>
+<p><strong>The big advantage</strong>: the subtasks don't need to synchronize with each other (the join is the only synchronization point) and the result is <strong>deterministic</strong>. There are no race conditions because tasks don't compete for resources; threads are isolated and the program produces the same result regardless of how fast each one runs.</p>
 <p>Course examples: <code>mergesort.rs</code> (each half is sorted in a thread and the merge is the join) and <code>wordcountpar.rs</code> (each thread counts a chunk of the file and the HashMaps are added up at the end).</p>
 <p>Ideal performance: <span class="formula">t(sequential) / N(threads)</span>, i.e. linear speedup. It can deviate if one task is big and another small, plus the cost of combining the results.</p>
 <p><strong>Drawbacks of the model:</strong></p>
@@ -79,7 +79,7 @@ let s = ['a','b','c','d','e'].par_iter()
       widget: 'simd-detail',
       html: `
 <p>Fork-join has a cost floor: <strong>even launching a task costs</strong> computation and memory accesses (locality is lost), and CPU cores are few. When the problem is <strong>a simple computation over a huge data set</strong> (processing audio, images or video, training neural networks) and <strong>each data item is independent</strong>, there is a finer tool: vectorization.</p>
-<p>When clock frequencies stopped rising (in the mid-2000s, with the end of <em>Dennard scaling</em>), the extra transistors that Moore's law kept delivering could no longer be turned into single-core speed. Instead, <strong>multiple ALUs operating concurrently on the same registers</strong> were added. That gave birth to the <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>) instruction sets: MMX, SSE and AVX on x86, and NEON on ARM.</p>
+<p>When clock frequencies stopped rising (in the mid-2000s, with the end of <em>Dennard scaling</em>), the extra transistors that Moore's law kept delivering could no longer be turned into single-core speed. Some of them went into more <strong>ALUs operating concurrently on the same registers</strong>: that is what the <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>) instruction sets use. They weren't born then (on x86, MMX is from 1997 and SSE from 1999), but their registers have kept getting wider since: 128 bits in SSE, 256 in AVX and 512 in AVX-512. On ARM, the equivalent is NEON.</p>
 <ul>
 <li>Each variable (register) is a <strong>fixed-size vector</strong>, usually 128 to 512 bits.</li>
 <li>It is divided into <strong>N lanes</strong> according to the data size. A 512-bit register holds 16 32-bit integers, or 8 64-bit floats.</li>
@@ -115,7 +115,7 @@ let s = ['a','b','c','d','e'].par_iter()
 <li>Performance is best when the number of threads in a workgroup is a <strong>multiple of 32</strong>, because implementations define operations over that many lanes ("<em>warp</em>" in CUDA, "<em>SIMD-group</em>" in Metal).</li>
 <li>Each thread knows which data item is its own from its indices: <code>workgroup_id</code>, <code>local_invocation_id</code> and <code>global_invocation_id = workgroup_id × size + local</code>. That is what <code>threadindexing.rs</code> prints.</li>
 </ul>
-<p><strong>WGSL</strong> (WebGPU Shader Language) is the kernel language used in the lab: Rust-like, strongly typed and portable (it runs on Vulkan, Metal and Direct3D 12). From Rust it is used through the <strong><code>wgpu</code></strong> crate.</p>
+<p><strong>WGSL</strong> (WebGPU Shading Language) is the kernel language used in the lab: Rust-like, strongly typed and portable (it runs on Vulkan, Metal and Direct3D 12). From Rust it is used through the <strong><code>wgpu</code></strong> crate.</p>
 <span class="rust">@compute @workgroup_size(32) fn computeSomething(
   @builtin(num_workgroups) num_workgroups: vec3&lt;u32&gt;,
   @builtin(global_invocation_id) global_invocation_id: vec3&lt;u32&gt;) {
@@ -123,7 +123,7 @@ let s = ['a','b','c','d','e'].par_iter()
     let pixel = result[xy];
     let gray = u32(f32(pixel &amp; 0xFF) * 0.299 + f32((pixel &gt;&gt; 8) &amp; 0xFF) * 0.587
                  + f32((pixel &gt;&gt; 16) &amp; 0xFF) * 0.114) &amp; 0xFF;
-    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);
+    result[xy] = gray | (gray &lt;&lt; 8) | (gray &lt;&lt; 16);   // the top byte (alpha) ends up 0
 }</span>
 <p><strong>The typical program</strong> (host = CPU, device = GPU):</p>
 <ol>

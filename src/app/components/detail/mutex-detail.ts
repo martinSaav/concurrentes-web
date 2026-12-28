@@ -17,14 +17,14 @@ interface Th {
   dur: number; // duración del estado actual
   snapshot: number | null; // valor leído al entrar a la CS
   left: number; // accesos que le quedan en esta ronda
-  slot: number; // lugar adentro de la sala (sin mutex entran varios)
+  slot: number; // lugar adentro de la sala, por si hay más de uno
 }
 
-/** "+1" o "✗" que sube desde el contador cuando alguien escribe */
+/** "+1", "+2" o "✗" que sube desde el contador cuando alguien escribe */
 interface Pop {
   id: number;
   ok: boolean;
-  v: number;
+  text: string;
   born: number;
 }
 
@@ -58,6 +58,7 @@ const ES = {
   noMutex: 'Sin mutex',
   th: 'H',
   diagram: 'Cuatro hilos que entran de a uno a la sección crítica para incrementar un contador; los demás esperan en la cola del lock.',
+  tokAria: (n: number, st: string, send: boolean) => `H${n}: ${st}${send ? '. Mandarlo ya a la sección crítica' : ''}`,
   threads: 'hilos',
   lane: 'cola del lock',
   cs: 'sección crítica',
@@ -79,6 +80,9 @@ const ES = {
   blocked: (n: number, holder: number) => `<strong>H${n}</strong> pide el lock, pero lo tiene H${holder}: se <strong>bloquea</strong> en la cola.`,
   lostWrite: (n: number, w: number, before: number) =>
     `<strong>H${n}</strong> escribe ${w}, pero el contador ya valía ${before}: <strong>update perdido</strong>.`,
+  /** alguien había bajado el contador con un valor viejo: esta escritura lo sube de golpe */
+  jumpWrite: (n: number, w: number, before: number) =>
+    `<strong>H${n}</strong> escribe ${w} y pisa el ${before} que había: el contador salta, y el incremento que lo había dejado en ${before} <strong>se pierde</strong>.`,
   write: (n: number, w: number) => `<strong>H${n}</strong> escribe <strong>${w}</strong> y sale.`,
   handoff: (n: number, w: number) => `H${n} sale y el lock pasa al primero de la cola: <strong>H${w}</strong> entra.`,
   allDone: (c: number, e: number) =>
@@ -95,6 +99,7 @@ const EN: typeof ES = {
   noMutex: 'No mutex',
   th: 'T',
   diagram: 'Four threads that enter the critical section one at a time to increment a counter; the rest wait in the lock queue.',
+  tokAria: (n, st, send) => `T${n}: ${st}${send ? '. Send it to the critical section now' : ''}`,
   threads: 'threads',
   lane: 'lock queue',
   cs: 'critical section',
@@ -116,6 +121,8 @@ const EN: typeof ES = {
   blocked: (n, holder) => `<strong>T${n}</strong> asks for the lock, but T${holder} holds it: it <strong>blocks</strong> in the queue.`,
   lostWrite: (n, w, before) =>
     `<strong>T${n}</strong> writes ${w}, but the counter was already ${before}: <strong>lost update</strong>.`,
+  jumpWrite: (n, w, before) =>
+    `<strong>T${n}</strong> writes ${w} over the ${before} it finds: the counter jumps, and the increment that had left it at ${before} <strong>is lost</strong>.`,
   write: (n, w) => `<strong>T${n}</strong> writes <strong>${w}</strong> and leaves.`,
   handoff: (n, w) => `T${n} leaves and the lock goes to the first one in the queue: <strong>T${w}</strong> enters.`,
   allDone: (c, e) =>
@@ -186,7 +193,7 @@ type Text = typeof ES;
           }
 
           @for (p of lastPop(); track p.id) {
-            <text class="pop" [class.ok]="p.ok" [attr.x]="roomCx() + 44" y="66">{{ p.ok ? '+1' : '✗' }}</text>
+            <text class="pop" [class.ok]="p.ok" [attr.x]="roomCx() + 44" y="66">{{ p.text }}</text>
           }
 
           <!-- hilos -->
@@ -197,7 +204,7 @@ type Text = typeof ES;
               [style.transform]="tr(pos()[i].x, pos()[i].y)"
               role="button"
               tabindex="0"
-              [attr.aria-label]="t().th + (th.id + 1)"
+              [attr.aria-label]="tokLabel(th)"
               (click)="poke(th.id)"
               (keydown.enter)="poke(th.id)"
               (keydown.space)="poke(th.id); $event.preventDefault()"
@@ -351,7 +358,8 @@ export class MutexDetail implements OnDestroy {
     const g = this.G();
     const q = this.queue();
     const cx = this.roomCx();
-    const one = this.withMutex();
+    // al volver a "con mutex" pueden quedar varios adentro: cada uno en su lugar hasta que salgan
+    const one = this.withMutex() && this.inCs() < 2;
     return this.threads().map((th) => {
       if (th.state === 'wait') {
         const k = q.indexOf(th.id);
@@ -376,6 +384,12 @@ export class MutexDetail implements OnDestroy {
 
   tr(x: number, y: number): string {
     return `translate(${x}px, ${y}px)`;
+  }
+
+  tokLabel(th: Th): string {
+    const t = this.t();
+    const st = { think: t.lgThink, wait: t.lgWait, cs: t.lgCs, done: t.lgDone }[th.state];
+    return t.tokAria(th.id + 1, st, th.state === 'think' || th.state === 'done');
   }
 
   private freshThreads(): Th[] {
@@ -462,7 +476,7 @@ export class MutexDetail implements OnDestroy {
   }
 
   private enter(th: Th, ths: Th[]): void {
-    th.slot = this.withMutex() ? 0 : this.freeSlot(ths);
+    th.slot = this.freeSlot(ths);
     th.state = 'cs';
     th.t = 0;
     th.dur = this.csDur();
@@ -505,14 +519,17 @@ export class MutexDetail implements OnDestroy {
         const before = this.counter();
         this.counter.set(write);
         this.expected.update((e) => e + 1);
-        const ok = write > before;
-        this.pops.update((p) => [...p, { id: this.popId++, ok, v: write, born: this.clock }]);
+        const up = write - before;
+        const ok = up === 1;
+        this.pops.update((p) => [...p, { id: this.popId++, ok, text: up > 0 ? `+${up}` : '✗', born: this.clock }]);
         th.snapshot = null;
         th.left--;
         th.state = th.left > 0 ? 'think' : 'done';
         th.t = 0;
         th.dur = this.thinkDur();
-        this.msg.set(ok ? (x) => x.write(n, write) : (x) => x.lostWrite(n, write, before));
+        this.msg.set((x) =>
+          ok ? x.write(n, write) : up > 0 ? x.jumpWrite(n, write, before) : x.lostWrite(n, write, before),
+        );
         if (this.withMutex() && this.holder() === th.id) {
           // pasa el lock al primero de la cola
           const q = [...this.queue()];

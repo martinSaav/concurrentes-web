@@ -25,8 +25,8 @@ const RECIPE: { kind: 'cpu' | 'io'; dur: number }[] = [
 const ES = {
   ...COMMON_ES,
   title: 'Sincrónico vs asincrónico: el mismo trabajo, un solo hilo',
-  caption:
-    '<span class="key cpu"></span> el hilo <strong>ejecuta</strong> · <span class="key io"></span> el hilo <strong>espera</strong> una syscall',
+  lgCpu: 'el hilo <strong>ejecuta</strong>',
+  lgIo: 'el hilo <strong>espera</strong> una syscall',
   labels: ['armar', 'connect', 'write', 'esperar write', 'read', 'esperar read', 'parsear'],
   requests: 'requests',
   syncTitle: 'SINCRÓNICO · 1 hilo por vez',
@@ -48,8 +48,8 @@ const ES = {
 const EN: typeof ES = {
   ...COMMON_EN,
   title: 'Synchronous vs asynchronous: the same work, a single thread',
-  caption:
-    '<span class="key cpu"></span> the thread <strong>runs</strong> · <span class="key io"></span> the thread <strong>waits</strong> on a syscall',
+  lgCpu: 'the thread <strong>runs</strong>',
+  lgIo: 'the thread <strong>waits</strong> on a syscall',
   labels: ['build', 'connect', 'write', 'wait for write', 'read', 'wait for read', 'parse'],
   requests: 'requests',
   syncTitle: 'SYNCHRONOUS · 1 thread, one at a time',
@@ -85,7 +85,10 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
       <div class="head">
         <div class="titles">
           <div class="title">{{ t().title }}</div>
-          <div class="caption" [innerHTML]="t().caption"></div>
+          <div class="caption">
+            <span class="key cpu"></span><span [innerHTML]="t().lgCpu"></span> ·
+            <span class="key io"></span><span [innerHTML]="t().lgIo"></span>
+          </div>
         </div>
         <div class="controls">
           <button type="button" class="btn primary" (click)="toggleRun()">
@@ -203,7 +206,7 @@ const REQ_TOTAL = RECIPE.reduce((a, s) => a + s.dur, 0);
     .slider { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-dim); }
     .slider strong { color: var(--text); font-family: Consolas, monospace; }
     .slider input { accent-color: var(--st-act); width: 90px; }
-    .key { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; }
+    .key { display: inline-block; width: 18px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: middle; }
     .key.cpu { background: var(--st-act); }
     .key.io { background: repeating-linear-gradient(45deg, var(--st-wait-bg), var(--st-wait-bg) 3px, #6b5118 3px, #6b5118 6px); }
 

@@ -533,7 +533,7 @@ export const QUESTIONS_EN: Question[] = [
       'It goes down by 1.',
     ],
     correct: 0,
-    explain: 'S.V := S.V + 1 only happens if L is empty. If someone is waiting, the "resource" is handed straight to that process. Invariant: S.V = k + #signal − #wait.',
+    explain: 'S.V := S.V + 1 only happens if L is empty. If someone is waiting, the "resource" is handed straight to that process. Invariant: S.V = k + #signal − #wait, counting only completed waits.',
   },
   {
     sec: 'Sincronización',
@@ -630,7 +630,7 @@ export const QUESTIONS_EN: Question[] = [
       'Yes, but condition variables only exist in Rust.',
     ],
     correct: 0,
-    explain: 'A useful picture: the monitor is the control room and the condition variable is the waiting list. It stores no value, just a FIFO queue, with waitC, signalC and empty.',
+    explain: 'A useful picture: the monitor is the control room and the condition variable is the waiting list. It stores no value, just a FIFO queue, with waitC, signalC and emptyC.',
   },
   {
     sec: 'Sincronización',
@@ -671,7 +671,7 @@ export const QUESTIONS_EN: Question[] = [
 
   {
     sec: 'Sincronización',
-    q: 'A semaphore starts at k. Which invariant always holds?',
+    q: 'A semaphore starts at k. If #wait(S) counts only completed waits, which invariant always holds?',
     options: [
       'S.V = k + #signal(S) − #wait(S), and S.V ≥ 0.',
       'S.V = k always.',
@@ -715,7 +715,7 @@ export const QUESTIONS_EN: Question[] = [
       'Everyone eats at once.',
     ],
     correct: 0,
-    explain: "It's a semaphore with N − 1 permits. With 5 philosophers and 4 seated, there are 5 forks for 4: by the pigeonhole principle, one of them has both.",
+    explain: "It's a semaphore with N − 1 permits. With 5 philosophers and 4 seated, there are 5 forks for 4: even if each one has already taken one, another is still free, and whoever sits next to it can take it and eat.",
   },
   {
     sec: 'Sincronización',
@@ -745,13 +745,13 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Sincronización',
     q: 'What is the big advantage of a monitor over semaphores?',
     options: [
-      "It encapsulates state and synchronization: mutual exclusion is automatic and you can't forget a stray signal somewhere in the code.",
+      "It encapsulates state and synchronization: mutual exclusion is automatic, so you can't forget to release it.",
       "It's faster in every case.",
       'It allows several processes inside at once.',
       "It doesn't need condition variables.",
     ],
     correct: 0,
-    explain: 'With semaphores, one wait or signal too many or too few anywhere in the program breaks everything. With a monitor, that logic lives in a single place.',
+    explain: 'With semaphores, one wait or signal too many or too few anywhere in the program breaks everything. With a monitor, that logic lives in a single place. What is still manual is signalC: if it is missing, whoever waits on that condition stays blocked.',
   },
 
   /* ---------- Petri ---------- */
@@ -830,7 +830,7 @@ export const QUESTIONS_EN: Question[] = [
 
   {
     sec: 'Petri',
-    q: 'In a Petri net, the base admits 3 technicians at a time and a patch is needed every 3 diagnostics. How do you model "every 3"?',
+    q: 'In a Petri net, the database admits 3 technicians at a time and a patch is needed every 3 diagnostics. How do you model "every 3"?',
     options: [
       'With a place that counts the finished diagnostics and an arc of weight 3 into the "apply patch" transition.',
       'With 3 identical "apply patch" transitions.',
@@ -1111,7 +1111,7 @@ export const QUESTIONS_EN: Question[] = [
   },
   {
     sec: 'Mensajes',
-    q: 'In the philosophers solved with channels, each fork is a channel holding a true value. What does that value matter?',
+    q: 'In the philosophers with channels, each fork is a channel holding a true value. What does that value matter?',
     options: [
       'Not at all: it\'s "dummy" data. What synchronizes is the act of receiving (taking the fork) and sending (returning it).',
       "It says whether the fork is clean.",
@@ -1119,7 +1119,7 @@ export const QUESTIONS_EN: Question[] = [
       "If it's false, the philosopher can't eat.",
     ],
     correct: 0,
-    explain: 'A channel with one element works like a binary semaphore: recv() is the wait and send() is the signal.',
+    explain: 'A channel with one element works like a binary semaphore: recv() is the wait and send() is the signal. So it inherits the deadlock too: if all five take the fork on the same side first, they get stuck.',
   },
 
   /* ---------- Async ---------- */
@@ -1503,7 +1503,7 @@ export const QUESTIONS_EN: Question[] = [
     sec: 'Distribuidos',
     q: 'How does optimistic control differ from a private workspace on its own?',
     options: [
-      'Optimistic validates on commit whether another transaction modified the same thing, and aborts if so.',
+      'Optimistic validates on commit whether another transaction modified what this one read, and aborts if so.',
       "Optimistic takes locks and private workspace doesn't.",
       "Private workspace uses timestamps and optimistic doesn't.",
       "There's no difference.",

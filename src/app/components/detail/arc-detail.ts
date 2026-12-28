@@ -92,6 +92,7 @@ const ES = {
     `<code>${kind}::clone(&amp;dato)</code> → el contador sube a <strong>${n}</strong>. Ojo: <strong>no se copia el dato</strong>, solo se crea otro puntero al mismo lugar del heap.`,
   freedMsg:
     'El contador llegó a <strong>0</strong> → se ejecuta el <code>Drop</code> y <strong>se libera la memoria</strong>. Ese es todo el mecanismo: el último en irse apaga la luz.',
+  full: `El dibujo llega hasta ${MAX_REFS} punteros: para agregar otro, soltá uno.`,
   dropped: (n: number) => `<code>drop()</code> → el contador baja a <strong>${n}</strong>. El dato sigue vivo.`,
   noCompile:
     '<strong>No compila.</strong> <code>Rc&lt;T&gt;</code> no implementa <code>Send</code>, y <code>thread::spawn</code> exige que la closure sea <code>Send</code>: el compilador <strong>rechaza</strong> moverlo a otro hilo (error de trait bound, E0277).',
@@ -134,6 +135,7 @@ const EN: typeof ES = {
     `<code>${kind}::clone(&amp;data)</code> → the count goes up to <strong>${n}</strong>. Careful: <strong>the data isn't copied</strong>, only another pointer to the same place on the heap is created.`,
   freedMsg:
     'The count reached <strong>0</strong> → <code>Drop</code> runs and <strong>the memory is freed</strong>. That is the whole mechanism: the last one out turns off the lights.',
+  full: `The drawing stops at ${MAX_REFS} pointers: to add another, drop one.`,
   dropped: (n) => `<code>drop()</code> → the count goes down to <strong>${n}</strong>. The data is still alive.`,
   noCompile:
     "<strong>It doesn't compile.</strong> <code>Rc&lt;T&gt;</code> doesn't implement <code>Send</code>, and <code>thread::spawn</code> requires the closure to be <code>Send</code>: the compiler <strong>rejects</strong> moving it to another thread (a trait-bound error, E0277).",
@@ -401,6 +403,8 @@ export class ArcDetail implements OnDestroy {
   readonly kind = signal<Kind>('rc');
   readonly refs = signal<Ref[]>([{ id: 1, owner: 0 }]);
   readonly freed = signal(false);
+  /** el hilo 2 ya se lanzó: sigue siendo así aunque después suelte su último Arc */
+  readonly spawned = signal(false);
   readonly compileError = signal(false);
   /** flecha del último intento de mover al hilo 2 (se borra con la acción siguiente) */
   readonly moveFx = signal<'ok' | 'err' | null>(null);
@@ -438,7 +442,8 @@ export class ArcDetail implements OnDestroy {
   readonly statusMsg = computed(() => {
     const t = this.t();
     const m = this.msg();
-    return m ? m(t) : t.idle;
+    const text = m ? m(t) : t.idle;
+    return this.full() ? `${text} ${t.full}` : text;
   });
 
   private seq = 1;
@@ -449,7 +454,6 @@ export class ArcDetail implements OnDestroy {
 
   readonly count = computed(() => this.refs().length);
   readonly full = computed(() => this.count() >= MAX_REFS);
-  readonly spawned = computed(() => this.refs().some((r) => r.owner === 1));
   readonly kindName = computed(() => (this.kind() === 'rc' ? 'Rc' : 'Arc'));
   displayCount(): number {
     return this.freed() ? 0 : this.count();
@@ -557,6 +561,7 @@ export class ArcDetail implements OnDestroy {
       return;
     }
     this.moveFx.set('ok');
+    this.spawned.set(true);
     this.seq++;
     this.refs.update((rs) => [...rs, { id: this.seq, owner: 1 }]);
     const n = this.count();
@@ -584,6 +589,7 @@ export class ArcDetail implements OnDestroy {
     clearTimeout(this.raceTimer);
     this.refs.set([{ id: 1, owner: 0 }]);
     this.freed.set(false);
+    this.spawned.set(false);
     this.compileError.set(false);
     this.moveFx.set(null);
     this.raceShown.set(0);

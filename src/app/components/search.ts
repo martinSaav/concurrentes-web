@@ -2,9 +2,17 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, injec
 import { Router } from '@angular/router';
 import { Section } from '../data/content';
 import { I18n } from '../i18n';
+import { FOLDED, PageScroller } from '../scroll';
 
 /* Buscador global sobre todos los temas: título + contenido.
    Se abre con Ctrl/Cmd+K y navega a /s/{slug}#t{i}. */
+
+/** cuántos resultados se listan, como mucho */
+const MAX_HITS = 40;
+/** lo más que suma una palabra por repetirse en el texto */
+const MAX_REPEATS = 8;
+/** secciones para practicar: son largas y repiten lo que explica el resumen */
+const PRACTICE = ['finales', 'ejercicios', 'quiz'];
 
 interface Entry {
   slug: string;
@@ -64,6 +72,38 @@ function buildIndex(sections: Section[]): Entry[] {
   return out;
 }
 
+/** el texto de un elemento, como lo ve el buscador */
+function textOf(el: Element): string {
+  return norm(el.textContent ?? '').replace(/\s+/g, ' ');
+}
+
+/**
+ * Si en el tema no se ve lo que se buscó porque está en una respuesta plegada, abre la primera que
+ * lo tiene y devuelve el elemento donde aparece.
+ */
+function unfold(topic: Element, words: string[]): Element | null {
+  const visible = topic.cloneNode(true) as Element;
+  visible.querySelectorAll(FOLDED).forEach((x) => x.remove());
+  const seen = textOf(visible);
+  const folded = Array.from(topic.querySelectorAll<HTMLDetailsElement>('details:not([open])'));
+  // primero la frase completa; si no está en ningún lado, las palabras que no se ven
+  for (const want of [[words.join(' ')], words.filter((w) => !seen.includes(w))]) {
+    if (want.every((w) => seen.includes(w))) return null;
+    const has = (el: Element) => {
+      const text = textOf(el);
+      return want.every((w) => text.includes(w));
+    };
+    const answer = folded.find(has);
+    if (!answer) continue;
+    answer.open = true;
+    // el elemento más chico que lo tiene: el párrafo, y no la respuesta entera
+    let at: Element = answer;
+    for (let el: Element | undefined = at; el; el = Array.from(at.children).find(has)) at = el;
+    return at;
+  }
+  return null;
+}
+
 const ES = {
   search: 'Buscar',
   opener: 'Buscar…',
@@ -71,7 +111,7 @@ const ES = {
   clear: 'Limpiar',
   noHits: 'Sin resultados para',
   noHitsTip: 'Probá con menos palabras o un término de la materia.',
-  hits: (n: number) => `${n} resultado${n === 1 ? '' : 's'}`,
+  hits: (n: number, total: number) => (n < total ? `${n} de ${total} resultados` : `${n} resultado${n === 1 ? '' : 's'}`),
   keys: 'Atajos',
   move: 'moverse',
   open: 'abrir',
@@ -86,7 +126,7 @@ const EN: typeof ES = {
   clear: 'Clear',
   noHits: 'No results for',
   noHitsTip: 'Try fewer words or a term from the course.',
-  hits: (n: number) => `${n} result${n === 1 ? '' : 's'}`,
+  hits: (n, total) => (n < total ? `${n} of ${total} results` : `${n} result${n === 1 ? '' : 's'}`),
   keys: 'Shortcuts',
   move: 'move',
   open: 'open',
@@ -96,14 +136,14 @@ const EN: typeof ES = {
 };
 
 interface Hit extends Entry {
-  score: number;
   snippet: { txt: string; hit: boolean }[];
 }
 
 @Component({
   selector: 'app-search',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // atajo global Ctrl/Cmd + K (Angular saca el listener solo al destruir el componente)
+  // atajo global Ctrl/Cmd + K, y todo el teclado mientras está abierto (Angular saca el listener
+  // solo al destruir el componente)
   host: { '(document:keydown)': 'onGlobalKey($event)' },
   template: `
     <button class="opener" (click)="open()" [attr.aria-label]="t().search">
@@ -114,7 +154,14 @@ interface Hit extends Entry {
 
     @if (isOpen()) {
       <div class="ov" (click)="close()">
-        <div class="panel" (click)="$event.stopPropagation()">
+        <div
+          #panel
+          class="panel"
+          role="dialog"
+          aria-modal="true"
+          [attr.aria-label]="t().search"
+          (click)="$event.stopPropagation()"
+        >
           <div class="ibar">
             <span class="ii">🔍</span>
             <input
@@ -123,7 +170,6 @@ interface Hit extends Entry {
               [placeholder]="t().placeholder(topicCount())"
               [value]="term()"
               (input)="onInput($event)"
-              (keydown)="onKey($event)"
               autocomplete="off"
               spellcheck="false"
             />
@@ -141,7 +187,7 @@ interface Hit extends Entry {
           }
 
           @if (hits().length > 0) {
-            <div class="count">{{ t().hits(hits().length) }}</div>
+            <div class="count">{{ t().hits(hits().length, found().length) }}</div>
             <ul class="res">
               @for (h of hits(); track h.slug + '-' + h.idx; let i = $index) {
                 <li>
@@ -150,7 +196,8 @@ interface Hit extends Entry {
                     [class.sel]="i === cursor()"
                     [style.--c]="h.color"
                     (click)="go(h)"
-                    (mouseenter)="cursor.set(i)"
+                    (focus)="cursor.set(i)"
+                    (mousemove)="onMouse($event, i)"
                   >
                     <span class="rsec"><span class="rico">{{ h.icon }}</span>{{ h.secShort }}</span>
                     <span class="rtit">{{ h.title }}</span>
@@ -199,6 +246,7 @@ interface Hit extends Entry {
     }
 
     .ov {
+      visibility: visible; /* con Ctrl+K se abre aunque el menú del celular, donde vive, esté cerrado */
       position: fixed; inset: 0; z-index: 200;
       background: rgba(3, 6, 14, 0.72);
       backdrop-filter: blur(3px);
@@ -224,7 +272,7 @@ interface Hit extends Entry {
       flex: 1; min-width: 0; background: transparent; border: none; outline: none;
       color: var(--text); font: inherit; font-size: 1rem;
     }
-    .ibar input::placeholder { color: #5c6a8e; }
+    .ibar input::placeholder { color: var(--text-dim); }
     .clr { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 0.8rem; padding: 2px 6px; border-radius: 5px; }
     .clr:hover { background: var(--panel-2); color: var(--text); }
 
@@ -249,7 +297,7 @@ interface Hit extends Entry {
     .empty span { display: block; margin-top: 5px; font-size: 0.76rem; }
 
     .hintbox { padding: 14px 16px 18px; }
-    .hh { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: #5c6a8e; font-weight: 700; margin-bottom: 7px; }
+    .hh { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 700; margin-bottom: 7px; }
     .hl { display: flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--text-dim); margin-bottom: 16px; flex-wrap: wrap; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chip {
@@ -267,7 +315,11 @@ interface Hit extends Entry {
 })
 export class Search {
   private readonly router = inject(Router);
+  private readonly scroller = inject(PageScroller);
   private readonly boxRef = viewChild<ElementRef<HTMLInputElement>>('box');
+  private readonly panelRef = viewChild<ElementRef<HTMLElement>>('panel');
+  /** lo que tenía el foco antes de abrir */
+  private back: Element | null = null;
 
   readonly isOpen = signal(false);
   readonly term = signal('');
@@ -288,17 +340,24 @@ export class Search {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       this.isOpen() ? this.close() : this.open();
+    } else if (this.isOpen()) {
+      this.onKey(e);
     }
   }
 
-  readonly hits = computed<Hit[]>(() => {
+  /** las palabras que se buscan; ninguna mientras el texto sea muy corto */
+  private readonly words = computed(() => {
     const raw = this.term().trim();
-    if (raw.length < 2) return [];
-    const idx = buildIndex(this.i18n.sections());
-    const words = norm(raw).split(/\s+/).filter(Boolean);
+    return raw.length < 2 ? [] : norm(raw).split(/\s+/).filter(Boolean);
+  });
 
-    const out: Hit[] = [];
-    for (const e of idx) {
+  /** todos los temas que las tienen, del que más coincide al que menos */
+  readonly found = computed<Entry[]>(() => {
+    const words = this.words();
+    if (!words.length) return [];
+
+    const out: { e: Entry; score: number }[] = [];
+    for (const e of buildIndex(this.i18n.sections())) {
       // todas las palabras deben aparecer en algún lado del tema
       if (!words.every((w) => e.hay.includes(w))) continue;
 
@@ -310,13 +369,21 @@ export class Search {
       for (const w of words) {
         if (e.titleNorm.includes(w)) score += 100;
         const n = e.hay.split(w).length - 1;
-        score += Math.min(n, 8);
+        score += Math.min(n, MAX_REPEATS);
+        // a igual título o frase, primero el tema que lo explica
+        if (PRACTICE.includes(e.slug)) score -= MAX_REPEATS;
       }
-      out.push({ ...e, score, snippet: this.makeSnippet(e.text, words) });
+      out.push({ e, score });
     }
-    out.sort((a, b) => b.score - a.score);
-    return out.slice(0, 40);
+    return out.sort((a, b) => b.score - a.score).map((x) => x.e);
   });
+
+  /** los que entran en la lista */
+  readonly hits = computed<Hit[]>(() =>
+    this.found()
+      .slice(0, MAX_HITS)
+      .map((e) => ({ ...e, snippet: this.makeSnippet(e.text, this.words()) })),
+  );
 
   /** fragmento del texto alrededor del primer match, con las palabras resaltadas */
   private makeSnippet(text: string, words: string[]): { txt: string; hit: boolean }[] {
@@ -360,12 +427,15 @@ export class Search {
   }
 
   open(): void {
+    this.back = document.activeElement;
     this.isOpen.set(true);
     this.cursor.set(0);
   }
 
+  /** cierra y devuelve el foco, sin mover la página */
   close(): void {
     this.isOpen.set(false);
+    if (this.back instanceof HTMLElement) this.back.focus({ preventScroll: true });
   }
 
   focusBox(): void {
@@ -377,36 +447,51 @@ export class Search {
     this.cursor.set(0);
   }
 
-  onKey(e: KeyboardEvent): void {
+  private onKey(e: KeyboardEvent): void {
     const n = this.hits().length;
     if (e.key === 'Escape') {
       e.preventDefault();
       this.close();
-    } else if (e.key === 'ArrowDown' && n) {
+    } else if (e.key === 'Tab') {
+      this.keepInside(e);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
       e.preventDefault();
-      this.cursor.update((c) => (c + 1) % n);
+      this.cursor.update((c) => (c + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
       this.scrollToCursor();
-    } else if (e.key === 'ArrowUp' && n) {
-      e.preventDefault();
-      this.cursor.update((c) => (c - 1 + n) % n);
-      this.scrollToCursor();
-    } else if (e.key === 'Enter' && n) {
+      // si el foco había quedado en un resultado, Enter abriría ese y no el marcado
+      this.focusBox();
+    } else if (e.key === 'Enter' && n && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       this.go(this.hits()[this.cursor()]);
     }
   }
 
+  /** lo de atrás está tapado: del último control, Tab vuelve al primero */
+  private keepInside(e: KeyboardEvent): void {
+    const panel = this.panelRef()?.nativeElement;
+    if (!panel) return;
+    const all = Array.from(panel.querySelectorAll<HTMLElement>('input, button'));
+    if (e.shiftKey) all.reverse();
+    const at = document.activeElement;
+    if (at !== all[all.length - 1] && panel.contains(at)) return;
+    e.preventDefault();
+    all[0].focus();
+  }
+
+  /** solo si se mueve de verdad: con las flechas la lista se desplaza y las filas pasan bajo el mouse quieto */
+  onMouse(e: MouseEvent, i: number): void {
+    if (e.movementX || e.movementY) this.cursor.set(i);
+  }
+
   private scrollToCursor(): void {
-    queueMicrotask(() => {
-      document.querySelector('app-search .row.sel')?.scrollIntoView({ block: 'nearest' });
-    });
+    // por posición y no por .sel: la clase recién cambia de fila en el próximo render
+    document.querySelectorAll('app-search .row')[this.cursor()]?.scrollIntoView({ block: 'nearest' });
   }
 
   go(h: Hit): void {
-    this.close();
-    this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx }).then(() => {
-      // el fragment no siempre alcanza (el tema puede montarse después): scroll manual
-      setTimeout(() => document.getElementById('t' + h.idx)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    this.isOpen.set(false);
+    const words = this.words();
+    this.scroller.aim('t' + h.idx, (topic) => unfold(topic, words));
+    void this.router.navigate(['/s', h.slug], { fragment: 't' + h.idx });
   }
 }

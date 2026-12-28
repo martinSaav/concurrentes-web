@@ -27,6 +27,8 @@ interface Wire {
 interface Timer {
   t: number;
   fn: () => void;
+  /** elección a la que pertenece: si ya se cerró, el timer no hace nada */
+  el?: number;
 }
 
 /** un mensaje tal como queda en el diagrama de secuencia (tiempos en ms de simulación) */
@@ -93,12 +95,17 @@ const ES = {
   leaderDied: (n: number) => `Murió el nodo ${n}… ¡y era el LÍDER! En ~1s alguien nota el silencio (timeout de heartbeat).`,
   died: (n: number) => `Murió el nodo ${n} (no era el líder: nadie se inmuta).`,
   revived: (n: number) => `El nodo ${n} revive.`,
+  revivedAlone: (n: number) => `El nodo ${n} revive y no hay ningún líder vivo: en ~1s arranca una elección.`,
   bullies: (n: number) => `El nodo ${n} tiene id mayor que el líder actual: inicia una elección para "apurarlo".`,
   ringStart: (n: number) => `El nodo ${n} inicia la elección: manda ELECTION[${n}] a su vecino.`,
   bullyStart: (n: number, higher: number[]) => `El nodo ${n} manda ELECTION a los mayores: {${higher.join(', ')}}.`,
   proclaims: (n: number) => `El nodo ${n} no recibió OK de nadie mayor: SE PROCLAMA líder y manda COORDINATOR a todos.`,
   bullyDone: (m: number, l: number | null) => `Elección bully terminada: <strong>${m} mensajes</strong>. Líder: nodo ${l}.`,
   ringDone: (m: number, l: number) => `Elección en anillo terminada: <strong>${m} mensajes</strong>. Líder: nodo ${l}.`,
+  winnerDead: (m: number, l: number | null) =>
+    `Elección terminada: <strong>${m} mensajes</strong>. Ganó el nodo ${l}, pero ya está muerto: en ~1s alguien nota el silencio y arranca otra.`,
+  cut: 'La elección quedó trunca: murieron los que la llevaban adelante. En ~1s arranca otra.',
+  cutKeeps: (l: number) => `La elección quedó trunca: murió el nodo que la llevaba adelante. El líder sigue siendo el nodo ${l}.`,
   lap: (list: number[], max: number) =>
     `ELECTION dio la vuelta completa: el máximo de [${list.join(', ')}] es ${max}. Segunda vuelta: COORDINATOR.`,
   backsOff: (n: number, from: number) => `El nodo ${n} recibió OK de ${from}: se baja de la elección (hay uno más grande).`,
@@ -145,12 +152,17 @@ const EN: typeof ES = {
   leaderDied: (n) => `Node ${n} died… and it was the LEADER! In ~1s someone notices the silence (heartbeat timeout).`,
   died: (n) => `Node ${n} died (it wasn't the leader: nobody cares).`,
   revived: (n) => `Node ${n} revives.`,
+  revivedAlone: (n) => `Node ${n} revives and there is no live leader: in ~1s an election starts.`,
   bullies: (n) => `Node ${n} has a higher id than the current leader: it starts an election to "bully" it.`,
   ringStart: (n) => `Node ${n} starts the election: it sends ELECTION[${n}] to its neighbour.`,
   bullyStart: (n, higher) => `Node ${n} sends ELECTION to the higher ones: {${higher.join(', ')}}.`,
   proclaims: (n) => `Node ${n} got no OK from anyone higher: it PROCLAIMS itself leader and sends COORDINATOR to everyone.`,
   bullyDone: (m, l) => `Bully election finished: <strong>${m} messages</strong>. Leader: node ${l}.`,
   ringDone: (m, l) => `Ring election finished: <strong>${m} messages</strong>. Leader: node ${l}.`,
+  winnerDead: (m, l) =>
+    `Election finished: <strong>${m} messages</strong>. Node ${l} won, but it is already dead: in ~1s someone notices the silence and starts another one.`,
+  cut: 'The election was cut short: the nodes running it died. In ~1s another one starts.',
+  cutKeeps: (l) => `The election was cut short: the node running it died. Node ${l} is still the leader.`,
   lap: (list, max) => `ELECTION made a full lap: the maximum of [${list.join(', ')}] is ${max}. Second lap: COORDINATOR.`,
   backsOff: (n, from) => `Node ${n} got OK from ${from}: it backs off the election (there is a bigger one).`,
 };
@@ -238,7 +250,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
 
                 @for (n of nodes(); track n.id) {
                   <g class="node" role="button" tabindex="0" [attr.aria-label]="n.alive ? t().kill(n.id) : t().revive(n.id)"
-                     (click)="toggleNode(n.id)" (keydown.enter)="toggleNode(n.id)">
+                     (click)="toggleNode(n.id)" (keydown.enter)="toggleNode(n.id)" (keydown.space)="toggleNode(n.id); $event.preventDefault()">
                     <rect [attr.x]="pos[n.id].x - nw / 2" [attr.y]="pos[n.id].y - nh / 2" [attr.width]="nw" [attr.height]="nh" rx="8"
                           [attr.class]="'box ' + nodeSt(n.id)" />
                     <text [attr.x]="pos[n.id].x" [attr.y]="pos[n.id].y - 3" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(n.id)">{{ t().node }} {{ n.id }}</text>
@@ -259,7 +271,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
                   @for (x of cols; track $index; let i = $index) {
                     <line [attr.x1]="x" [attr.x2]="x" y1="38" [attr.y2]="headH" class="lifeline" [class.dead]="nodeSt(i) === 'dead'" />
                     <g class="node" role="button" tabindex="0" [attr.aria-label]="isAlive(i) ? t().kill(i) : t().revive(i)"
-                       (click)="toggleNode(i)" (keydown.enter)="toggleNode(i)">
+                       (click)="toggleNode(i)" (keydown.enter)="toggleNode(i)" (keydown.space)="toggleNode(i); $event.preventDefault()">
                       <rect [attr.x]="x - 32" y="8" width="64" height="30" rx="7" [attr.class]="'box ' + nodeSt(i)" />
                       <text [attr.x]="x" y="28" text-anchor="middle" [attr.class]="'bx-t ' + nodeSt(i)">N{{ i }}</text>
                     </g>
@@ -310,7 +322,7 @@ const KIND: Record<MsgType, string> = { ELECTION: 'el', OK: 'ok', COORD: 'co' };
         <aside class="side">
           <div class="panel">
             <div class="p-title">{{ t().currentLeader }}</div>
-            @if (leader() !== null && isAlive(leader()!)) {
+            @if (hasLeader()) {
               <span class="chip act">{{ t().nodeChip(leader()!) }}</span>
             } @else {
               <span class="chip dead">{{ t().noLeader }}</span>
@@ -475,8 +487,15 @@ export class LeaderDetail implements OnDestroy {
   private readonly seqEnd = signal<number | null>(null);
 
   readonly allDead = computed(() => this.nodes().every((n) => !n.alive));
+  /** hay líder y está vivo (el signal guarda al último, aunque haya muerto) */
+  readonly hasLeader = computed(() => {
+    const l = this.leader();
+    return l !== null && this.nodes()[l].alive;
+  });
 
   private timers: Timer[] = [];
+  /** número de la elección en curso: avanza al cerrarla */
+  private election = 0;
   /** bully: nodos que ya arrancaron su elección en esta ronda */
   private inElection = new Set<number>();
   /** bully: nodos esperando OK (si no llega, se proclaman) */
@@ -608,37 +627,54 @@ export class LeaderDetail implements OnDestroy {
     ns[id].alive = !ns[id].alive;
     this.nodes.set(ns);
     this.note(id, ns[id].alive ? 'up' : 'down', ns[id].alive ? 'idle' : 'dead');
+    // acá solo se cuenta lo que pasó: si hace falta una elección lo decide watch()
     if (!ns[id].alive) {
-      if (this.leader() === id) {
-        this.logEv((t) => t.leaderDied(id));
-        this.timers.push({
-          t: 1200,
-          fn: () => {
-            const starter = this.lowestAlive();
-            if (starter !== null) this.startElection(starter);
-          },
-        });
-      } else {
-        this.logEv((t) => t.died(id));
-      }
+      const wasLeader = this.leader() === id;
+      this.logEv((t) => (wasLeader ? t.leaderDied(id) : t.died(id)));
     } else {
-      this.logEv((t) => t.revived(id));
-      if (this.mode() === 'bully' && (this.leader() === null || id > this.leader()!)) {
-        this.timers.push({
-          t: 900,
-          fn: () => {
-            this.logEv((t) => t.bullies(id));
-            this.startElection(id);
-          },
-        });
-      }
+      const alone = !this.hasLeader() && !this.electing();
+      this.logEv((t) => (alone ? t.revivedAlone(id) : t.revived(id)));
     }
     if (!this.running()) this.toggleRun();
   }
 
-  private lowestAlive(): number | null {
-    const alive = this.nodes().filter((n) => n.alive);
-    return alive.length ? alive[0].id : null;
+  /** bully: el vivo de id más alto, si es mayor que el líder y le tiene que disputar el puesto */
+  private challenger(): number | null {
+    const top = Math.max(...this.aliveIds());
+    return this.mode() === 'bully' && top > this.leader()! ? top : null;
+  }
+
+  /**
+   * Con todo quieto (nada en vuelo ni pendiente) revisa que mande quien tiene que mandar. Una
+   * elección que sigue abierta quedó trunca, porque murieron los que la llevaban: se cierra. Si
+   * hace falta otra, la arranca un timer: el timeout de heartbeat o, en bully, el nodo mayor.
+   */
+  private watch(): void {
+    if (this.wires().length > 0 || this.timers.length > 0) return;
+    if (this.electing()) {
+      // si la vuelta de COORDINATOR quedó a medias, no todos saben quién ganó
+      if (this.mode() === 'ring') this.leader.set(null);
+      this.closeElection();
+      const l = this.hasLeader() ? this.leader() : null;
+      if (!this.allDead()) this.logEv((t) => (l === null ? t.cut : t.cutKeeps(l)));
+    }
+    if (this.allDead()) this.leader.set(null);
+    else if (!this.hasLeader()) this.timers.push({ t: 1200, fn: () => this.elect() });
+    else if (this.challenger() !== null) this.timers.push({ t: 900, fn: () => this.elect() });
+  }
+
+  /** venció el timer: se vuelve a mirar, porque en el medio pudo morir o revivir alguien */
+  private elect(): void {
+    if (this.allDead()) return;
+    if (!this.hasLeader()) {
+      this.startElection(this.aliveIds()[0]);
+      return;
+    }
+    const id = this.challenger();
+    if (id !== null) {
+      this.logEv((t) => t.bullies(id));
+      this.startElection(id);
+    }
   }
 
   private aliveIds(): number[] {
@@ -688,7 +724,8 @@ export class LeaderDetail implements OnDestroy {
       }
       this.inElection.add(starter);
       this.bullyIn.set([...this.inElection]);
-      const higher = this.aliveIds().filter((id) => id > starter);
+      // no sabe quién está caído: les escribe a todos los mayores y espera un OK hasta el timeout
+      const higher = this.nodes().map((n) => n.id).filter((id) => id > starter);
       if (higher.length === 0) {
         this.becomeLeader(starter);
         return;
@@ -698,6 +735,7 @@ export class LeaderDetail implements OnDestroy {
       for (const h of higher) this.send(starter, h, 'ELECTION', 'ELEC');
       this.timers.push({
         t: 2200,
+        el: this.election,
         fn: () => {
           if (this.awaitingOk.has(starter) && this.isAlive(starter)) {
             this.awaitingOk.delete(starter);
@@ -712,42 +750,49 @@ export class LeaderDetail implements OnDestroy {
     this.leader.set(id);
     this.note(id, 'leader', 'cs');
     this.logEv((t) => t.proclaims(id));
-    for (const m of this.aliveIds()) {
-      if (m !== id) this.send(id, m, 'COORD', 'COORD');
+    for (const m of this.nodes()) {
+      if (m.id !== id) this.send(id, m.id, 'COORD', 'COORD');
     }
-    this.timers.push({ t: 1200, fn: () => this.finishBully() });
+    this.timers.push({ t: 1200, el: this.election, fn: () => this.finishBully() });
   }
 
-  private finishBully(): void {
-    if (!this.electing()) return;
+  /** cierra la elección en curso: sus timers pendientes quedan sin efecto */
+  private closeElection(): void {
+    this.election++;
     this.electing.set(false);
+    this.ringList.set(null);
     this.inElection.clear();
     this.awaitingOk.clear();
     this.bullyIn.set([]);
-    this.lastBully.set(this.msgCount());
     this.endEpisode();
+  }
+
+  private finishBully(): void {
     const m = this.msgCount();
     const l = this.leader();
-    this.logEv((t) => t.bullyDone(m, l));
+    const alive = this.hasLeader();
+    this.lastBully.set(m);
+    this.closeElection();
+    this.logEv((t) => (alive ? t.bullyDone(m, l) : t.winnerDead(m, l)));
   }
 
   private finishElection(leaderId: number): void {
     this.leader.set(leaderId);
-    this.electing.set(false);
-    this.ringList.set(null);
-    this.lastRing.set(this.msgCount());
-    this.note(leaderId, 'leader', 'cs');
-    this.endEpisode();
     const m = this.msgCount();
-    this.logEv((t) => t.ringDone(m, leaderId));
+    const alive = this.hasLeader();
+    this.lastRing.set(m);
+    if (alive) this.note(leaderId, 'leader', 'cs');
+    this.closeElection();
+    this.logEv((t) => (alive ? t.ringDone(m, leaderId) : t.winnerDead(m, leaderId)));
   }
 
   private deliver(w: Wire): void {
     const to = w.to;
     if (!this.isAlive(to)) {
       this.hist.update((h) => h.map((m) => (m.id === w.hid ? { ...m, lost: true } : m)));
-      // el destino murió en vuelo: se re-rutea al siguiente vivo (anillo) o se pierde (bully)
-      if (this.mode() === 'ring' && (w.type === 'ELECTION' || w.type === 'COORD')) {
+      // el destino está caído: en el anillo, el emisor se lo manda al siguiente vivo. Si el emisor
+      // también murió no hay quién lo reenvíe, y la elección queda trunca. En bully se pierde
+      if (this.mode() === 'ring' && this.isAlive(w.from)) {
         const next = this.nextAlive(to);
         if (next === w.from) {
           // el emisor quedó solo en su tramo del anillo: el mensaje "le vuelve" a él
@@ -790,12 +835,12 @@ export class LeaderDetail implements OnDestroy {
           this.finishElection(leader);
           return;
         }
-        const nowSeen = [...seen, to];
         const next = this.nextAlive(to);
-        if (next === null || nowSeen.includes(next)) {
+        if (next === null || next === to) {
+          // quedó solo: no hay a quién avisarle
           this.finishElection(leader);
         } else {
-          this.send(to, next, 'COORD', `C:${leader}`, { ...w.payload, seen: nowSeen });
+          this.send(to, next, 'COORD', `C:${leader}`, { ...w.payload, seen: [...seen, to] });
         }
       }
     } else {
@@ -838,7 +883,8 @@ export class LeaderDetail implements OnDestroy {
     this.wires.set(ws.filter((w) => w.t < w.dur));
     for (const w of arrived) this.deliver(w);
 
-    // timers
+    // timers: los de una elección que ya se cerró se descartan
+    const valid = (tm: Timer) => tm.el === undefined || tm.el === this.election;
     const due: Timer[] = [];
     this.timers = this.timers.filter((tm) => {
       tm.t -= dt;
@@ -846,9 +892,10 @@ export class LeaderDetail implements OnDestroy {
         due.push(tm);
         return false;
       }
-      return true;
+      return valid(tm);
     });
-    for (const tm of due) tm.fn();
+    for (const tm of due) if (valid(tm)) tm.fn();
+    this.watch();
 
     this.rafId = requestAnimationFrame(this.tick);
   };

@@ -444,8 +444,8 @@ export const RUST_ITEMS = {
   sender: {
     path: 'std::sync::mpsc::Sender<T>',
     kind: 'struct',
-    es: 'El extremo de envío de un canal. Se clona para tener varios productores; cuando se dropean todos, el canal se cierra y <code>recv()</code> devuelve <code>Err</code>.',
-    en: 'The sending end of a channel. Clone it to have several producers; once all of them are dropped, the channel closes and <code>recv()</code> returns <code>Err</code>.',
+    es: 'El extremo de envío de un canal. Se clona para tener varios productores; cuando se dropean todos, el canal se cierra y <code>recv()</code>, después de entregar lo que quedaba, devuelve <code>Err</code>.',
+    en: 'The sending end of a channel. Clone it to have several producers; once all of them are dropped, the channel closes and <code>recv()</code>, after delivering what was left, returns <code>Err</code>.',
     url: STD + 'sync/mpsc/struct.Sender.html',
   },
   receiver: {
@@ -568,6 +568,20 @@ export const RUST_ITEMS = {
     es: 'La versión async del trait <code>Read</code>: sus métodos devuelven futures (<code>read(…).await</code>) en vez de bloquear el hilo.',
     en: 'The async version of the <code>Read</code> trait: its methods return futures (<code>read(…).await</code>) instead of blocking the thread.',
     url: ASYNC_STD + 'io/trait.Read.html',
+  },
+  'async-write-all': {
+    path: 'async_std::io::WriteExt::write_all',
+    kind: 'method',
+    es: 'La versión async de <code>write_all</code>: escribe todo el buffer, pero mientras la red no acepta más datos el <code>.await</code> da <code>Pending</code> en vez de bloquear el hilo.',
+    en: "The async version of <code>write_all</code>: it writes the whole buffer, but while the network can't take more data the <code>.await</code> gives <code>Pending</code> instead of blocking the thread.",
+    url: ASYNC_STD + 'io/trait.WriteExt.html#method.write_all',
+  },
+  'async-read-to-string': {
+    path: 'async_std::io::ReadExt::read_to_string',
+    kind: 'method',
+    es: 'La versión async de <code>read_to_string</code>: lee hasta que el otro lado cierra la conexión, pero mientras no llegan datos el <code>.await</code> da <code>Pending</code> en vez de bloquear el hilo.',
+    en: 'The async version of <code>read_to_string</code>: it reads until the other side closes the connection, but while no data arrives the <code>.await</code> gives <code>Pending</code> instead of blocking the thread.',
+    url: ASYNC_STD + 'io/trait.ReadExt.html#method.read_to_string',
   },
   'tokio-sleep': {
     path: 'tokio::time::sleep',
@@ -982,6 +996,8 @@ const SCOPED: Record<string, Record<string, RustItemId>> = {
   condvar: { 'wait()': 'condvar-wait' },
   mensajes: { 'send()': 'sender-send', 'recv()': 'receiver-recv', '.start()': 'actor-start' },
   async: { spawn: 'task-spawn', 'poll()': 'future-poll', poll: 'future-poll', Read: 'async-read', connect: 'tcp-connect' },
+  // el widget de los polls usa los de async-std, con .await; en el resto del tema son los bloqueantes
+  poll: { write_all: 'async-write-all', read_to_string: 'async-read-to-string' },
   // en el widget de sockets los read()/write() sin más son las syscalls de C; `write` suelto es el de Rust
   sockets: { write: 'io-write' },
 };

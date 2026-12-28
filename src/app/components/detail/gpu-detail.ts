@@ -44,7 +44,7 @@ const ES = {
   doneCpu: (s: string, total: number) =>
     `Listo en <strong>${s} s</strong>: ${total} píxeles, uno detrás del otro. Cada uno es independiente: es exactamente el tipo de trabajo que se paraleliza sin sincronizar nada.`,
   idle: (f: { lx: number; ly: number; wgx: number; wgy: number; gx: number; gy: number }) =>
-    `El programa se divide en un <strong>grid</strong> de ${WG_X}×${WG_Y} <strong>workgroups</strong> independientes (bordes amarillos), cada uno con ${WG}×${WG} <strong>threads</strong>. El píxel elegido lo procesa el thread <strong>local (${f.lx}, ${f.ly})</strong> del workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: su id global es (${f.gx}, ${f.gy}), y con eso sabe <strong>qué píxel le toca</strong>.`,
+    `El programa se divide en un <strong>grid</strong> de ${WG_X}×${WG_Y} <strong>workgroups</strong> independientes (bordes blancos), cada uno con ${WG}×${WG} <strong>threads</strong>. El píxel elegido lo procesa el thread <strong>local (${f.lx}, ${f.ly})</strong> del workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: su id global es (${f.gx}, ${f.gy}), y con eso sabe <strong>qué píxel le toca</strong>.`,
 };
 
 const EN: typeof ES = {
@@ -66,7 +66,7 @@ const EN: typeof ES = {
   doneCpu: (s, total) =>
     `Done in <strong>${s} s</strong>: ${total} pixels, one after another. Each one is independent: it's exactly the kind of work that parallelizes without synchronizing anything.`,
   idle: (f) =>
-    `The program is split into a <strong>grid</strong> of ${WG_X}×${WG_Y} independent <strong>workgroups</strong> (yellow borders), each with ${WG}×${WG} <strong>threads</strong>. The chosen pixel is processed by thread <strong>local (${f.lx}, ${f.ly})</strong> of workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: its global id is (${f.gx}, ${f.gy}), and that's how it knows <strong>which pixel is its own</strong>.`,
+    `The program is split into a <strong>grid</strong> of ${WG_X}×${WG_Y} independent <strong>workgroups</strong> (white borders), each with ${WG}×${WG} <strong>threads</strong>. The chosen pixel is processed by thread <strong>local (${f.lx}, ${f.ly})</strong> of workgroup <strong>(${f.wgx}, ${f.wgy})</strong>: its global id is (${f.gx}, ${f.gy}), and that's how it knows <strong>which pixel is its own</strong>.`,
 };
 
 type Text = typeof ES;

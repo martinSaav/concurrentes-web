@@ -340,7 +340,13 @@ export class RwlockDetail implements OnDestroy {
 
   readonly readers = computed(() => this.threads().filter((t) => t.state === 'read').length);
   readonly writer = computed(() => this.threads().find((t) => t.state === 'write')?.id ?? null);
-  readonly starving = computed(() => this.threads().some((t) => t.state === 'waitW' && t.wait > STARVE_MS));
+  /** solo si lo demoran los lectores: un escritor también puede esperar mucho atrás de otros escritores */
+  readonly starving = computed(
+    () =>
+      this.policy() === 'readers' &&
+      this.readers() > 0 &&
+      this.threads().some((t) => t.state === 'waitW' && t.wait > STARVE_MS),
+  );
   readonly modeText = computed(() => {
     const t = this.t();
     if (this.writer() !== null) return t.modeWrite;
@@ -478,8 +484,8 @@ export class RwlockDetail implements OnDestroy {
     const readersActive = ths.filter((t) => t.state === 'read').length;
     if (!writerActive) {
       const writerWaiting = waitW.length > 0;
-      // escritor: solo con el recurso totalmente vacío
-      if (writerWaiting && readersActive === 0) {
+      // escritor: solo con el recurso totalmente vacío y, con prioridad a lectores, sin lectores en la cola
+      if (writerWaiting && readersActive === 0 && (this.policy() === 'writers' || waitR.length === 0)) {
         const id = waitW.shift()!;
         const th = ths[id];
         th.state = 'write';

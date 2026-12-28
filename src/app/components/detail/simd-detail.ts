@@ -34,17 +34,17 @@ const SIMD_STEPS: Step[] = [
   { stage: 0, done: 0, instr: 0, lane: -1 },
   { stage: 1, done: 0, instr: 1, lane: -1 },
   { stage: 2, done: 0, instr: 2, lane: -1 },
-  { stage: 3, done: 1, instr: 3, lane: -1 },
-  { stage: 3, done: 8, instr: 24, lane: -1 },
+  { stage: 3, done: 1, instr: 4, lane: -1 },
+  { stage: 3, done: 8, instr: 32, lane: -1 },
 ];
 
 const SCALAR_STEPS: Step[] = [
   { stage: 0, done: 0, instr: 0, lane: -1 },
-  { stage: 1, done: 0, instr: 1, lane: 0 },
-  { stage: 1, done: 0, instr: 2, lane: 1 },
-  { stage: 1, done: 0, instr: 3, lane: 2 },
-  { stage: 3, done: 1, instr: 6, lane: -1 },
-  { stage: 3, done: 8, instr: 48, lane: -1 },
+  { stage: 1, done: 0, instr: 2, lane: 0 },
+  { stage: 1, done: 0, instr: 4, lane: 1 },
+  { stage: 1, done: 0, instr: 6, lane: 2 },
+  { stage: 3, done: 1, instr: 8, lane: -1 },
+  { stage: 3, done: 8, instr: 64, lane: -1 },
 ];
 
 const ES = {
@@ -73,16 +73,16 @@ const ES = {
     'Queremos pasar una imagen a <strong>escala de grises</strong>: para cada píxel, <span class="formula">gris = 0.299·R + 0.587·G + 0.114·B</span>. Es el ejemplo de la práctica, y es ideal para vectorizar: el mismo cómputo simple sobre millones de datos independientes.',
     '<code>vld1q_f32</code>: se <strong>carga el píxel en un registro vectorial</strong> de 128 bits, dividido en <strong>4 lanes</strong> de un float de 32 bits cada uno: R, G, B y A. El registro de pesos ya está cargado de antes.',
     '<code>vmulq_f32</code>: <strong>una sola instrucción multiplica los 4 lanes a la vez</strong>, cada uno contra su peso. Es una operación <strong>vertical</strong>: entre dos registros, lane por lane (R con 0.299, G con 0.587…).',
-    '<code>vaddvq_f32</code>: una operación <strong>horizontal</strong> que reduce el vector a un escalar sumando sus lanes. Las horizontales son <strong>más lentas</strong> que las verticales, pero siguen siendo una sola instrucción.',
-    'Así para cada píxel: <strong>3 instrucciones por píxel</strong> (cargar, multiplicar, reducir) contra las 6 de la versión escalar. El código del repo va más lejos: carga <strong>8 píxeles por iteración</strong> con <code>vld1q_f32_x4</code> y escribe los 8 resultados juntos con <code>vst1_u8</code>.',
+    '<code>vaddvq_f32</code>: una operación <strong>horizontal</strong> que reduce el vector a un escalar sumando sus lanes. Las horizontales son <strong>más lentas</strong> que las verticales: esta se escribe como una sola, pero para floats compila a <strong>dos instrucciones</strong> (<code>faddp</code>, que suma de a pares).',
+    'Así para cada píxel: <strong>4 instrucciones por píxel</strong> (cargar, multiplicar y dos para reducir) contra las 8 de la versión escalar. El código del repo va más lejos: carga <strong>8 píxeles por iteración</strong> con <code>vld1q_f32_x4</code> y escribe los 8 resultados juntos con <code>vst1_u8</code>.',
   ],
   scalarSteps: [
-    'La versión <strong>escalar</strong> (<code>base.rs</code>): la CPU opera <strong>un número por instrucción</strong>, en registros comunes.',
-    '<strong>R × 0.299</strong>: una instrucción para un solo valor.',
-    '<strong>G × 0.587</strong>: otra instrucción.',
-    '<strong>B × 0.114</strong>: otra más.',
-    'Y <strong>dos sumas</strong> para juntar los productos (más la carga de los valores): ~<strong>6 instrucciones por píxel</strong>, procesando un valor por vez.',
-    'Para 8 píxeles, <strong>~48 instrucciones</strong>. La SIMD hace el mismo trabajo con la mitad, y con registros de 512 bits (AVX-512) entran 16 floats por instrucción.',
+    'Queremos pasar una imagen a <strong>escala de grises</strong>: para cada píxel, <span class="formula">gris = 0.299·R + 0.587·G + 0.114·B</span>. En la versión <strong>escalar</strong> (<code>base.rs</code>), la CPU opera <strong>un número por instrucción</strong>, en registros comunes.',
+    '<strong>R × 0.299</strong>: cargar R y multiplicarlo, <strong>dos instrucciones</strong> para un solo valor.',
+    '<strong>G × 0.587</strong>: otras dos.',
+    '<strong>B × 0.114</strong>: dos más.',
+    'Y <strong>dos sumas</strong> para juntar los productos: <strong>8 instrucciones por píxel</strong>, procesando un valor por vez.',
+    'Para 8 píxeles, <strong>64 instrucciones</strong>. La SIMD hace el mismo trabajo con la mitad, y con registros de 512 bits (AVX-512) entran 16 floats por instrucción.',
   ],
 };
 
@@ -112,16 +112,16 @@ const EN: typeof ES = {
     "We want to turn an image <strong>grayscale</strong>: for each pixel, <span class=\"formula\">gray = 0.299·R + 0.587·G + 0.114·B</span>. It's the lab's example, and it's ideal for vectorizing: the same simple computation over millions of independent data items.",
     '<code>vld1q_f32</code>: the <strong>pixel is loaded into a vector register</strong> of 128 bits, split into <strong>4 lanes</strong> of one 32-bit float each: R, G, B and A. The weights register was already loaded beforehand.',
     '<code>vmulq_f32</code>: <strong>a single instruction multiplies all 4 lanes at once</strong>, each against its weight. It is a <strong>vertical</strong> operation: between two registers, lane by lane (R with 0.299, G with 0.587…).',
-    '<code>vaddvq_f32</code>: a <strong>horizontal</strong> operation that reduces the vector to a scalar by adding its lanes. Horizontal ones are <strong>slower</strong> than vertical ones, but they are still a single instruction.',
-    "The same for every pixel: <strong>3 instructions per pixel</strong> (load, multiply, reduce) versus the scalar version's 6. The repo's code goes further: it loads <strong>8 pixels per iteration</strong> with <code>vld1q_f32_x4</code> and writes the 8 results together with <code>vst1_u8</code>.",
+    '<code>vaddvq_f32</code>: a <strong>horizontal</strong> operation that reduces the vector to a scalar by adding its lanes. Horizontal ones are <strong>slower</strong> than vertical ones: this one is written as a single call, but for floats it compiles to <strong>two instructions</strong> (<code>faddp</code>, which adds in pairs).',
+    "The same for every pixel: <strong>4 instructions per pixel</strong> (load, multiply and two to reduce) versus the scalar version's 8. The repo's code goes further: it loads <strong>8 pixels per iteration</strong> with <code>vld1q_f32_x4</code> and writes the 8 results together with <code>vst1_u8</code>.",
   ],
   scalarSteps: [
-    'The <strong>scalar</strong> version (<code>base.rs</code>): the CPU works on <strong>one number per instruction</strong>, in ordinary registers.',
-    '<strong>R × 0.299</strong>: one instruction for a single value.',
-    '<strong>G × 0.587</strong>: another instruction.',
-    '<strong>B × 0.114</strong>: one more.',
-    'And <strong>two additions</strong> to combine the products (plus loading the values): ~<strong>6 instructions per pixel</strong>, processing one value at a time.',
-    'For 8 pixels, <strong>~48 instructions</strong>. SIMD does the same work with half, and with 512-bit registers (AVX-512) 16 floats fit in one instruction.',
+    'We want to turn an image <strong>grayscale</strong>: for each pixel, <span class="formula">gray = 0.299·R + 0.587·G + 0.114·B</span>. In the <strong>scalar</strong> version (<code>base.rs</code>), the CPU works on <strong>one number per instruction</strong>, in ordinary registers.',
+    '<strong>R × 0.299</strong>: loading R and multiplying it, <strong>two instructions</strong> for a single value.',
+    '<strong>G × 0.587</strong>: another two.',
+    '<strong>B × 0.114</strong>: two more.',
+    'And <strong>two additions</strong> to combine the products: <strong>8 instructions per pixel</strong>, processing one value at a time.',
+    'For 8 pixels, <strong>64 instructions</strong>. SIMD does the same work with half, and with 512-bit registers (AVX-512) 16 floats fit in one instruction.',
   ],
 };
 
@@ -204,8 +204,8 @@ const EN: typeof ES = {
           <div class="big">{{ cur().instr }}</div>
           <div class="p-note" [innerHTML]="t().forPixels(cur().done)"></div>
           <div class="cmp">
-            <div class="cmp-row"><span>{{ t().scalarLow }}</span><span class="bar"><span class="fill sc" style="width: 100%"></span></span><b>48</b></div>
-            <div class="cmp-row"><span>SIMD</span><span class="bar"><span class="fill sd" style="width: 50%"></span></span><b>24</b></div>
+            <div class="cmp-row"><span>{{ t().scalarLow }}</span><span class="bar"><span class="fill sc" style="width: 100%"></span></span><b>64</b></div>
+            <div class="cmp-row"><span>SIMD</span><span class="bar"><span class="fill sd" style="width: 50%"></span></span><b>32</b></div>
           </div>
         </div>
       </div>
@@ -256,7 +256,7 @@ export class SimdDetail extends SteppedAnim implements OnDestroy {
   readonly weights = W.map((w) => w.toFixed(3));
   readonly g0 = gray(PIXELS[0]);
 
-  readonly simd = signal(true);
+  readonly simd = signal(false); // el texto propone ver primero la escalar
   readonly t = injectText(ES, EN);
   readonly steps = computed(() => (this.simd() ? SIMD_STEPS : SCALAR_STEPS));
 

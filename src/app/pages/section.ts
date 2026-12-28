@@ -1,7 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+} from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { I18n } from '../i18n';
+import { PageScroller } from '../scroll';
 import { RaceDetail } from '../components/detail/race-detail';
 import { MutexDetail } from '../components/detail/mutex-detail';
 import { SemDetail } from '../components/detail/sem-detail';
@@ -33,6 +43,7 @@ import { WaitdieDetail } from '../components/detail/waitdie-detail';
 import { SimdDetail } from '../components/detail/simd-detail';
 import { GpuDetail } from '../components/detail/gpu-detail';
 import { QuizDetail } from '../components/detail/quiz-detail';
+import { LoadError } from '../components/load-error';
 import { Refs } from '../components/refs';
 
 @Component({
@@ -71,6 +82,7 @@ import { Refs } from '../components/refs';
     SimdDetail,
     GpuDetail,
     QuizDetail,
+    LoadError,
     Refs,
   ],
   template: `
@@ -96,131 +108,163 @@ import { Refs } from '../components/refs';
               @case ('race-detail') {
                 @defer (on viewport; prefetch on idle) { <app-race-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('mutex-detail') {
                 @defer (on viewport; prefetch on idle) { <app-mutex-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('sem-detail') {
                 @defer (on viewport; prefetch on idle) { <app-sem-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('condvar-detail') {
                 @defer (on viewport; prefetch on idle) { <app-condvar-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('deadlock-detail') {
                 @defer (on viewport; prefetch on idle) { <app-deadlock-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('rwlock-detail') {
                 @defer (on viewport; prefetch on idle) { <app-rwlock-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('forkjoin-detail') {
                 @defer (on viewport; prefetch on idle) { <app-forkjoin-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('mpsc-detail') {
                 @defer (on viewport; prefetch on idle) { <app-mpsc-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('actors-detail') {
                 @defer (on viewport; prefetch on idle) { <app-actors-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('async-detail') {
                 @defer (on viewport; prefetch on idle) { <app-async-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('poll-detail') {
                 @defer (on viewport; prefetch on idle) { <app-poll-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('leader-detail') {
                 @defer (on viewport; prefetch on idle) { <app-leader-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('twophase-detail') {
                 @defer (on viewport; prefetch on idle) { <app-twophase-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('distmutex-detail') {
                 @defer (on viewport; prefetch on idle) { <app-distmutex-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('petri-detail') {
                 @defer (on viewport; prefetch on idle) { <app-petri-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('reach-detail') {
                 @defer (on viewport; prefetch on idle) { <app-reach-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('reach-carga') {
                 @defer (on viewport; prefetch on idle) { <app-reach-detail start="carga" /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('memory-detail') {
                 @defer (on viewport; prefetch on idle) { <app-memory-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('timeline-detail') {
                 @defer (on viewport; prefetch on idle) { <app-timeline-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('sockets-detail') {
                 @defer (on viewport; prefetch on idle) { <app-sockets-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('waitgraph-detail') {
                 @defer (on viewport; prefetch on idle) { <app-waitgraph-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('barrier-detail') {
                 @defer (on viewport; prefetch on idle) { <app-barrier-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('workstealing-detail') {
                 @defer (on viewport; prefetch on idle) { <app-workstealing-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('arc-detail') {
                 @defer (on viewport; prefetch on idle) { <app-arc-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('twopl-detail') {
                 @defer (on viewport; prefetch on idle) { <app-twopl-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('optimistic-detail') {
                 @defer (on viewport; prefetch on idle) { <app-optimistic-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('lamport-detail') {
                 @defer (on viewport; prefetch on idle) { <app-lamport-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('ricart-detail') {
                 @defer (on viewport; prefetch on idle) { <app-ricart-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('waitdie-detail') {
                 @defer (on viewport; prefetch on idle) { <app-waitdie-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('simd-detail') {
                 @defer (on viewport; prefetch on idle) { <app-simd-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('gpu-detail') {
                 @defer (on viewport; prefetch on idle) { <app-gpu-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
               @case ('quiz-detail') {
                 <!-- el banco de preguntas pesa: se baja recién al llegar a la sección -->
                 @defer (on viewport; prefetch on idle) { <app-quiz-detail /> }
                 @placeholder { <div class="wph"></div> }
+                @error { <app-load-error /> }
               }
             }
             @if (t.refs; as refs) {
@@ -283,6 +327,8 @@ import { Refs } from '../components/refs';
     .toc-item:hover { color: var(--c); border-color: var(--c); }
 
     .topic { margin-bottom: 36px; scroll-margin-top: 20px; }
+    /* debajo del botón ☰, que es fijo */
+    @media (max-width: 880px) { .topic { scroll-margin-top: 64px; } }
     /* lugar reservado mientras carga un widget diferido, para que el scroll no salte */
     .wph { min-height: 420px; margin: 18px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
     .topic h2 {
@@ -347,6 +393,20 @@ export class SectionPage {
     ),
   );
 
+  constructor() {
+    // otro idioma cambia el HTML de todos los temas, y con él se pliegan las respuestas. El efecto
+    // corre antes de que la página se actualice: todavía se puede anotar lo que se estaba viendo
+    const scroller = inject(PageScroller);
+    const injector = inject(Injector);
+    let shown = this.i18n.lang();
+    effect(() => {
+      const lang = this.i18n.lang();
+      if (lang === shown) return;
+      shown = lang;
+      afterNextRender(scroller.hold(), { injector });
+    });
+  }
+
   readonly prev = computed(() => {
     const all = this.i18n.sections();
     const i = all.findIndex((s) => s.slug === this.slug());
@@ -363,11 +423,7 @@ export class SectionPage {
     const href = a?.getAttribute('href');
     if (!href?.startsWith('/s/')) return;
     e.preventDefault();
-    const frag = href.split('#')[1];
-    void this.router.navigateByUrl(href).then(() => {
-      // el tema puede montarse después de navegar (otra sección)
-      if (frag) setTimeout(() => document.getElementById(frag)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    void this.router.navigateByUrl(href);
   }
 
   readonly next = computed(() => {

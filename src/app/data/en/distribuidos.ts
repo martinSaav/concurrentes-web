@@ -102,7 +102,7 @@ export const DISTRIBUIDOS: Section = {
 <p><strong>Sockets in UNIX</strong>: <code>STREAM</code> → TCP (guaranteed delivery of the byte stream); <code>DATAGRAM</code> → UDP (no delivery guarantee, connectionless); <code>RAW</code> → lets you send IP packets; <code>SEQUENCED PACKET</code> → like stream but preserving record boundaries (SPP).</p>
 <p><strong>Server sequence</strong>: <code>socket()</code> reserves resources → <code>bind()</code> assigns it a local address (essential: the client needs to know where to connect) → <code>listen()</code> turns it into a <strong>passive socket</strong> (it starts listening and queues incoming connections) → <code>accept()</code> takes an already established connection off the queue and returns a file descriptor to talk to that client. <strong><code>accept()</code> is blocking</strong>: if there is no connection, the program waits.</p>
 <p><strong>Client sequence</strong>: <code>socket()</code> → <code>connect()</code>, which starts the TCP connection to the server (the handshake), also <strong>blocking</strong>. Then both use <code>read()</code>/<code>write()</code> (or <code>send()</code>/<code>recv()</code> on stream, <code>sendto()</code>/<code>recvfrom()</code> on datagram) and close with <code>close()</code>.</p>
-<span class="rust">// Rust: creating the socket and binding it is a single step
+<span class="rust">// Rust: bind() does socket + bind + listen in a single step
 let listener = TcpListener::bind(addr)?;
 for stream in listener.incoming() {
     let stream = stream.unwrap();   // each stream = one open connection
@@ -111,7 +111,7 @@ for stream in listener.incoming() {
 let socket = TcpStream::connect("localhost:8080")?;</span>
 <span class="warn"><strong>Closing a TCP connection is unilateral</strong>: either end can send a close message, and each side decides to close the connection on its end. That's why it goes close → close ACK is received ← close is sent ← and a final ACK is sent →. In Rust, the connection is closed when the <code>TcpStream</code> is dropped (<code>shutdown()</code> lets you close only writing, only reading, or both).</span>
 <p><strong>What is a socket?</strong> An abstraction provided by the operating system to send and receive data between processes, on the same machine or over the network. A connection is identified by <em>(source IP, source port, destination IP, destination port, protocol)</em>.</p>
-<p><strong>What concurrency model do they use?</strong> The socket itself doesn't impose any: it's the server that decides how to handle many connections at once. The options are exactly the course's models:</p>
+<p><strong>What concurrency model do they use?</strong> <strong>Message passing</strong> between processes that share no memory, with the <strong>client-server</strong> scheme. What the socket doesn't impose is how the server handles many connections at once: that is up to the server, and the options are exactly the course's models:</p>
 <ul>
 <li><strong>One thread per connection</strong>: the <code>for stream in listener.incoming()</code> above with a <code>thread::spawn</code> per client. It's simple, but doesn't scale to thousands of clients (each thread has its own stack).</li>
 <li><strong>Thread pool</strong>: a fixed number of threads that share the connections. It bounds memory, but a slow client takes up a whole thread.</li>
@@ -145,8 +145,8 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 </ul>
 <p>Each process keeps a counter <strong>C</strong> and applies three rules:</p>
 <ol>
-<li>Before each local event, it <strong>increments</strong> its counter: <span class="formula">C = C + 1</span>.</li>
-<li>When <strong>sending</strong> a message, it attaches its value of C as a <strong>timestamp</strong>.</li>
+<li>Before each event of its own, whether a local step or a send, it <strong>increments</strong> its counter: <span class="formula">C = C + 1</span>.</li>
+<li>When <strong>sending</strong> a message, it attaches that value of C as a <strong>timestamp</strong>.</li>
 <li>When <strong>receiving</strong> a message with timestamp ts: <span class="formula">C = max(C, ts) + 1</span>. If its clock was behind, it moves it forward.</li>
 </ol>
 <p>That guarantees the <strong>clock condition</strong>: if <span class="formula">a → b</span> then <span class="formula">C(a) &lt; C(b)</span>. To get a <strong>total order</strong> (so two events never tie), ties are broken by process number: the pair <span class="formula">(C, id)</span>. This is what Ricart-Agrawala, transaction timestamps and wait-die / wound-wait use.</p>
@@ -256,7 +256,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
 <li><strong>Advantages</strong>: it's <strong>robust</strong> against power problems (if something was being modified and a failure happens, it's put back into a valid state by returning it to the start of the interrupted transaction); it guarantees <strong>durability</strong>; it makes <strong>recovery</strong> from failures easier.</li>
 <li><strong>Disadvantage</strong>: everything has to be written twice (to the log before applying the changes). <em>Example: PostgreSQL.</em></li>
 </ul>
-<p><strong>3 · Two-phase commit</strong>: the one in the next section.</p>`,
+<p><strong>3 · Two-phase commit</strong> (2PC): for a transaction that touches several nodes. It has its own topic further on, <em>Distributed transactions</em>. It isn't the two-phase <strong>locking</strong> of the next topic, which is concurrency control.</p>`,
     },
     {
       title: 'Concurrency control I: two-phase locking',
@@ -278,7 +278,7 @@ let socket = TcpStream::connect("localhost:8080")?;</span>
       title: 'Concurrency control II: optimistic and timestamps',
       widget: 'optimistic-detail',
       html: `
-<p><strong>Optimistic concurrency</strong> (the GitHub model). Changes are made <strong>without locking</strong>, because it assumes there won't be conflicts. The process modifies the files without any control; on commit <strong>it checks</strong> whether other transactions modified the same files and, if so, <strong>the transaction is aborted</strong>.</p>
+<p><strong>Optimistic concurrency</strong> (the GitHub model). Changes are made <strong>without locking</strong>, because it assumes there won't be conflicts. The process modifies the files without any control; on commit <strong>it checks</strong> whether another transaction has modified in the meantime the files this one <strong>read or modified</strong> and, if so, <strong>the transaction is aborted</strong>.</p>
 <ul>
 <li><strong>Difference from private workspace</strong>: both work on a private copy, but private workspace on its own doesn't say what to do if someone else modified the same thing. Optimistic control adds the <strong>validation</strong> on commit, and aborts if there is a conflict.</li>
 <li><strong>Advantage</strong>: deadlock-free, so it favours parallelism.</li>

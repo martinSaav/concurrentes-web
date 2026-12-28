@@ -66,9 +66,9 @@ const EN: typeof ES = {
 };
 
 /** dónde un <code> no es un ítem para explicar: bloques de código y controles que ya hacen algo al tocarlos */
-const SKIP_CODE = 'pre, .rust, a, button, label, .rtip';
+const SKIP_CODE = 'pre, .rust, a, button, label, summary, .rtip';
 /** dónde no se buscan términos del glosario dentro del texto de un tema */
-const SKIP_TEXT = 'code, pre, .rust, a, button, label, .gl, h1, h2, h3, h4, h5, h6, svg';
+const SKIP_TEXT = 'code, pre, .rust, a, button, label, summary, .gl, h1, h2, h3, h4, h5, h6, svg';
 const ANCHOR = 'code.rs, .gl';
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
@@ -138,7 +138,8 @@ function host(url: string): string {
  * Ventanita con explicaciones de dos cosas del contenido:
  * - los ítems de Rust que aparecen como <code> (clase `rs`): qué son y el link a la documentación oficial;
  * - los conceptos del glosario en el texto de los temas (envueltos en `.gl`, la primera
- *   aparición en cada tema): la definición y el tema que los explica o una referencia.
+ *   aparición en cada tema y en cada respuesta plegada): la definición y el tema que los
+ *   explica o una referencia.
  * Marca todo a medida que se renderiza. Se abre al pasar el mouse, al enfocar con el teclado
  * o al tocar; pasar el mouse la abre de paso, y un clic, un tap o Enter la dejan fija.
  */
@@ -455,20 +456,22 @@ export class InfoTip {
   tipKey(e: KeyboardEvent): void {
     const a = this.anchor;
     if (!a || e.key !== 'Tab') return;
-    // la ventanita está al final de la página: Tab vuelve al ancla y sigue desde ahí
+    // entre los links de la ventanita, Tab hace lo de siempre
+    const links = Array.from((e.currentTarget as Element).querySelectorAll('a'));
+    const at = links.findIndex((l) => l === this.doc.activeElement);
+    if (e.shiftKey ? at > 0 : at < links.length - 1) return;
+    // la ventanita está al final de la página: al salir, Tab vuelve al ancla y sigue desde ahí
     e.preventDefault();
     this.close(true);
     if (!e.shiftKey) this.focusAfter(a);
   }
 
-  /** link a un tema: navegar sin recargar y bajar hasta el tema (puede montarse después de navegar) */
+  /** link a un tema: navegar sin recargar */
   goTo(e: MouseEvent, to: TopicRef): void {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     this.close();
-    this.router.navigate(['/s', to.slug], { fragment: 't' + to.idx }).then(() => {
-      setTimeout(() => this.doc.getElementById('t' + to.idx)?.scrollIntoView({ block: 'start' }), 60);
-    });
+    void this.router.navigate(['/s', to.slug], { fragment: 't' + to.idx });
   }
 
   private itemFor(code: Element): RustItem | null {
@@ -539,7 +542,8 @@ export class InfoTip {
   /**
    * Envuelve en `.gl` la primera aparición de cada término del glosario en el texto de un
    * tema, salvo en el tema que lo explica (a menos que tenga `markHome`) o si el tema lo
-   * define en una tabla `.defs`.
+   * define en una tabla `.defs`. Lo plegado se abre o no, y por su cuenta: cada <details>
+   * lleva sus propias marcas, aparte de las del texto que se ve.
    * Volver a escanear no cambia nada: lo ya marcado cuenta.
    */
   private scan(body: Element): void {
@@ -547,7 +551,15 @@ export class InfoTip {
     if (!g) return;
     const { re, idOf } = g.termMatcher(this.i18n.lang());
     const { slug, idx } = placeOf(body);
-    const done = new Set(Array.from(body.querySelectorAll<HTMLElement>('.gl'), (e) => e.dataset['term']));
+    const marked = new Map<Element, Set<string>>();
+    const markedIn = (el: Element): Set<string> => {
+      const part = el.closest('details') ?? body;
+      const ids = marked.get(part) ?? new Set();
+      marked.set(part, ids);
+      return ids;
+    };
+    for (const e of body.querySelectorAll<HTMLElement>('.gl')) markedIn(e).add(e.dataset['term']!);
+    const defined = new Set<string>();
     // una tabla de definiciones (table.defs) explica los términos de su primera columna: en
     // este tema esos términos ya están definidos y no llevan ventanita en ningún lado
     for (const cell of body.querySelectorAll('table.defs tr > td:first-child')) {
@@ -555,7 +567,7 @@ export class InfoTip {
       re.lastIndex = 0;
       for (let m = re.exec(s); m; m = re.exec(s)) {
         const id = idOf(m[1]);
-        if (id) done.add(id);
+        if (id) defined.add(id);
       }
     }
 
@@ -567,11 +579,12 @@ export class InfoTip {
 
     for (const node of texts) {
       const s = node.data;
+      const done = markedIn(node.parentElement!);
       const cuts: [number, number, TermId][] = [];
       re.lastIndex = 0;
       for (let m = re.exec(s); m; m = re.exec(s)) {
         const id = idOf(m[1]);
-        if (!id || done.has(id)) continue;
+        if (!id || defined.has(id) || done.has(id)) continue;
         const term = g.TERMS[id];
         if (term.sections && !term.sections.includes(slug)) continue;
         const home = this.topicOf(id);
@@ -660,6 +673,13 @@ export class InfoTip {
     if (!a || a === this.anchor) return;
     this.clearTimers();
     this.open(a, false);
+    // el foco puede llegar antes de que el navegador traiga el término a la pantalla, y ahí no hay
+    // dónde ponerla: probar de nuevo cuando ya se movió
+    if (!this.anchor) {
+      requestAnimationFrame(() => {
+        if (!this.anchor && this.doc.activeElement === a) this.open(a, false);
+      });
+    }
   }
 
   private focusOut(e: FocusEvent): void {
@@ -669,7 +689,12 @@ export class InfoTip {
     if (from !== this.anchor && !this.inTip(from)) return;
     const to = e.relatedTarget as Node | null;
     if (to && (this.anchor.contains(to) || this.inTip(to))) return;
-    this.close();
+    // el foco también se pierde cuando el paso de una animación reemplaza el texto del ancla: eso
+    // pasa en medio de un render, donde no se pueden escribir signals, así que se cierra después
+    const a = this.anchor;
+    queueMicrotask(() => {
+      if (this.anchor === a) this.close();
+    });
   }
 
   private open(a: HTMLElement, pinned: boolean): void {

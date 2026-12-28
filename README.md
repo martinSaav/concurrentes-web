@@ -10,14 +10,14 @@ The site is written in Spanish (rioplatense), and every page, widget and quiz qu
 
 ## What's inside
 
-**The summary**: 8 sections, 63 topics, 31 interactive widgets.
+**The summary**: 8 sections, 61 topics, 30 interactive widgets.
 
 | Section | Topics | Widgets |
 | --- | --- | --- |
 | Concurrency and Rust | Definitions, concurrency models, processes vs threads, preemptive vs cooperative scheduling | Process memory map |
 | Fork-Join and data parallelism | Fork-join, Rayon, work stealing, SIMD, GPUs | Fork-join mergesort, work stealing, SIMD vs scalar, GPU workgroups |
 | Shared state: correctness and locks | Race conditions, `Mutex`, `Arc`, `RwLock`, poisoned locks | Race condition, mutex, `Rc` vs `Arc`, readers-writer lock |
-| Synchronization | Semaphores, producer-consumer, condvars, monitors, barriers, deadlock, the banker's algorithm | Semaphore, condvar, barrier, dining philosophers |
+| Synchronization | Semaphores, producer-consumer, condvars, monitors, barriers, deadlock, the banker's problem | Semaphore, condvar, barrier, dining philosophers |
 | Petri nets | The model, reachability graphs, the course's lab models | Net simulator with 9 nets, reachability graph builder |
 | Channels and actors | `mpsc`, message passing, RPC, Actix | Producers and consumers on a channel, actor mailbox |
 | Async/await | Futures, executors, `Pin`, not blocking the executor | Sync vs async timeline, polling a future, executor |
@@ -32,7 +32,7 @@ The site is written in Spanish (rioplatense), and every page, widget and quiz qu
 **Around the content**
 
 - **Search** with <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> across every topic title and text.
-- **Rust popovers**: hover over (or tap) a Rust item such as `Arc`, `Mutex::lock` or `mpsc::channel` to see what it is and a link to the official docs (107 items).
+- **Rust popovers**: hover over (or tap) a Rust item such as `Arc`, `Mutex::lock` or `mpsc::Sender` to see what it is and a link to the official docs (114 items).
 - **Glossary popovers**: jargon such as *starvation*, *livelock* or *2PC* is underlined the first time it shows up in a topic, with a short definition and a link to the topic that explains it (70 terms).
 - **Language toggle** (ES/EN) in the sidebar, remembered between visits.
 - Works on mobile, and the widgets load lazily as you scroll.
@@ -66,14 +66,16 @@ src/
 └── app/
     ├── app.routes.ts           "/" (home) and "/s/:slug" (a section)
     ├── i18n.ts                 language signal, localStorage, injectText(es, en)
+    ├── scroll.ts               where the page lands after navigating (widgets load late and move it)
     ├── pages/
     │   ├── home.ts             landing page with the list of sections
     │   └── section.ts          renders a section's topics and picks each topic's widget
     ├── components/
     │   ├── detail/             one component per widget (race-detail.ts, petri-detail.ts, ...)
-    │   ├── kit/                shared widget pieces (event log, icons, common texts)
+    │   ├── kit/                shared widget pieces (event log, icons, net arcs, common texts)
     │   ├── info-tip.ts         Rust and glossary popovers
     │   ├── search.ts           the Ctrl+K search
+    │   ├── load-error.ts       the notice shown when part of the page can't be downloaded
     │   └── refs.ts             "further reading" links under a topic
     └── data/
         ├── content.ts          the Spanish sections and topics (HTML strings)
@@ -93,7 +95,7 @@ src/
 - **Both languages, always.** Spanish topics live in `data/content.ts`, and their English versions in `data/en/<slug>.ts`, with the same slugs and the same topic order. Widgets keep their texts in an `ES` object and an `EN` object read through `injectText(ES, EN)`.
 - **Topics are HTML strings.** Besides plain HTML you can use `.tip` and `.warn` callouts, `.rust` code blocks, `.formula`, and `<div class="tablewrap"><table>` for tables that scroll on mobile.
 - **Code and pseudocode are in English** on both versions of the site.
-- **A new widget** is a standalone component in `components/detail/`. Register it in the `@switch` in `pages/section.ts` inside `@defer (on viewport; prefetch on idle)`, then set `widget: '<name>'` on the topic.
+- **A new widget** is a standalone component in `components/detail/`. Register it in the `@switch` in `pages/section.ts` inside `@defer (on viewport; prefetch on idle)`, with the same `@placeholder` and `@error` as the others, then set `widget: '<name>'` on the topic.
 - **A new Rust item** in a `<code>` tag needs an entry or alias in `data/rust-items.ts`, and **new jargon** goes in `data/glossary.ts`, so their popovers work.
 - **A new topic** should come with quiz questions, in `components/detail/quiz-detail.ts` and `components/detail/quiz-questions.en.ts`.
 - **A new final** is a `Final` entry in `data/finales.ts` and `data/en/finales.ts`. Tag each exercise with its themes (`k`) so it shows up in the "what repeats" table.

@@ -54,10 +54,10 @@ let received = rx.recv().unwrap();</span>
 <li>They are <strong>typed</strong> (they carry values of a specific type).</li>
 <li>Safe for multiple producers but <strong>a single receiver</strong>: the sending end (<code>tx</code>) can be cloned, the receiving end can <strong>not</strong>.</li>
 <li>A message <strong>transfers ownership</strong>: after <code>send(data)</code>, the producer can no longer touch it, which avoids two parties accessing the same memory region. The borrow checker turns "don't share memory" into a compiled rule.</li>
-<li><code>recv()</code> blocks until there is a message; it returns <code>Err</code> once <strong>all</strong> senders have been dropped (that's how the end is detected: closing the channel is the natural "join").</li>
+<li><code>recv()</code> blocks until there is a message; it returns <code>Err</code> only once <strong>all</strong> senders have been dropped <strong>and the queue is empty</strong>: whatever had already been sent is still received. That's how the end is detected: closing the channel is the natural "join".</li>
 <li>Bounded variant: <code>sync_channel(N)</code>: if the buffer is full, <code>send()</code> blocks: <strong>backpressure</strong> for free.</li>
 </ul>
-<span class="tip"><strong>Philosophers with channels</strong>: define an array of 5 channels of booleans, one per fork, each holding a <code>true</code>. Philosopher i receives from channel i and channel (i+1) mod 5 (waits for both forks) and when done gives them back by sending <code>true</code> to each. The value doesn't matter: it's used as "dummy" data: what synchronizes is the <em>act</em> of sending and receiving.</span>`,
+<span class="tip"><strong>Philosophers with channels</strong>: define an array of 5 channels of booleans, one per fork, each holding a <code>true</code>. Philosopher i receives from channel i and channel (i+1) mod 5 (waits for both forks) and when done gives them back by sending <code>true</code> to each. The value doesn't matter: it's used as "dummy" data: what synchronizes is the <em>act</em> of sending and receiving. As it stands it can <strong>deadlock</strong>: if all 5 receive from their first channel at once, each one waits for its second one forever. The fix is the same as with semaphores: one of them asks for them in the opposite order, or at most 4 sit down at a time.</span>`,
     },
     {
       title: 'Remote Procedure Calls (RPC)',
@@ -111,7 +111,7 @@ let received = rx.recv().unwrap();</span>
 <p><strong>Actix</strong> uses <strong>Tokio</strong> (an asynchronous runtime) and futures. Each actor runs in an execution context <code>Context&lt;A&gt;</code> that manages its mailbox, runs its logic and can stop or restart it.</p>
 <p><strong>What is an Arbiter?</strong> It's <strong>an operating-system thread with its own event loop</strong> (a futures executor). Actors don't get a thread each: they live <strong>inside an Arbiter</strong>, which hosts one or more actors and manages their asynchronous tasks: futures, timers and message passing between actors.</p>
 <ul>
-<li>When the system starts (<code>System::new()</code> or <code>#[actix::main]</code>) the <strong>System Arbiter</strong>, the main one, is created. A plain <code>.start()</code> puts the actor there.</li>
+<li>When the system starts (<code>System::new()</code> or <code>#[actix::main]</code>) the <strong>System Arbiter</strong>, the main one, is created. A plain <code>.start()</code> puts the actor in the Arbiter it is called from (in <code>main</code>, the System Arbiter).</li>
 <li><code>Arbiter::new()</code> creates <strong>another thread</strong> with its own event loop. <code>Actor::start_in_arbiter(&amp;arbiter.handle(), …)</code> starts an actor on that thread.</li>
 <li><code>SyncArbiter::start(n, || MyActor)</code> builds a <strong>pool of n threads</strong> for <strong>synchronous</strong> actors (with <code>SyncContext</code>), meant for blocking or CPU-bound work.</li>
 </ul>

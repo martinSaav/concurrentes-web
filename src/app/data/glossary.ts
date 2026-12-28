@@ -142,7 +142,7 @@ export const GLOSSARY = {
       def: 'Properties of the "nothing bad ever happens" kind: mutual exclusion, absence of deadlock. If one is violated, there is a concrete moment that shows it.',
     },
     topic: { slug: 'estado', title: '¿Qué significa "correcto"?' },
-    sections: ['estado', 'sincro', 'distribuidos'],
+    sections: ['estado', 'sincro', 'distribuidos', 'finales'],
   },
   liveness: {
     es: {
@@ -156,6 +156,8 @@ export const GLOSSARY = {
       def: 'Properties of the "something good eventually happens" kind: every process that wants to enter eventually does. Starvation and livelock violate them, and no single instant shows it.',
     },
     topic: { slug: 'estado', title: '¿Qué significa "correcto"?' },
+    // en Petri es otra cosa: que toda transición pueda volver a dispararse
+    sections: ['estado', 'sincro', 'distribuidos', 'finales'],
   },
   'critical-section': {
     es: {
@@ -234,7 +236,8 @@ export const GLOSSARY = {
       match: ['scheduler'],
       def: "The part of the operating system (or of the runtime) that decides which thread runs on each core and for how long. Its decisions can't be predicted, which is where nondeterminism comes from.",
     },
-    topic: { slug: 'intro', title: 'Preemptivo vs colaborativo' },
+    topic: { slug: 'intro', title: 'Definiciones fundamentales' },
+    markHome: true,
   },
   preemptive: {
     es: {
@@ -389,12 +392,12 @@ export const GLOSSARY = {
     es: {
       term: 'Lifetime',
       match: ['lifetime'],
-      def: 'El tramo del programa durante el cual una referencia es válida; el compilador verifica que ninguna sobreviva al dato. <code>&#39;static</code> pide que el valor no tenga referencias prestadas, así puede vivir todo lo que haga falta (por ejemplo, en otro hilo).',
+      def: 'El tramo del programa durante el cual una referencia es válida; el compilador verifica que ninguna sobreviva al dato. <code>&#39;static</code> pide que el valor no tenga referencias que puedan vencer (solo datos propios o referencias <code>&amp;&#39;static</code>), así puede vivir todo lo que haga falta (por ejemplo, en otro hilo).',
     },
     en: {
       term: 'Lifetime',
       match: ['lifetime'],
-      def: 'The stretch of the program during which a reference is valid; the compiler checks that none outlives its data. <code>&#39;static</code> requires the value to hold no borrowed references, so it can live as long as needed (for example, on another thread).',
+      def: 'The stretch of the program during which a reference is valid; the compiler checks that none outlives its data. <code>&#39;static</code> requires the value to hold no references that could expire (only owned data or <code>&amp;&#39;static</code> references), so it can live as long as needed (for example, on another thread).',
     },
     url: BOOK + 'ch10-03-lifetime-syntax.html',
   },
